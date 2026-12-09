@@ -277,7 +277,7 @@
 
 **方案 B：Tailscale（免费、不经过第三方中转）** —— 给电脑和手机各发一个虚拟内网 IP，像在同一个屋子里，**不往公网开端口**，外面扫不到。装好后在设置里能看到 `Tailscale http://100.x.x.x:7788`；想用 HTTPS + 手机「添加到主屏幕」，在电脑上跑一次 `tailscale serve --bg 7788`，会得到一个带证书的 `https://<电脑名>.<tailnet>.ts.net`。完整步骤见 [REMOTE.md](REMOTE.md)。缺点是手机要装一个英文界面的 App。
 
-**想绑自己的域名**：域名要自己买（阿里云、腾讯云、Cloudflare Registrar 等），把 DNS 托管到 Cloudflare 后，按 [REMOTE.md](REMOTE.md) 的「方案 B」配置；`hub.你的域名.com` 只是占位符，项目不附带域名，也不代管账号。
+**想绑自己的域名**：域名要自己买（阿里云、腾讯云、Cloudflare Registrar 等），把 DNS 托管到 Cloudflare 后，按 [REMOTE.md](REMOTE.md) 的「Cloudflare Tunnel」小节配置；`hub.你的域名.com` 只是占位符，项目不附带域名，也不代管账号。
 
 **方案 C：IPv6 直连** —— 很多宽带没有公网 IPv4（`tracert` 第 2、3 跳就是 `10.x` 的运营商大内网），隧道只能从境外节点回源，国内延迟高、晚高峰丢包。IPv6 是不经过中转的一条路。
 
