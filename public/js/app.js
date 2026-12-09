@@ -1,0 +1,10486 @@
+const $ = (s) => document.querySelector(s);
+/* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
+   这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
+(function ensureCssVersion() {
+  const V = '20261209t';
+  const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
+  if (!link) return;
+  if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
+  try {
+    const u = new URL(link.href, location.href);
+    u.searchParams.set('v', V);
+    link.href = u.href;
+    link.addEventListener('load', () => setTimeout(() => { try { paintVnavPill(true); paintTabPills(true); } catch (e) {} }, 0));
+  } catch (e) {}
+})();
+/* 首屏就用服务端注入的真实设置填好输入框。
+   以前标签里写死 value="5120"/"4"/"6" 这类老默认值，要等 /api/daily、/api/settings
+   回来才纠正：中间那一下显示的是「远古缓存」，看着像设置被改回去了。 */
+const BOOT = (window.__BOOT__ && typeof window.__BOOT__ === 'object') ? window.__BOOT__ : {};
+function gbTextOf(gb) {
+  const g = Math.max(1, Math.round(Number(gb) || 0));
+  return g >= 1024 ? (g / 1024).toFixed(g % 1024 ? 1 : 0) + ' TB' : g + ' GB';
+}
+// 谁是超级管理员：只在界面层做隐藏，后端还有一层硬拦
+(function markOwner() {
+  const set = (v) => { document.body.dataset.owner = v ? '1' : '0'; };
+  try {
+    fetch('/api/auth/state', { credentials: 'include' })
+      .then((r) => r.json()).then((s) => set(!!(s && s.owner))).catch(() => set(true));
+  } catch (e) { set(true); }
+})();
+function applyBootState() {  try {
+    const s = BOOT.settings || {};
+    if (s.quotaTB != null) {
+      const tb = Number(s.quotaTB);
+      if ($('#quotaTB')) $('#quotaTB').value = tb;
+      if ($('#quotaEq')) $('#quotaEq').textContent = '= ' + Math.round(tb * 1024) + ' GB';
+    }
+    if ($('#autoClean') && s.autoClean != null) $('#autoClean').checked = !!s.autoClean;
+    if ($('#autoTrash') && s.autoTrash != null) $('#autoTrash').checked = !!s.autoTrash;
+    if ($('#dupAuto') && s.autoDupClean != null) $('#dupAuto').checked = !!s.autoDupClean;
+    if ($('#subInt') && s.subIntervalH != null) $('#subInt').value = s.subIntervalH;
+    if (s.trashKeepMin != null && $('#trashKeepSel')) {
+      const sel = $('#trashKeepSel');
+      const opt = [...sel.options].find((o) => Number(o.value) === Number(s.trashKeepMin));
+      if (opt) sel.value = opt.value;
+    }
+    const d = BOOT.daily || {};
+    if ($('#dailyOn') && d.enabled != null) $('#dailyOn').checked = !!d.enabled;
+    if ($('#dailyHour') && d.hour != null) $('#dailyHour').value = d.hour;
+    if ($('#dailyQuota') && d.quotaGB != null) $('#dailyQuota').value = d.quotaGB;
+    if ($('#dailyActualCap') && d.actualCapGB != null) $('#dailyActualCap').value = d.actualCapGB;
+    if ($('#dailySrc') && d.recoSource) $('#dailySrc').value = d.recoSource === 'site' ? 'site' : (d.recoSource === 'douban' ? 'douban' : 'mixed');
+    const cm = d.catMin || {};
+    [['#dailyMinMovie', '电影', 20], ['#dailyMinSeries', '剧集', 25], ['#dailyMinAnime', '动画', 10]].forEach(([sel, key, def]) => {
+      if ($(sel) && cm[key] != null) $(sel).value = cm[key];
+      else if ($(sel) && !$(sel).value) $(sel).value = def;
+    });
+    if (d.passSet === true) {
+      if ($('#passHint')) $('#passHint').innerHTML = '<span style="color:var(--ok)">✓ 回收站密钥已配置：到期会自动彻底删除并释放空间（要改去「我的 → 设置 → 安全与账号」）</span>';
+    } else if (d.passSet === false) {
+      if ($('#passHint')) $('#passHint').innerHTML = '<span style="color:var(--warn)">还没配回收站密钥：到期只会移进 115 回收站、不释放空间（去「我的 → 设置 → 安全与账号」配）</span>';
+    }
+    if (BOOT.scrape && BOOT.scrape.hour != null && $('#scrapeHour')) $('#scrapeHour').value = BOOT.scrape.hour;
+  } catch (e) { /* BOOT 缺字段就别硬填，等接口回来再说 */ }
+}
+applyBootState();
+// 统一请求：连不上服务时给出人话提示（以前直接冒 "Failed to fetch"，看不懂）
+let LOGIN_GOING = false, NET_TOAST_AT = 0;
+function goLogin() {
+  if (LOGIN_GOING) return;
+  LOGIN_GOING = true;
+  try { toast('登录已过期，正在回到登录页…'); } catch (e) {}
+  const next = location.pathname + location.search;
+  setTimeout(() => { location.href = '/login.html?next=' + encodeURIComponent(next); }, 500);
+}
+// 统一请求：超时 / 断网 / 登录过期都要有可见反馈；GET 抖一下自动重试一次
+// opts: { timeoutMs, noRetry, quiet } —— 搜索这类慢请求单独放宽超时、不重试、不弹全局 toast
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const api = async (m, p, b, opts) => {
+  const o = opts || {};
+  const timeoutMs = Number(o.timeoutMs) || 15000;
+  const tries = o.noRetry ? 1 : (m === 'GET' ? 2 : 1);   // POST 不重试，避免重复下单 / 重复入库
+  let lastErr = null;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    let timer = null;
+    try {
+      const ctrl = new AbortController();
+      timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      const r = await fetch(p, {
+        method: m, headers: { 'Content-Type': 'application/json' },
+        body: b ? JSON.stringify(b) : undefined, signal: ctrl.signal, credentials: 'include',
+      });
+      clearTimeout(timer); timer = null;
+      if (r.status === 401) { goLogin(); return { ok: false, needLogin: true, msg: '需要重新登录' }; }
+      // 502/503/524 多半是隧道临时断流，再试一次通常就通了
+      if (r.status >= 502 && attempt < tries - 1) { await sleep(300); continue; }
+      let out;
+      try { out = await r.json(); } catch (e) { throw new Error('服务返回了异常内容（HTTP ' + r.status + '），刷新一下再试'); }
+      if (out && out.needLogin) goLogin();
+      return out;
+    } catch (e) {
+      if (timer) clearTimeout(timer);
+      lastErr = e;
+      if (attempt < tries - 1) { await sleep(300); continue; }
+    }
+  }
+  const timeout = !!(lastErr && (lastErr.name === 'AbortError' || lastErr.name === 'TimeoutError'));
+  // quiet 请求（搜索/翻页）自己会在结果区写提示，别再弹全局"网络抖动"误导
+  if (!o.quiet && Date.now() - NET_TOAST_AT > 15000) {
+    NET_TOAST_AT = Date.now();
+    try { toast(timeout ? '网络抖动，已重试一次还是没连上，再点一下' : '连不上服务，请检查网络或刷新页面'); } catch (_) {}
+  }
+  const err = new Error(timeout
+    ? '请求超时，网络可能不稳定，再点一次试试'
+    : (lastErr && lastErr.message) || '连不上本机服务，请刷新页面再试');
+  err.offline = true;
+  throw err;
+};
+// 多选一：返回 Promise<item|null>
+function pickBox({ title, items }) {
+  return new Promise((resolve) => {
+    $('#mTitle').textContent = title || '选一个';
+    $('#mBody').innerHTML = items.map((x, i) =>
+      `<button class="ghost" style="display:flex;width:100%;align-items:center;gap:.6rem;margin-bottom:.45rem;text-align:left" data-pick="${i}">
+         <span class="tag n" style="flex:none">${esc(x.dir)}</span>
+         <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.name)}</span>
+       </button>`).join('');
+    const yes = $('#mYes'), no = $('#mNo');
+    yes.style.display = 'none';
+    no.textContent = '取消';
+    const close = (v) => {
+      $('#modal').classList.remove('on');
+      yes.style.display = ''; no.textContent = '取消';
+      yes.onclick = null; no.onclick = null;
+      resolve(v);
+    };
+    $('#mBody').querySelectorAll('button[data-pick]').forEach((b) => {
+      b.onclick = () => close(items[Number(b.dataset.pick)]);
+    });
+    no.onclick = () => close(null);
+    $('#modal').classList.add('on');
+  });
+}
+
+let toastT;
+/* ---------------- 详情页 ---------------- */
+let dCur = null;
+let detailSeq = 0;
+let dRelSig = '';              // 详情「同分类」当前列表指纹，避免海报补批时反复重建
+let dCloseT = 0;
+let dVTUsed = false;         // 本次详情是否真的走了 View Transition
+let dMorphUsed = false;      // 本次详情是否走了轻量「原位放大」（大库/手机用，不拍整页快照）
+let dMorphAnim = null;
+let dPlayHideT = 0;          // 从详情去播放时，延迟收起详情的定时器
+let dPlayPending = false;    // 详情还在播放器黑底下面等收起
+let dPosterBurstNode = null; // 从详情去播放时，放大中的海报克隆
+let dPosterBurstAnim = null;
+let dFromEl = null;          // 从哪张卡点开的，用来做「一镜到底」回缩
+function dVTEnabled(el) {
+  if (!document.startViewTransition
+    || matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  // 手机/触屏直接关掉 View Transition：它要给整页拍快照，低端安卓 GPU 上
+  // 从搜索结果进详情会明显掉帧/闪一下，改用轻量原位缩放（只动详情框的 transform）。
+  if (matchMedia('(pointer:coarse)').matches || window.innerWidth <= 820) return false;
+  // 资料库动辄几百张卡片，View Transition 要给整页拍快照；
+  // 在 220Hz 屏幕上这一下会明显顿住，改用纯合成器的缩放/淡入。
+  if (el && el.closest('#library')
+    && document.querySelectorAll('#library .pcard').length > 80) return false;
+  if ($('#detail') && $('#detail').classList.contains('on')) return false;
+  return true;
+}
+function hideDetailNow(instant) {
+  const d = $('#detail');
+  if (!d) return;
+  d.classList.remove('on');
+  d.classList.remove('morphing');
+  document.body.classList.remove('vt-on');
+  dVTUsed = false;
+  dMorphUsed = false;
+  if (dMorphAnim) { try { dMorphAnim.cancel(); } catch (e) { /* 忽略 */ } dMorphAnim = null; }
+  const box = d.querySelector('.dbox');
+  if (box) { box.style.transform = ''; box.style.opacity = ''; box.style.willChange = ''; }
+  dFromEl = null;
+  dCur = null;
+  detailSeq++;              // 关掉后旧详情请求回来不再画
+  clearTimeout(dCloseT);
+  if (instant) d.classList.remove('off');
+  else { d.classList.add('off'); dCloseT = setTimeout(() => d.classList.remove('off'), 240); }
+}
+// 手机和大资料库不进 View Transition（避免整页快照卡顿），用纯 transform/opacity
+// 把详情框从被点的卡片位置放大；关闭时反向缩回原卡，全程只合成，不重排整页。
+function morphDetailOpen(from, box) {
+  if (!from || !box || matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  const s = from.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  if (!s.width || !s.height || !b.width || !b.height) return false;
+  if (s.top > innerHeight || s.bottom < 0) return false;
+  const dx = (s.left + s.width / 2) - (b.left + b.width / 2);
+  const dy = (s.top + s.height / 2) - (b.top + b.height / 2);
+  const sx = Math.max(.12, s.width / b.width);
+  const sy = Math.max(.12, s.height / b.height);
+  dMorphUsed = true;
+  box.style.transformOrigin = 'center';
+  box.style.willChange = 'transform,opacity';
+  dMorphAnim = box.animate([
+    { transform: `translate3d(${dx}px,${dy}px,0) scale(${sx},${sy})`, opacity: .3 },
+    { transform: 'translate3d(0,0,0) scale(1,1)', opacity: 1 }
+  ], { duration: 380, easing: 'cubic-bezier(.22,.9,.28,1.08)' });
+  dMorphAnim.onfinish = () => {
+    if (dMorphAnim === null) return;
+    dMorphAnim = null;
+    box.style.transform = '';
+    box.style.opacity = '';
+    box.style.willChange = '';
+  };
+  return true;
+}
+function morphDetailClose(from, box) {
+  if (!from || !box || !from.isConnected || from.offsetParent === null) return false;
+  if (dMorphAnim) { try { dMorphAnim.cancel(); } catch (e) { /* 忽略 */ } dMorphAnim = null; }
+  const s = from.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  if (!s.width || !s.height || !b.width || !b.height || s.top > innerHeight || s.bottom < 0) return false;
+  const dx = (s.left + s.width / 2) - (b.left + b.width / 2);
+  const dy = (s.top + s.height / 2) - (b.top + b.height / 2);
+  const sx = Math.max(.12, s.width / b.width);
+  const sy = Math.max(.12, s.height / b.height);
+  box.style.transformOrigin = 'center';
+  box.style.willChange = 'transform,opacity';
+  dMorphAnim = box.animate([
+    { transform: 'translate3d(0,0,0) scale(1,1)', opacity: 1 },
+    { transform: `translate3d(${dx}px,${dy}px,0) scale(${sx},${sy})`, opacity: .25 }
+  ], { duration: 300, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' });
+  return true;
+}
+
+// 从详情点播放时的“展开”：把海报单独克隆一层，从详情里的位置放大到全屏，
+// 只动 transform/opacity，不拍整页快照，也不会出现缩回卡片的动作。
+function posterExpandToPlayer() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  cancelPosterExpand();
+  const img = $('#dImg');
+  if (!img || img.style.display === 'none' || !img.src || !img.naturalWidth) return;
+  const r = img.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const c = document.createElement('img');
+  c.src = img.currentSrc || img.src;
+  c.alt = '';
+  c.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;object-fit:cover;border-radius:.55rem;z-index:45;pointer-events:none;will-change:transform,opacity;backface-visibility:hidden`;
+  document.body.appendChild(c);
+  const scale = Math.max(vw / r.width, vh / r.height);
+  const dx = (vw / 2) - (r.left + r.width / 2);
+  const dy = (vh / 2) - (r.top + r.height / 2);
+  const anim = c.animate([
+    { transform: 'translate3d(0,0,0) scale(1)', opacity: 1 },
+    { transform: `translate3d(${dx}px,${dy}px,0) scale(${scale})`, opacity: .18 }
+  ], { duration: 420, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' });
+  dPosterBurstNode = c;
+  dPosterBurstAnim = anim;
+  anim.onfinish = () => {
+    if (dPosterBurstNode === c) { dPosterBurstNode = null; dPosterBurstAnim = null; }
+    c.remove();
+  };
+}
+function cancelPosterExpand() {
+  if (dPosterBurstAnim) { try { dPosterBurstAnim.cancel(); } catch (e) { /* 忽略 */ } }
+  if (dPosterBurstNode) dPosterBurstNode.remove();
+  dPosterBurstNode = null;
+  dPosterBurstAnim = null;
+}
+function closeDetailNow(instant) {
+  const wasOn = !!($('#detail') && $('#detail').classList.contains('on'));
+  hideDetailNow(instant);
+  if (wasOn) hubPop('detail');
+}
+function closeDetail() {
+  const d = $('#detail');
+  if (!d || !d.classList.contains('on')) return;
+  const box = d.querySelector('.dbox');
+  const from = dFromEl;
+  if (dVTUsed && from && box && from.isConnected && from.offsetParent !== null && dVTEnabled(from)) {
+    // 反向一镜到底：详情整体缩回原来那张卡的位置
+    document.body.classList.add('vt-on');
+    box.style.viewTransitionName = 'hubZoom';
+    try {
+      const vt = document.startViewTransition(() => {
+        box.style.viewTransitionName = '';
+        from.style.viewTransitionName = 'hubZoom';
+        closeDetailNow(true);
+      });
+      vt.finished.finally(() => {
+        from.style.viewTransitionName = '';
+        document.body.classList.remove('vt-on');
+        dFromEl = null;
+      });
+      return;
+    } catch (e) {
+      box.style.viewTransitionName = ''; document.body.classList.remove('vt-on');
+    }
+  }
+  if (dMorphUsed && from && box && morphDetailClose(from, box)) {
+    const anim = dMorphAnim;
+    const finish = () => { if (dMorphAnim === anim) closeDetailNow(true); };
+    if (anim) anim.onfinish = finish;
+    else finish();
+    return;
+  }
+  dFromEl = null;
+  closeDetailNow(false);
+}
+
+function openDetailFrom(el, id, dir, name) {
+  const d = $('#detail');
+  const box = d && d.querySelector('.dbox');
+  if (dMorphAnim) { try { dMorphAnim.cancel(); } catch (e) { /* 忽略 */ } dMorphAnim = null; }
+  if (box) { box.style.transform = ''; box.style.opacity = ''; box.style.willChange = ''; }
+  const useVT = !!(el && box && dVTEnabled(el));
+  dVTUsed = useVT;
+  dMorphUsed = false;
+  if (!useVT) {
+    // 从上一部详情直接切到另一部时，别把上一轮的 vt-on 留在 body 上，
+    // 否则新详情的入场动画会被 .vt-on 永久压掉。
+    document.body.classList.remove('vt-on');
+    if (box) box.style.viewTransitionName = '';
+    dFromEl = el || null;
+    if (d && el) d.classList.add('morphing'); else if (d) d.classList.remove('morphing');
+    openDetail(id, dir, name);
+    if (d && el && box) {
+      requestAnimationFrame(() => {
+        if (!d.classList.contains('on')) return;
+        if (!morphDetailOpen(el, box)) d.classList.remove('morphing');
+      });
+    } else if (d) d.classList.remove('morphing');
+    return;
+  }
+  dFromEl = el;
+  if (d) d.classList.remove('morphing');
+  document.body.classList.add('vt-on');
+  el.style.viewTransitionName = 'hubZoom';
+  try {
+    const vt = document.startViewTransition(() => {
+      el.style.viewTransitionName = '';
+      box.style.viewTransitionName = 'hubZoom';
+      openDetail(id, dir, name);
+    });
+    vt.finished.finally(() => {
+      box.style.viewTransitionName = '';
+      // 不要在这里移除 vt-on：详情还开着时若恢复 .detail.on .dbox 动画，
+      // 会在放大动画结束后再补播一遍 sheetIn，看起来就是「闪一下/黑一下」。
+    });
+  } catch (e) {
+    el.style.viewTransitionName = ''; document.body.classList.remove('vt-on');
+    dVTUsed = false;
+    openDetail(id, dir, name);
+  }
+}
+
+// 详情弹窗一次要拿：资料、选集、同分类。以前是打开后先铺同目录、再替换成相似片，
+// 选集也是后插入，所以每次点开都能看到「闪一下、重新排一次」。
+// 现在把三份数据合并预取、缓存，等齐了一次性画；鼠标/手指落到卡片上就开始预取。
+const DETAIL_BUNDLE = new Map();
+const DETAIL_PENDING = new Map();
+const DETAIL_PREFETCHED = new Set();
+let DETAIL_PREF_N = 0;
+
+function detailKey(id, dir) { return String(id) + '|' + String(dir || ''); }
+function loadDetailBundle(id, dir, name) {
+  const key = detailKey(id, dir);
+  if (DETAIL_BUNDLE.has(key)) {
+    const old = DETAIL_BUNDLE.get(key);
+    if (Date.now() - (old.at || 0) < 5 * 60 * 1000) return Promise.resolve(old);
+    DETAIL_BUNDLE.delete(key);                 // 选集/资料可能变了，5 分钟后重新取一次
+  }
+  if (DETAIL_PENDING.has(key)) return DETAIL_PENDING.get(key);
+  const q = '?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || '') + '&name=' + encodeURIComponent(name || '');
+  const p = Promise.all([
+    api('GET', '/api/detail' + q),
+    api('GET', '/api/play/episodes?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || '')).catch(() => null),
+    api('GET', '/api/similar?name=' + encodeURIComponent(name || '') + '&dir=' + encodeURIComponent(dir || '')).catch(() => null),
+  ]).then(([detail, eps, rel]) => {
+    const b = { detail, eps, rel, at: Date.now() };
+    if (detail && detail.ok) {
+      DETAIL_BUNDLE.set(key, b);
+      if (DETAIL_BUNDLE.size > 30) DETAIL_BUNDLE.delete(DETAIL_BUNDLE.keys().next().value);
+    }
+    return b;
+  }).finally(() => DETAIL_PENDING.delete(key));
+  DETAIL_PENDING.set(key, p);
+  return p;
+}
+function prefetchDetail(id, dir, name) {
+  const key = detailKey(id, dir);
+  if (!id || DETAIL_BUNDLE.has(key) || DETAIL_PENDING.has(key) || DETAIL_PREFETCHED.has(key) || DETAIL_PREF_N >= 15) return;
+  DETAIL_PREFETCHED.add(key);
+  DETAIL_PREF_N++;
+  loadDetailBundle(id, dir, name).catch(() => {
+    DETAIL_PREFETCHED.delete(key);
+    DETAIL_PREF_N = Math.max(0, DETAIL_PREF_N - 1);
+  });
+}
+
+function openDetail(id, dir, name) {
+  // 详情和设置抽屉是互斥的：开详情先把设置/通知收掉，避免两层叠在一起。
+  try { dismissSetVisual(); } catch (e) { /* 忽略 */ }
+  try { if ($('#notifPanel') && $('#notifPanel').classList.contains('on') && typeof notifClose === 'function') notifClose(); } catch (e) { /* 忽略 */ }
+  dCur = { id, dir, name };
+  const seq = ++detailSeq;            // 快速连续打开两部时，旧请求回来不能盖掉新的
+  const d = $('#detail');
+  d.classList.remove('off', 'settled');
+  d.classList.add('on');
+  // 入场动画期间让按钮先停在终态，自动化/急性子点击不会因为按钮位移而点空；
+  // 动画真正结束后再补一个 settled 类彻底固定。
+  const dbox = d.querySelector('.dbox');
+  if (dbox) {
+    try { dbox.getAnimations().forEach((a) => a.finish()); } catch (e) { /* 忽略 */ }
+    d.addEventListener('animationend', function once(ev) {
+      if (ev.target !== dbox) return;
+      d.classList.add('settled');
+      d.removeEventListener('animationend', once);
+    });
+  }
+  hubPush('detail', { id: String(id), dir: String(dir || ''), name: String(name || '') });
+  $('#dTitle').textContent = name || '—';
+  $('#dTags').innerHTML = '';
+  $('#dSyn').textContent = '正在读取资料…';
+  $('#dCrew').innerHTML = '';
+  $('#dEpsSec').style.display = 'none';
+  $('#dRelSec').style.display = 'none';
+  $('#dSeasonSec').style.display = 'none';
+  $('#dSeasonSel').innerHTML = '';
+  dRelSig = '';
+  $('#dImg').style.display = 'none';
+  $('#dNoImg').style.display = 'flex';
+  $('#dNoImg').textContent = name || '';
+  $('#dNoImg').style.background = `linear-gradient(150deg,hsl(${hashHue(name)} 26% 26%),hsl(${(hashHue(name) + 40) % 360} 30% 16%))`;
+  $('#dPlay').textContent = '▶ 播放';
+
+  loadDetailBundle(id, dir, name).then((b) => {
+    if (seq !== detailSeq) return;
+    const r = b.detail;
+    if (!r || !r.ok) { $('#dSyn').textContent = (r && r.msg) || '资料读取失败'; return; }
+    const m = r.meta || {};
+    if (m.img) {
+      $('#dImg').src = '/api/poster?u=' + encodeURIComponent(m.img);
+      $('#dImg').style.display = 'block';
+      $('#dNoImg').style.display = 'none';
+    }
+    if (m.title) $('#dTitle').textContent = m.title;
+    const tags = [];
+    const tagSeen = new Set();
+    const addTag = (key, html) => {
+      const k = String(key || '').trim();
+      if (!k || tagSeen.has(k)) return;
+      tagSeen.add(k);
+      tags.push(html);
+    };
+    if (rateOk(m.rate)) addTag('rate', `<span class="tag g">豆瓣 <b>${esc(m.rate)}</b></span>`);
+    if (m.year) addTag('year:' + m.year, `<span class="tag n">${esc(m.year)}</span>`);
+    if (m.region) addTag('region:' + m.region, `<span class="tag n">${esc(m.region)}</span>`);
+    (m.types || []).slice(0, 4).forEach((t) => addTag('type:' + t, `<span class="tag n">${esc(t)}</span>`));
+    if (m.episodes) addTag('eps:' + m.episodes, `<span class="tag n">${esc(m.episodes)} 集</span>`);
+    addTag('dir:' + (r.item.dir || ''), `<span class="tag n">${esc(r.item.dir || '')}</span>`);
+    if (r.item.size) addTag('size:' + r.item.size, `<span class="tag n">${fmt(r.item.size)}</span>`);
+    $('#dTags').innerHTML = tags.join('');
+    paintDetailSeasons(m.seasons, id);
+    const syn = $('#dSyn');
+    const introTxt = String(m.intro || m.comment || '').trim();
+    syn.classList.remove('open');
+    // 豆瓣有些冷门条目没有简介。以前这里直接隐藏，右侧会空掉一大块；
+    // 现在给一句占位，让用户知道是资料源没给，不是页面坏了。
+    syn.textContent = introTxt || '暂无简介（资料源没有提供这部片的介绍）';
+    syn.style.display = '';
+    if (introTxt) {
+      syn.title = '点一下展开 / 收起简介';
+      syn.onclick = () => syn.classList.toggle('open');
+    } else {
+      syn.title = '';
+      syn.onclick = null;
+    }
+    const crew = [];
+    if ((m.directors || []).length) crew.push('导演：' + personListHtml(m.directors, 8));
+    if ((m.actors || []).length) crew.push('主演：' + personListHtml(m.actors, 8));
+    if ((m.aka || []).length) crew.push('又名：' + esc(m.aka.join(' / ')));
+    if (m.comment) crew.push('热评：' + esc(m.comment));
+    $('#dCrew').innerHTML = crew.join('<br>');
+    bindPersonLinks($('#dCrew'));
+    $('#dStar').textContent = r.item.star ? '★ 已收藏' : '☆ 收藏';
+    $('#dStar').dataset.on = r.item.star ? '1' : '0';
+    if (r.item.isDir) paintDetailEps(b.eps, id, dir);
+    const rel = b.rel && b.rel.ok && Array.isArray(b.rel.items) && b.rel.items.length
+      ? b.rel.items
+      : (LIB && LIB.items ? LIB.items.filter((x) => x.dir === r.item.dir && x.name !== name && !String(x.name).startsWith('ZZ')).slice(0, 10) : []);
+    paintRelated(rel);
+    // 只有 id 精确命中才显示继续观看：原盘镜像（同名 ISO/nfo）不能在线播，
+    // 不能让它顶着同名 mkv 的进度显示「继续观看」，那是串台。
+    const rec = isDiskImage(r.item) ? null : recentList().find((x) => String(x.id) === String(id));
+    if (rec && rec.pos > 30) $('#dPlay').textContent = '▶ 继续观看（' + fmtT(rec.pos) + '）';
+    if (isDiskImage(r.item)) $('#dPlay').textContent = '↧ 原盘 · 需下载观看';
+  }).catch((e) => { if (seq === detailSeq) $('#dSyn').textContent = '资料读取失败：' + e.message; });
+}
+
+
+function paintDetailEps(r, id, dir) {
+  if (!r || !r.ok || !(r.episodes || []).length) { $('#dEpsSec').style.display = 'none'; return; }
+  const eps = sortEps(r.episodes || []);
+  if (!eps.length) { $('#dEpsSec').style.display = 'none'; return; }
+  // 只有一个文件的（电影、纪录片），没有“选集”可言：播放按钮就是正片
+  if (eps.length === 1) { $('#dEpsSec').style.display = 'none'; return; }
+  // 单一季时统一显示「第N集」，和播放器选集面板保持同一套命名（不再出现 01 HD 4K 这种原文件名）
+  const seasons = new Set();
+  eps.forEach((x) => { const m = String(x.name || '').match(/S(\d{1,2})\s*E\d/i); if (m) seasons.add(m[1]); });
+  const oneSeason = seasons.size === 1;
+  $('#dEpsWrap').innerHTML = eps.map((x, i) => `<div class="dep" data-pc="${esc(x.pc)}" title="${esc(x.name)}">${esc(epLabel(x.name, i, oneSeason))}</div>`).join('');
+  $('#dEpsSec').style.display = '';
+  $('#dEpsWrap').querySelectorAll('.dep').forEach((el) => {
+    el.onclick = () => {
+      const pc = el.dataset.pc;
+      const cur = dCur;
+      closeDetail();
+      if (!cur) return;
+      playItem(cur.id, cur.dir, cur.name).then(() => { if (pc) playPc(pc); });
+    };
+  });
+}
+async function loadDetailEps(id, dir) {
+  try {
+    const r = await api('GET', '/api/play/episodes?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || ''));
+    paintDetailEps(r, id, dir);
+  } catch (e) { /* 忽略 */ }
+}
+
+// 季数：详情接口已经给好豆瓣的兄弟季，点击只做「库里优先、找不到再找片」，
+// 不让用户退回搜索页重新输片名。
+function dSeasonNorm(s) { return String(s || '').toLowerCase().replace(/[\s·:：\-_（）()[\]]+/g, ''); }
+function dSeasonNo(s) {
+  const t = String(s || '');
+  const cn = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+  const m = t.match(/第\s*([零一二三四五六七八九十\d]{1,2})\s*季/);
+  if (m) {
+    if (/^\d+$/.test(m[1])) return Number(m[1]);
+    if (m[1] === '十') return 10;
+    if (m[1].startsWith('十')) return 10 + (cn[m[1][1]] || 0);
+    if (m[1].endsWith('十')) return (cn[m[1][0]] || 0) * 10;
+    return cn[m[1]] || 0;
+  }
+  const x = t.match(/(?:season|s)\s*(\d{1,2})/i);
+  return x ? Number(x[1]) : 0;
+}
+function dSeasonBase(s) {
+  return String(s || '')
+    .replace(/[（(]\s*(19|20)\d{2}\s*[）)]/g, '')
+    .replace(/\s*第\s*[零一二三四五六七八九十\d]{1,2}\s*季.*$/g, '')
+    .replace(/\s*(?:season|s)\s*\d{1,2}.*$/i, '')
+    .replace(/\s*(?:4K|2160p|1080p|720p|HDR|REMUX|WEB-?DL|BluRay|高码|原盘|国语|粤语|中字)\b.*$/i, '')
+    .split('：')[0]
+    .trim();
+}
+function findLibSeason(season) {
+  if (!LIB || !Array.isArray(LIB.items)) return null;
+  const base = dSeasonNorm(dSeasonBase(season.title));
+  const no = Number(season.season) || 0;
+  if (!base) return null;
+  const same = LIB.items.filter((x) => dSeasonNorm(dSeasonBase(x.name)) === base);
+  const hit = no ? same.find((x) => dSeasonNo(x.name) === no) : same.find((x) => dSeasonNorm(x.name) === dSeasonNorm(season.title));
+  return hit || null;
+}
+async function jumpToSeason(season) {
+  if (!season || season.current) return;
+  const sel = $('#dSeasonSel'), hint = $('#dSeasonHint');
+  if (hint) hint.textContent = '正在找这一季…';
+  const lib = findLibSeason(season);
+  if (lib) { openDetail(lib.id, lib.dir, lib.name); return; }
+  // 库里没有这一季就直接去「找片」自动搜，用户不用退回去重新输片名；
+  // 搜到之后点入库/入库并播，和正常找片是同一条路。
+  // 这里不能再走 closeDetail()：它会 history.back() 把页面退回影视库，抢在找片前面。
+  const hi = hubLayers.lastIndexOf('detail');
+  if (hi >= 0) hubLayers.splice(hi, 1);
+  hideDetailNow(true);
+  goFindOnline(season.title || '', false);
+  toast('库里没有这一季，已经在找片里自动搜「' + (season.title || '') + '」');
+}
+function paintDetailSeasons(seasons, currentId) {
+  const box = $('#dSeasonSec'), sel = $('#dSeasonSel'), hint = $('#dSeasonHint');
+  if (!box || !sel) return;
+  const list = (Array.isArray(seasons) ? seasons : []).filter((x) => x && x.title);
+  if (list.length < 2) { box.style.display = 'none'; sel.innerHTML = ''; return; }
+  const cur = list.find((x) => x.current) || list.find((x) => String(x.id) === String(currentId)) || list[0];
+  sel.innerHTML = list.map((x, i) => {
+    const n = Number(x.season) || 0;
+    return `<option value="${esc(String(x.id || i))}">${n ? '[' + n + '] ' : ''}${esc(x.title)}${x.year ? ' (' + esc(String(x.year).match(/(19|20)\d{2}/) ? String(x.year).match(/(19|20)\d{2}/)[0] : x.year) + ')' : ''}</option>`;
+  }).join('');
+  const curValue = cur ? String(cur.id || 0) : '';
+  window.__dSeasonCurrent = curValue;
+  sel.value = curValue;
+  if (hint) hint.textContent = '';
+  box.style.display = 'flex';
+  sel.onchange = () => {
+    const pick = list.find((x) => String(x.id) === String(sel.value)) || null;
+    if (pick && !pick.current) jumpToSeason(pick);
+    else if (hint) hint.textContent = '';
+  };
+}
+
+function patchRelatedPosters() {
+  const wrap = $('#dRelWrap');
+  if (!wrap) return;
+  wrap.querySelectorAll('.rc').forEach((el) => {
+    const p = POSTERS[el.dataset.n];
+    if (!p) return;
+    let img = el.querySelector('img');
+    if (!img) {
+      const ph = el.firstElementChild;
+      if (!ph || ph.tagName === 'IMG') return;
+      img = document.createElement('img');
+      img.loading = 'lazy';
+      img.alt = '';
+      ph.replaceWith(img);
+    }
+    const next = '/api/poster?u=' + encodeURIComponent(p);
+    if (img.getAttribute('src') !== next) img.setAttribute('src', next);
+  });
+}
+
+function paintRelated(list) {
+  const same = (list || []).slice(0, 10);
+  if (!same.length) { $('#dRelSec').style.display = 'none'; dRelSig = ''; return; }
+  const sig = same.map((x) => String(x.id || x.name)).join('|');
+  // 同一批相似片不重复 innerHTML：海报分批补上来时只换图片，避免整行闪一下
+  if (sig === dRelSig && $('#dRelWrap').children.length) {
+    $('#dRelSec').style.display = '';
+    patchRelatedPosters();
+    return;
+  }
+  dRelSig = sig;
+  $('#dRelWrap').innerHTML = same.map((x) => {
+    const p = POSTERS[x.name];
+    const img = p
+      ? `<img src="/api/poster?u=${encodeURIComponent(p)}" loading="lazy" alt="">`
+      : `<div style="aspect-ratio:2/3;border-radius:.4rem;display:flex;align-items:center;justify-content:center;text-align:center;padding:.4rem;font-size:.72rem;color:#e6e8ee;background:linear-gradient(150deg,hsl(${hashHue(x.name)} 26% 26%),hsl(${(hashHue(x.name) + 40) % 360} 30% 16%))">${esc(String(x.name).replace(/\s*[(（].*$/, '').slice(0, 8))}</div>`;
+    return `<div class="rc" data-id="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}">${img}<div class="rn">${esc(x.name)}</div></div>`;
+  }).join('');
+  $('#dRelSec').style.display = '';
+  fillPosters(same.map((x) => x.name));
+  $('#dRelWrap').querySelectorAll('.rc').forEach((el) => {
+    el.onclick = () => openDetailFrom(el, el.dataset.id, el.dataset.d, el.dataset.n);
+  });
+}
+
+function loadRelated(name, dir) {
+  if (!LIB || !LIB.items) return;
+  // 不再先铺同目录再替换：那正是打开详情时看到「闪一下重新排」的原因。
+  // 只请求一次，拿到相似片后一次性画；接口失败才退回同目录。
+  const fallback = (LIB.items || []).filter((x) => x.dir === dir && x.name !== name && !String(x.name).startsWith('ZZ')).slice(0, 10);
+  api('GET', '/api/similar?name=' + encodeURIComponent(name) + '&dir=' + encodeURIComponent(dir || ''))
+    .then((r) => { paintRelated((r && r.ok && (r.items || []).length) ? r.items : fallback); })
+    .catch(() => paintRelated(fallback));
+}
+
+/* ---------------- 继续观看 / 最近观看（按账号，服务端为准） ---------------- */
+let RECENT = null;                // 当前账号的最近观看
+let POS = {};                     // pickcode -> 已看到第几秒
+let ME_UID = null, ME_NAME = '', ME_AVATAR = '', ME_ROLE = '';  // 服务端确认过的账号：没确认前绝不显示别人的记录
+let progT = null;
+
+// 本地缓存的 key 带 uid：换账号登录不会把上一个人的记录露出来，也不会互相覆盖
+function recentKey() { return ME_UID ? 'wb-recent-' + ME_UID : ''; }
+function recentList() {
+  if (Array.isArray(RECENT)) return RECENT;
+  const k = recentKey();
+  if (!k) return [];
+  try { return JSON.parse(localStorage.getItem(k) || '[]') || []; } catch (e) { return []; }
+}
+function saveRecentLocal(list) {
+  const k = recentKey();
+  if (!k) return;
+  try { localStorage.setItem(k, JSON.stringify(list.slice(0, 30))); } catch (e) { /* 忽略 */ }
+}
+// 老观看记录存的是磁力 hash（40 位十六进制），库里条目的 id 是 115 文件 id，
+// 两者对不上时点「继续观看」必然 404。这里按片名主干在实时库里找一条，找不到就说明这条没了。
+function libEntryByIdOrName(id, title) {
+  if (!LIB || !Array.isArray(LIB.items)) return null;
+  const byId = LIB.items.find((x) => String(x.id) === String(id));
+  if (byId) return byId;
+  if (!title) return null;
+  const norm = (s) => String(s || '').toLowerCase().replace(/[\s·:：\-_（）()[\]]+/g, '');
+  // 先认「名字完全一样」的那条，这一条最可信
+  const same = LIB.items.find((x) => norm(x.name) === norm(title));
+  if (same) return same;
+  const stem = String(title).replace(/[（(].*?[）)]/g, '').replace(/\s*S\d+.*$/i, '').trim();
+  // 片名主干太短（比如两三个汉字的片名）时，改用完整片名匹配，避免误配到别的片
+  const stemN = norm(stem);
+  const nk = stemN.length >= 2 ? stemN : norm(title);
+  if (!nk || nk.length < 2) return null;
+  const cands = LIB.items.filter((x) => norm(x.name).startsWith(nk));
+  return cands.length === 1 ? cands[0] : null;
+}
+function dropRecent(id) {
+  try {
+    RECENT = recentList().filter((x) => String(x.id) !== String(id));
+    saveRecentLocal(RECENT);
+    renderContinueRow();
+  } catch (e) { /* 忽略 */ }
+}
+// 服务端按 uid 分文件存：登录了各记各的，没登录记在 local 名下
+async function loadProgress() {
+  try {
+    const r = await api('GET', '/api/progress');
+    if (!r.ok) return;
+    const uid = String(r.uid || 'local');
+    // 账号换了：先清空内存里的旧列表，避免上一个人的记录闪一下
+    if (ME_UID && ME_UID !== uid) { RECENT = []; POS = {}; }
+    ME_UID = uid; ME_NAME = r.name || ''; ME_AVATAR = r.avatar || ''; ME_ROLE = r.role || '';
+    RECENT = Array.isArray(r.recent) ? r.recent : [];
+    POS = r.pos || {};
+    saveRecentLocal(RECENT);
+    renderContinueRow();
+    renderRecentFull();
+    renderRecent(); // 账号确认后重新画一次「最近搜索」，否则刷新时会先按 local 的空记录画成空白
+    paintMeAccount();
+  } catch (e) { /* 离线时宁可空着，也不猜是谁的记录 */ }
+}
+function paintMeAccount() {
+  const roleLabel = ME_ROLE === 'owner' ? '超级管理员'
+    : ME_ROLE === 'admin' ? '管理员'
+    : ME_ROLE === 'member' ? '普通账号' : '';
+  const nm = ME_NAME || roleLabel || '本机';
+  const a = $('#meAccount'), t = $('#meTitle'), av = $('#meAvatar');
+  if (t) t.textContent = nm;
+  if (a) a.textContent = roleLabel || (nm === '本机' ? '本机（未登录，记录只存在这台设备）' : nm);
+  const edit = $('#meEditProfile');
+  if (edit) edit.style.display = (ME_ROLE && ME_ROLE !== 'guest') ? '' : 'none';
+  if (av) {
+    if (ME_AVATAR && /^data:image\//i.test(ME_AVATAR)) {
+      av.innerHTML = `<img src="${esc(ME_AVATAR)}" alt="">`;
+    } else {
+      av.textContent = (nm || '我').slice(0, 1);
+    }
+  }
+}
+
+// 头像裁成 96×96 的小图再存，避免把 users.json 撑大；只保存在自己账号名下
+function avatarFromFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//.test(file.type)) return reject(new Error('请选择图片文件'));
+    if (file.size > 8 * 1024 * 1024) return reject(new Error('图片太大了，换一张 8MB 以内的'));
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 96; c.height = 96;
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, 96, 96);
+        const s = Math.min(img.naturalWidth, img.naturalHeight);
+        g.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, 96, 96);
+        resolve(c.toDataURL('image/jpeg', 0.82));
+      } catch (e) { reject(e); }
+      finally { URL.revokeObjectURL(url); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('这张图片打不开')); };
+    img.src = url;
+  });
+}
+function openProfileEditor() {
+  let avatar = ME_AVATAR || '';
+  let avatarChanged = false;
+  const preview = (v) => {
+    const box = $('#pfPreview');
+    if (!box) return;
+    if (v && /^data:image\//i.test(v)) box.innerHTML = `<img src="${esc(v)}" alt="">`;
+    else box.textContent = (ME_NAME || '我').slice(0, 1);
+  };
+  $('#mTitle').textContent = '编辑资料';
+  $('#mBody').innerHTML = `
+    <div style="display:flex;gap:.9rem;align-items:center;margin-bottom:.9rem">
+      <div class="me-avatar" id="pfPreview" style="width:4rem;height:4rem;font-size:1.5rem"></div>
+      <div style="flex:1;min-width:0">
+        <label style="display:block;font-size:.78rem;color:var(--sub);margin-bottom:.3rem">昵称</label>
+        <input id="pfName" class="num" maxlength="20" value="${esc(ME_NAME || '')}" placeholder="不填就显示账号身份" style="width:100%">
+      </div>
+    </div>
+    <div style="display:flex;gap:.45rem;flex-wrap:wrap">
+      <label class="ghost sm" style="cursor:pointer;display:inline-flex;align-items:center">换头像
+        <input id="pfFile" type="file" accept="image/*" style="display:none">
+      </label>
+      <button class="ghost sm" id="pfClear">恢复默认头像</button>
+    </div>
+    <div class="hint" style="margin-top:.6rem">头像会裁成正方形，只保存在当前账号；昵称留空时显示「超级管理员 / 管理员 / 普通账号」。</div>`;
+  preview(avatar);
+  $('#pfFile').onchange = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    try { avatar = await avatarFromFile(f); avatarChanged = true; preview(avatar); }
+    catch (err) { toast(err.message || '头像处理失败'); }
+  };
+  $('#pfClear').onclick = () => { avatar = ''; avatarChanged = true; preview(''); };
+  const close = () => {
+    $('#modal').classList.remove('on');
+    $('#mYes').onclick = null; $('#mNo').onclick = null;
+  };
+  $('#mNo').onclick = close;
+  $('#mYes').textContent = '保存';
+  $('#mYes').onclick = async () => {
+    const name = String($('#pfName').value || '').trim();
+    const payload = { name };
+    if (avatarChanged) payload.avatar = avatar;
+    const r = await api('POST', '/api/auth/profile', payload).catch((e) => ({ ok: false, msg: e.message }));
+    if (!r.ok) { toast(r.msg || '保存失败'); return; }
+    ME_NAME = (r.user && r.user.name) || name || ME_NAME;
+    ME_AVATAR = (r.user && r.user.avatar) || '';
+    ME_ROLE = (r.user && r.user.role) || ME_ROLE;
+    paintMeAccount();
+    close();
+    toast('资料已保存');
+  };
+  $('#modal').classList.add('on');
+}
+document.addEventListener('click', (e) => {
+  if (e.target && e.target.id === 'meEditProfile') openProfileEditor();
+});
+// 删单条观看记录：只动当前账号这一份，服务端同步删
+function delRecent(el) {
+  const id = el.dataset.del;
+  RECENT = recentList().filter((x) => String(x.id) !== String(id));
+  saveRecentLocal(RECENT);
+  renderContinueRow(); renderRecentFull(); pushProgress();
+  api('POST', '/api/progress/del', { id }).catch(() => {});
+}
+// 「我的」页完整列表：可点开续播、可单条删，只动自己那个账号
+function renderRecentFull() {
+  const box = $('#meRecent');
+  if (!box) return;
+  const list = recentList().slice(0, 30);
+  const cnt = $('#meRecentCount');
+  if (cnt) cnt.textContent = list.length ? list.length + ' 部' : '';
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">还没有观看记录，点开一部片子就会记在这里</div>';
+    return;
+  }
+  box.innerHTML = list.map((x) => {
+    const p = POSTERS[x.name];
+    const img = p ? `<img src="/api/poster?u=${encodeURIComponent(p)}" loading="lazy" alt="">`
+      : `<div class="rph">${esc((x.name || '?').trim().slice(0, 1))}</div>`;
+    const when = x.at ? new Date(x.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    const ep = x.epLabel || (x.epName ? epLabel(x.epName, 0, true) : '');
+    const prog = (x.pos || 0) > 20 ? `${ep ? ep + ' · ' : ''}看到 ${fmtT(x.pos)}${x.dur ? ' / ' + fmtT(x.dur) : ''}` : '刚打开';
+    const pct = x.dur > 0 && x.pos > 0 ? Math.min(100, Math.max(1, Math.round((x.pos / x.dur) * 100))) : 0;
+    return `<div class="ritem" data-id="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}" data-pc="${esc(x.pc || '')}" role="button" tabindex="0">
+      <div class="rth">${img}${pct ? `<i class="rbar"><b style="width:${pct}%"></b></i>` : ''}</div>
+      <div class="rmain">
+        <div class="rn">${esc(x.name)}</div>
+        <div class="rs">${esc(prog)} · ${esc(when)}</div>
+      </div>
+      <button class="rx" data-del="${esc(x.id)}" title="从我的记录里删掉" aria-label="从我的记录里删掉">✕</button>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('.ritem').forEach((el) => {
+    const open = () => playItem(el.dataset.id, el.dataset.d, el.dataset.n, { pc: el.dataset.pc });
+    el.onclick = open;
+    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    const del = el.querySelector('.rx');
+    if (del) del.onclick = (e) => { e.stopPropagation(); delRecent(del); };
+  });
+}
+function pushProgress() {
+  clearTimeout(progT);
+  progT = setTimeout(() => {
+    // 账号还没确认就先别写，免得把服务端那一份历史覆盖掉
+    if (!ME_UID) { pushProgress(); return; }
+    api('POST', '/api/progress', { recent: recentList() }).catch(() => {});
+  }, 1200);
+}
+// 单集进度的本地兜底也必须带 uid，否则同一个浏览器换账号会「接着别人看到的地方播」
+function posKey(pc) { return 'wb-pos-' + (ME_UID || '_') + '-' + pc; }
+function savePos(pc, sec) {
+  if (!pc) return;
+  const v = Math.max(0, Math.floor(Number(sec) || 0));
+  POS[pc] = v;
+  if (ME_UID) { try { localStorage.setItem(posKey(pc), String(v)); } catch (e) { /* 忽略 */ } }
+  clearTimeout(savePos._t);
+  savePos._t = setTimeout(() => { api('POST', '/api/progress/pos', { pc, sec: v }).catch(() => {}); }, 4000);
+}
+function readPos(pc, itemId, allowItemFallback) {
+  const v = Number(POS[pc] || 0);
+  if (v) return v;
+  if (ME_UID) {
+    try {
+      const l = Number(localStorage.getItem(posKey(pc)) || 0);
+      if (l) return l;
+    } catch (e) { /* 忽略 */ }
+  }
+  // 单集进度还没同步到服务端时（刚看完就点继续观看），用「继续观看」里记的那条兜底。
+  // 注意：切上一集/下一集时不能兜底 —— 那是上一集的时间点，套到新一集上就会「从上一集的位置开播」。
+  if (itemId && allowItemFallback !== false) {
+    // 记录里已经写了是哪一集时，只用同集的记录兜底；
+    // 否则看第 3 集后直接打开这部剧，会把第 3 集的秒数套到第 1 集头上。
+    const rec = recentList().find((x) => String(x.id) === String(itemId) && (!x.pc || String(x.pc) === String(pc)));
+    if (rec && Number(rec.pos) > 0) return Number(rec.pos);
+  }
+  return 0;
+}
+function currentEpMeta() {
+  if (!pCurPc) return {};
+  const i = pEpsList.findIndex((x) => String(x.pc) === String(pCurPc));
+  if (i < 0) return { pc: pCurPc };
+  const ep = pEpsList[i];
+  const nm = String(ep.name || ep.n || '');
+  const seasons = new Set();
+  pEpsList.forEach((x) => { const m = String(x.name || x.n || '').match(/S(\d{1,2})\s*E\d/i); if (m) seasons.add(m[1]); });
+  return { pc: pCurPc, epName: nm, epLabel: epLabel(nm, i, seasons.size === 1) };
+}
+function recentTouch(entry) {
+  if (!entry || !entry.id) return;
+  const list = recentList().filter((x) => String(x.id) !== String(entry.id));
+  list.unshift(entry);
+  RECENT = list.slice(0, 30);
+  saveRecentLocal(RECENT);
+  pushProgress();
+  renderContinueRow();
+}
+let recentAnimTimer = null;
+function collapseRecentRow() {
+  const box = $('#recentRow');
+  if (!box || box.dataset.collapsed === '1') return;
+  const h = box.getBoundingClientRect().height;
+  if (!h) {
+    box.style.display = 'none';
+    box.dataset.collapsed = '1';
+    return;
+  }
+  if (recentAnimTimer) clearTimeout(recentAnimTimer);
+  box.dataset.collapsed = '1';
+  box.style.overflow = 'hidden';
+  box.style.willChange = 'height, opacity';
+  box.style.transition = 'none';
+  box.style.height = h + 'px';
+  box.style.paddingTop = '';
+  box.style.paddingBottom = '';
+  box.style.opacity = '1';
+  void box.offsetWidth;
+  box.style.transition = 'height .32s var(--ease-spring-soft), opacity .2s ease, padding-top .32s var(--ease-spring-soft), padding-bottom .32s var(--ease-spring-soft)';
+  box.style.height = '0px';
+  box.style.paddingTop = '0px';
+  box.style.paddingBottom = '0px';
+  box.style.opacity = '0';
+  recentAnimTimer = setTimeout(() => {
+    recentAnimTimer = null;
+    if (box.dataset.collapsed !== '1') return;
+    box.style.display = 'none';
+    box.innerHTML = '';
+    box.style.height = '';
+    box.style.paddingTop = '';
+    box.style.paddingBottom = '';
+    box.style.opacity = '';
+    box.style.overflow = '';
+    box.style.willChange = '';
+    box.style.transition = '';
+  }, 340);
+}
+function expandRecentRow(box) {
+  if (!box) return;
+  if (recentAnimTimer) { clearTimeout(recentAnimTimer); recentAnimTimer = null; }
+  box.dataset.collapsed = '0';
+  box.style.transition = 'none';
+  box.style.display = '';
+  box.style.height = 'auto';
+  box.style.paddingTop = '';
+  box.style.paddingBottom = '';
+  box.style.opacity = '1';
+  const target = box.getBoundingClientRect().height;
+  box.style.height = '0px';
+  box.style.paddingTop = '0px';
+  box.style.paddingBottom = '0px';
+  box.style.opacity = '0';
+  void box.offsetWidth;
+  box.style.overflow = 'hidden';
+  box.style.willChange = 'height, opacity';
+  box.style.transition = 'height .32s var(--ease-spring-soft), opacity .22s ease, padding-top .32s var(--ease-spring-soft), padding-bottom .32s var(--ease-spring-soft)';
+  requestAnimationFrame(() => {
+    box.style.height = target + 'px';
+    box.style.paddingTop = '';
+    box.style.paddingBottom = '';
+    box.style.opacity = '1';
+  });
+  recentAnimTimer = setTimeout(() => {
+    recentAnimTimer = null;
+    if (box.dataset.collapsed !== '0') return;
+    box.style.height = '';
+    box.style.paddingTop = '';
+    box.style.paddingBottom = '';
+    box.style.opacity = '';
+    box.style.overflow = '';
+    box.style.willChange = '';
+    box.style.transition = '';
+  }, 360);
+}
+function renderContinueRow() {
+  const box = $('#recentRow');
+  if (!box) return;
+  // 回收站是独立场景，继续观看整行收起来，别挤在上面；收起时让标签栏跟着平滑上移
+  if (document.body.classList.contains('trashing')) {
+    collapseRecentRow();
+    return;
+  }
+  const list = recentList().filter((x) => (x.pos || 0) > 20).slice(0, 12);
+  if (!list.length) { box.style.display = 'none'; return; }
+  const wasCollapsed = box.dataset.collapsed === '1';
+  if (wasCollapsed && recentAnimTimer) { clearTimeout(recentAnimTimer); recentAnimTimer = null; }
+  box.style.display = '';
+  box.innerHTML = '<div class="ctitle">继续观看</div><div class="cwrap">' + list.map((x) => {
+    const p = POSTERS[x.name];
+    const img = p ? `<img src="/api/poster?u=${encodeURIComponent(p)}" loading="lazy" alt="">` : '';
+    const pct = x.dur ? Math.min(100, (x.pos / x.dur) * 100) : 0;
+    let ep = x.epLabel || (x.epName ? epLabel(x.epName, 0, true) : '');
+    // 单文件电影没有集号时 epLabel 会兜底返回整条文件名（含片名），
+    // 上面 cname 已经显示片名了，这里再显示一遍就成了「标题上下各一次」。
+    const core = String(x.name || '').replace(/\s*[(（]\d{4}[)）].*$/, '').replace(/\s+\d{3,4}p.*$/i, '').trim().slice(0, 6);
+    if (ep && core && String(ep).includes(core)) ep = '';
+    // 豆瓣没收录的片没有海报。以前这里只留空 img，卡片就是一块纯黑；
+    // 现在按片名生成同款渐变色块，至少能认出是哪一部。
+    const ph = p ? `<img src="/api/poster?u=${encodeURIComponent(p)}" loading="lazy" alt="" data-name="${esc(String(x.name || ''))}">`
+      : `<div class="cph" style="background:linear-gradient(150deg,hsl(${hashHue(x.name)} 26% 27%),hsl(${(hashHue(x.name) + 38) % 360} 30% 16%))"><span>${esc(String(x.name || '影片').slice(0, 2))}</span></div>`;
+    return `<div class="ccard" data-id="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}" data-pc="${esc(x.pc || '')}" title="${esc(x.name)}">
+      <div class="cthumb">${ph}<div class="cbar"><i style="width:${pct}%"></i></div></div>
+      <div class="cname">${esc(x.name)}</div>
+      <div class="ctime">${ep ? esc(ep) + ' · ' : ''}看到 ${fmtT(x.pos)}${x.dur ? ' / ' + fmtT(x.dur) : ''}</div>
+    </div>`;
+  }).join('') + '</div>';
+  if (wasCollapsed) expandRecentRow(box);
+  box.querySelectorAll('.ccard').forEach((el) => {
+    el.onclick = () => {
+      // 观看记录可能指向一个已经改名的条目，或者干脆已经删掉了：
+      // 先按片名在实时库里对一条，对不上就把这条从「继续观看」里清掉，
+      // 别让用户点进去只看到「在影视库里没找到这个条目」。
+      if (!LIB || !Array.isArray(LIB.items)) { playItem(el.dataset.id, el.dataset.d, el.dataset.n, { pc: el.dataset.pc }); return; }
+      const hit = libEntryByIdOrName(el.dataset.id, el.dataset.n);
+      if (!hit) {
+        toast('这条已经不在影视库里了（改名或删掉了），已从「继续观看」里去掉');
+        dropRecent(el.dataset.id);
+        return;
+      }
+      playItem(hit.id, hit.dir, hit.name, { pc: el.dataset.pc });
+    };
+  });
+}
+
+/* ---------------- 画质：默认最高画质，卡顿时自动降档 ---------------- */
+const Q_KEY = 'wb-quality', DQ_KEY = 'wb-direct-q';
+function qualityPref() { try { return localStorage.getItem(Q_KEY) || 'max'; } catch (e) { return 'max'; } }
+function setQualityPref(v) { try { localStorage.setItem(Q_KEY, String(v)); } catch (e) { /* 忽略 */ } }
+function directPref() { try { return localStorage.getItem(DQ_KEY) || 'all'; } catch (e) { return 'all'; } }
+function setDirectPref(v) { try { localStorage.setItem(DQ_KEY, String(v)); } catch (e) { /* 忽略 */ } }
+// hls.js 的 levels 未必按码率排好序，自己找码率最高的那档（115 的 4K = 7.5Mbps）
+function maxLevelIndex(h) {
+  let best = 0, b = -1;
+  (h.levels || []).forEach((L, i) => {
+    const x = Number(L && L.bitrate) || 0;
+    if (x > b) { b = x; best = i; }
+  });
+  return best;
+}
+// 当前链路的粗略带宽（Mbps）。浏览器给了就信它，没给就按「外网保守 / 本机放开」估。
+function linkMbps() {
+  let m = 0;
+  try {
+    const c = navigator.connection || navigator.mozConnection || {};
+    if (c.downlink) m = Number(c.downlink) || 0;
+  } catch (e) { /* 忽略 */ }
+  if (!m) m = window.IS_LOCAL === false ? 5 : 50;
+  return m;
+}
+// 首片挑一档「现在这条网能扛住」的最高码率：先出画面，再靠 ABR 往上升。
+// 以前一上来就锁 4K/7.5Mbps，外网 3~5Mbps 的链路会一直缓冲转圈——这是「卡」的主因。
+function smartStartIndex(h) {
+  const lv = h.levels || [];
+  if (lv.length < 2) return maxLevelIndex(h);
+  const cap = linkMbps() * 0.75;
+  let idx = 0, best = -1;
+  lv.forEach((L, i) => {
+    const mb = (Number(L && L.bitrate) || 0) / 1e6;
+    if (mb <= cap && mb > best) { best = mb; idx = i; }
+  });
+  return idx;
+}
+// 远程（含 Tailscale 中继）首片不要相信浏览器报的带宽，也不要沿用上次手动选的 4K：
+// 先挑一档不超过 2.8Mbps 的最高档（通常就是 1080P），出画面后再交给 ABR 往上爬。
+function remoteStartIndex(h) {
+  const lv = h.levels || [];
+  if (!lv.length) return 0;
+  let idx = -1, best = -1;
+  lv.forEach((L, i) => {
+    const mb = (Number(L && L.bitrate) || 0) / 1e6;
+    if (mb > 0 && mb <= 2.8 && mb > best) { best = mb; idx = i; }
+  });
+  if (idx >= 0) return idx;
+  let lo = 0;
+  lv.forEach((L, i) => { if ((Number(L && L.bitrate) || 0) < (Number(lv[lo] && lv[lo].bitrate) || 0)) lo = i; });
+  return lo;
+}
+function applyQualityPref(h) {
+  const p = qualityPref();
+  const remote = window.IS_LOCAL === false;
+  try {
+    if (p === 'auto') { h.currentLevel = -1; return; }
+    // 远程/中继：即使用户上次选过 4K，首片也先按安全档起播。
+    // 不是永久锁死 4K，用户仍可在「画质」菜单里手动切回去。
+    if (remote && Array.isArray(h.levels) && h.levels.length) {
+      const lo = remoteStartIndex(h);
+      try { h.startLevel = lo; h.currentLevel = lo; } catch (e) { /* 忽略 */ }
+      try { h.abrEwmaDefaultEstimate = 1.2e6; } catch (e) { /* 忽略 */ }
+      return;
+    }
+    let idx = maxLevelIndex(h);
+    if (p !== 'max') {
+      const n = Number(p);
+      if (Number.isInteger(n) && n >= 0 && n < h.levels.length) idx = n;
+      try { h.startLevel = idx; } catch (e) { /* 忽略 */ }
+      h.currentLevel = idx;
+      return;
+    }
+    // 保留原策略：首片按当前网速挑一档先出画面，然后交回 ABR 自动往上爬，能爬到 4K 就爬
+    try { h.startLevel = smartStartIndex(h); } catch (e) { /* 忽略 */ }
+    h.currentLevel = -1;
+    try { h.capLevelToPlayerSize = false; } catch (e) { /* 允许 ABR 爬到最高档 */ }
+    try { h.abrEwmaDefaultEstimate = Math.max(1.5, linkMbps() * 0.8) * 1e6; } catch (e) { /* 忽略 */ }
+  } catch (e) { /* 忽略 */ }
+}
+let pStallAt = 0, pStallN = 0, pAutoDrop = false, pReportAt = 0;
+// 卡顿上报：只给管理员的统计面板计数，不记录播放内容；同一集 20 秒最多报一次
+function reportStall() {
+  if (!pCurPc || Date.now() - pReportAt < 20000) return;
+  pReportAt = Date.now();
+  const ep = (typeof pCurEp === 'function' ? pCurEp() : {}) || {};
+  api('POST', '/api/stats/stall', { pc: pCurPc, name: ep.epName || ($('#pTitle') ? $('#pTitle').textContent : '') }).catch(() => {});
+}
+// 默认最高画质，但外网 / 多人同时看别硬转圈：连续卡顿就降一档，用户随时能改回来
+function noteStall() {
+  if (qualityPref() === 'auto') return;   // 自动模式交给 hls.js 的 ABR，别抢它的判断
+  if (!pGotMedia || pAutoDrop || !pHls || !pHls.levels || pHls.levels.length < 2) return;
+  if (pHls.currentLevel < 0) return;   // 档位交给 ABR 时不要抢它，否则会互相拉扯
+  const now = Date.now();
+  if (now - pStallAt > 15000) { pStallN = 0; pStallAt = now; }
+  if (++pStallN < 3) return;
+  const cur = pHls.currentLevel;
+  const idx = cur >= 0 ? cur : maxLevelIndex(pHls);
+  if (idx <= 0) return;
+  pAutoDrop = true;
+  try { pHls.currentLevel = idx - 1; } catch (e) { /* 忽略 */ }
+  setQualityMenu();
+  toast('网络跟不上最高画质，已自动降一档；可在「清晰度」里改回');
+}
+function qualityNote() {
+  if (pMode === 'file') {
+    toast('当前直接播 115 的原文件，不转码；画面颜色、帧率和音轨都按原片走，能不能硬解取决于浏览器和显卡。');
+    return;
+  }
+  toast('清晰度里列的是网盘提供的在线转码档位，最高 4K / 7.5 Mbps，音轨为 AAC；片源规格看左下角「片源」标签。');
+}
+// 把 115 返回的源片规格如实标出来，别让人把「4K 档」误当成 4K 母版
+function paintSourceInfo(s) {
+  const el = $('#pSrc'); if (!el) return;
+  if (!s) { el.style.display = 'none'; el.textContent = ''; return; }
+  const bits = [];
+  if (s.width && s.height) bits.push(s.width + '×' + s.height);
+  bits.push(s.hdr && s.hdr !== 'sdr' ? String(s.hdr).toUpperCase() : 'SDR');
+  if (s.dolbyVision) bits.push('杜比视界');
+  bits.push(s.audioCount > 1 ? s.audioCount + ' 音轨' : 'AAC 2.0');
+  const full = '片源 ' + bits.join(' · ');
+  // 窄屏同一行放不下整串：只留分辨率和 SDR，字号仍是 1rem，别缩字
+  const mini = bits.slice(0, Math.min(2, bits.length)).join(' · ');
+  el.textContent = '';
+  const a = document.createElement('span'); a.className = 'psrc-full'; a.textContent = full;
+  const b = document.createElement('span'); b.className = 'psrc-mini'; b.textContent = mini;
+  el.appendChild(a); el.appendChild(b);
+  el.title = pMode === 'file'
+    ? '当前直接播 115 原文件：不转码，颜色 / 帧率 / 音轨按原片走。点这里看说明。'
+    : '115 在线播放只给转码流：画面重新编码、音轨压成 AAC 立体声。点这里看完整说明。';
+  el.onclick = qualityNote;
+  el.style.display = '';
+}
+
+const PV = () => $('#pv');
+let pHls = null, pCurM3u8 = '', pCurPc = '', pEpsList = [], pEpsOpen = false;
+// 手机浏览器默认禁止「带声音的自动播放」。以前直接 play() 被拦掉，视频就一直停在暂停态，
+// 安卓还会顺手掐掉暂停元素的拉流，表现成「进度 0:00 一直转圈」。这里先静音起播，出画面再还原声音。
+let pAutoMuted = false;
+/* ---------------- 起播自救：卡住的时候点一下真的能播 ----------------
+   以前 play() 被拒只写一句「点一下画面开始播放」：这句提示本身点不动，
+   手机上点画面又只切控制条，点中间 ▶ 的失败还被 catch 吞掉 —— 卡住就只能退出重进。
+   现在：提示、画面、▶、底栏播放键都走 resumePlayback；失败按原因分流，
+   媒体源已经被拆掉就按当前线路重挂，挂不起来才弹错误框。 */
+let pReviveN = 0;          // 同一集最多自动重挂 2 次，防死循环
+let pStartWd = null;       // 起播看门狗
+let pUserPaused = false;   // 用户自己按的暂停：看门狗别抢着起播
+
+function playerOn() { return !!($('#player') && $('#player').classList.contains('on')); }
+
+function paintTapPlay(text) {
+  const m = $('#pMsg');
+  if (!m) return;
+  m.textContent = text || '点一下画面开始播放';
+  m.classList.remove('hide', 'err');
+  m.onclick = () => resumePlayback();
+}
+
+// 区分「浏览器不让播」「被我们自己的 pause 打断」「媒体源已经废了」
+function playFailKind(v, err) {
+  const name = String((err && err.name) || '');
+  const noSrc = (v.networkState === 3) || (v.readyState === 0) || !v.currentSrc;
+  if (name === 'NotAllowedError') return 'blocked';
+  if (name === 'AbortError' && !noSrc) return 'aborted';
+  return 'dead';
+}
+
+// 按当前线路重挂一次（还停在片头就从头来，别让用户去翻选集）
+function revivePlayback() {
+  if (!playerOn() || !pCurPc || pReviveN >= 2) return false;
+  pReviveN++;
+  const m = $('#pMsg');
+  if (m) { m.onclick = null; m.textContent = '播放器没起来，正在自动重连…'; m.classList.remove('hide', 'err'); }
+  const s = $('#pSpin'); if (s) s.classList.add('on');
+  startPlayback(pCurPc, pMode);
+  return true;
+}
+
+// 全站统一「点一下接着播」的入口
+function resumePlayback() {
+  const v = PV();
+  if (!v || !playerOn()) return;
+  if (!v.paused) return;
+  pUserPaused = false;
+  // 源已经被拆掉（切线路/连点打架留下空元素）：直接重挂，
+  // 不然对空元素 play() 会“成功”但永远停在 0 秒，又是一个点不动的坑
+  const noSrc = !v.currentSrc || v.networkState === 0 || v.networkState === 3;
+  if (noSrc && revivePlayback()) return;
+  const m = $('#pMsg');
+  if (m) { m.onclick = null; m.textContent = '正在起播…'; m.classList.remove('hide', 'err'); }
+  const s = $('#pSpin'); if (s) s.classList.add('on');
+  let pr = null;
+  try { pr = v.play(); } catch (e) { pr = null; }
+  if (pr && pr.catch) pr.catch((e) => {
+    const kind = playFailKind(v, e);
+    if (kind === 'blocked') { paintTapPlay('浏览器这次还不让播，再点一下画面'); return; }
+    if (kind === 'aborted') {
+      setTimeout(() => { if (v.paused && !v.ended) { try { v.play().catch(() => {}); } catch (e2) { /* 忽略 */ } } }, 260);
+      return;
+    }
+    // 媒体源已经被拆了（切线路 / 连点打架）：重挂一次，挂不起来才报错
+    if (!revivePlayback()) {
+      const s2 = $('#pSpin'); if (s2) s2.classList.remove('on');
+      showPlayerError('播放器没能重新连上片源，点「重试」再来一次', () => { pReviveN = 0; startPlayback(pCurPc, pMode); });
+    }
+  });
+  armStartWatchdog();
+}
+
+// 起播看门狗：6 秒还停在 0 秒先悄悄再点一次；12 秒还是 0 秒才动手
+// （已经缓冲到数据说明只是慢，别打扰；用户自己按的暂停也不碰）
+function armStartWatchdog() {
+  const stuckAtZero = (x) => {
+    if (x.ended || pUserPaused || x.currentTime > 0.5) return false;
+    // 有数据在流只是慢：放过，别把好线掐了
+    const hasBuf = x.buffered && x.buffered.length && x.buffered.end(x.buffered.length - 1) > 0.2;
+    return !(hasBuf || x.readyState >= 2);
+  };
+  clearTimeout(pStartWd);
+  pStartWd = setTimeout(() => {
+    if (!playerOn()) return;
+    const v = PV(); if (!v) return;
+    if (!stuckAtZero(v)) return;
+    if (v.paused) { try { v.play().catch(() => {}); } catch (e) { /* 忽略 */ } }
+    clearTimeout(pStartWd);
+    pStartWd = setTimeout(() => {
+      if (!playerOn()) return;
+      const v2 = PV(); if (!v2) return;
+      if (!stuckAtZero(v2)) return;
+      // 停着没动：多半是自动播放被拦，给一个真能点的入口，别再空等
+      if (v2.paused) { paintTapPlay(); return; }
+      // 没暂停但一直 0 秒、又一点数据都没到 → 这条线确实死了，重挂一次
+      revivePlayback();
+    }, 6000);
+  }, 6000);
+}
+
+function kickPlay(v) {
+  try { if (!v.muted) { v.muted = true; pAutoMuted = true; } } catch (e) { /* 忽略 */ }
+  let abortN = 0;
+  const tryPlay = () => {
+    if (!v.paused) return;
+    let pr = null;
+    try { pr = v.play(); } catch (e) { pr = null; }
+    if (pr && pr.catch) {
+      pr.catch((err) => {
+        const kind = playFailKind(v, err);
+        // 被我们自己的 pause（切线路、换集）打断，不是浏览器禁播：
+        // 补两次 play() 就好，别把用户丢在「点一下」那句提示上
+        if (kind === 'aborted') {
+          if (abortN++ < 2) setTimeout(() => { if (v.paused && !v.ended) tryPlay(); }, 260);
+          return;
+        }
+        // 已经在播过了：这是切换/抖动，不打扰，交给上面的补播
+        if (pGotMedia && kind === 'blocked') return;
+        if (kind === 'blocked') { paintTapPlay(); return; }
+        // 媒体源废了 / 元素状态不对：直接重挂，不指望用户去点
+        revivePlayback();
+      });
+    }
+  };
+  tryPlay();
+  // 有些浏览器在元数据就绪前会挂起 play()，等首片到了再补一次；
+  // 只补一次，避免和正常播放事件打架。
+  const retry = () => { if (v.paused && !v.ended) tryPlay(); };
+  v.addEventListener('loadedmetadata', retry, { once: true });
+  v.addEventListener('canplay', retry, { once: true });
+  armStartWatchdog();
+}
+// 秒播直连：direct = 浏览器原生 HLS 直连 115 CDN；proxy = hls.js 经本机/Worker 代理
+let pMode = 'proxy', pDirectQ = directPref(), pPlayAt = 0, pGotMedia = false;
+// 手机 / 平板（触摸优先）走另一套控制条交互：点画面呼出，不自作主张暂停
+const IS_TOUCH = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
+let pWasIdle = false;
+function setPlayerVolume(val, persist) {
+  const x = PV();
+  if (!x) return 0;
+  const n = Math.min(1, Math.max(0, Number(val) || 0));
+  x.volume = n;
+  x.muted = n <= 0;
+  const mb = $('#pMute'); if (mb) { mb.textContent = x.muted ? '🔇' : '🔊'; mb.title = x.muted ? '取消静音（M）' : '静音（M）'; }
+  const vb = $('#pVol'); if (vb) vb.value = String(Math.round(n * 100));
+  if (persist) {
+    try {
+      localStorage.setItem('wb-play-vol', String(n));
+      localStorage.setItem('wb-play-mute', x.muted ? '1' : '0');
+    } catch (e) { /* 忽略 */ }
+  }
+  return n;
+}
+let pSwallow = false, pSwallowT = 0;   // 「叫出控制条」那一下点击要吞掉，别顺手按到按钮
+let pSlowTimer = null, pWatchdog = null, pRetryDone = false;
+let pDirectCands = [], pDirectIdx = 0, pDirectAt = 0;
+function playModePref() { try { return localStorage.getItem('wb-play-mode') || ''; } catch (e) { return ''; } }
+function setPlayModePref(m) { try { localStorage.setItem('wb-play-mode', m); } catch (e) { /* 忽略 */ } }
+function canNativeHls() {
+  // 不能只信 canPlayType：桌面 Edge/Chromium 对 m3u8 也返回 "maybe"，
+  // 实测却直接 DEMUXER_ERROR_COULD_NOT_PARSE（连一个分片都不请求）。
+  // 真正能原生播 HLS 的是 iOS/macOS Safari 与 Android 平台播放器。
+  const ua = String(navigator.userAgent || '');
+  if (/Android/i.test(ua)) {
+    // 国产手机浏览器（荣耀/华为/小米）大多不支持原生 HLS，会把 m3u8 当成文件下载，
+    // 表现就是播放器打开后一直 0:00 / 黑屏。只有明确报 probably 才走直连，其余交给 hls.js。
+    try {
+      const v = document.createElement('video');
+      return v.canPlayType('application/vnd.apple.mpegurl') === 'probably';
+    } catch (e) { return false; }
+  }
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  if (/Mac OS X/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua)) return true;
+  return false;
+}
+// 手机/小屏触屏：胶囊只做静态落位，不跑滑动、拉伸、模糊这些重动画。
+// 电脑端不命中这个判断，原有液态玻璃效果保持不动。
+function liteGlassUI() {
+  try {
+    return matchMedia('(max-width: 640px)').matches
+      || (matchMedia('(max-width: 1024px)').matches && matchMedia('(pointer: coarse)').matches);
+  } catch (e) { return false; }
+}
+// 浏览器能不能直接吃 115 原片（HEVC Main10 / 10bit HDR）。
+// Edge/Chrome 在支持 HEVC 硬解的 Windows 机器上会返回 "probably"；返回空就老老实实走转码。
+function canPlayFile() {
+  try {
+    const v = document.createElement('video');
+    const codecs = ['hvc1.2.4.L153.B0', 'hev1.2.4.L153.B0', 'hvc1.2.4.L120.B0'];
+    return codecs.some((c) => {
+      const r = v.canPlayType('video/mp4; codecs="' + c + '"');
+      return r === 'probably' || r === 'maybe';
+    });
+  } catch (e) { return false; }
+}
+function preferredMode() {
+  const f = playModePref();
+  if (f === 'file') return canPlayFile() ? 'file' : 'proxy';
+  if (f === 'direct') return canNativeHls() ? 'direct' : 'proxy';
+  if (f === 'proxy') return 'proxy';
+  if (window.__pAutoProxy) return 'proxy';   // 本次会话直连失败过，别每次都白等 7 秒
+  // 只要浏览器报能解 HEVC，就优先原片直连，不再按手机/外网/内网区别对待。
+  // 网络好不好交给用户自己的线路；真解不了或加载失败会自动退回兼容转码，不会黑屏。
+  if (canPlayFile()) return 'file';
+  // 不支持 HEVC 的设备才走原来的线路
+  return (window.IS_LOCAL === false && canNativeHls()) ? 'direct' : 'proxy';
+}
+// 老用户 localStorage 里可能还留着以前点过的「兼容」偏好；这次升级先切回原画一次，
+// 之后用户再手动切兼容就按用户的选择走。
+try {
+  if (!localStorage.getItem('wb-file-mode-v1')) {
+    localStorage.setItem('wb-file-mode-v1', '1');
+    if (canPlayFile()) localStorage.setItem('wb-play-mode', 'file');
+  }
+} catch (e) { /* 忽略 */ }
+let pTipV = null, pTipHls = null, pTipBusy = false, pTipLast = -99, pTipOk = true;
+let pTipPending = null, pTipBucket = -1, pTipTimer = null, pWarmT = null;
+const pTipCache = new Map();
+let pHideT = null, pDrag = false, pPosAt = 0, pRecAt = 0, pCurItem = null, pSwitchAt = 0;
+let pIntroData = null, pIntroKey = '', pIntroPollT = null, pOutroDonePc = '';
+// 自动片头/片尾识别当前不可靠，先整体停用：不请求识别、不自动跳、不显示跳过入口。
+// 代码和后台接口留着，以后要做可靠的版本再打开；现在只保留用户自己拖进度条。
+const AUTO_SKIP_FEATURE = false;
+
+const fmtT = (s) => {
+  s = Math.max(0, Math.floor(Number(s) || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(x).padStart(2, '0');
+};
+
+function closePlayer() {
+  const v = PV();
+  // 记一笔「继续观看」
+  try {
+    if (pCurItem && v.currentTime > 20) {
+      recentTouch({ id: pCurItem.id, dir: pCurItem.dir, name: pCurItem.name, ...currentEpMeta(), pos: Math.floor(v.currentTime), dur: Math.floor(v.duration || 0), at: Date.now() });
+    }
+  } catch (e) { /* 忽略 */ }
+  try { v.pause(); } catch (e) { /* 忽略 */ }
+  if (pHls) { try { pHls.destroy(); } catch (e) { /* 忽略 */ } pHls = null; }
+  destroyTip();
+  v.removeAttribute('src'); try { v.load(); } catch (e) { /* 忽略 */ }
+  $('#player').classList.remove('on');
+  clearTimeout(pHideT);
+  $('#pWrap').classList.remove('idle');
+  $('#pStage').classList.remove('idle');
+  $('#pMsg').classList.add('hide');
+  $('#pEps').classList.remove('on');
+  if (pEpsOpen) hubPop('eps');          // 选集那层也压过历史，一起退掉
+  pEpsOpen = false;
+  if (typeof hideNextTip === 'function') hideNextTip();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $('#pWrap').classList.remove('fsfill');
+  $('#pWrap').classList.remove('fsrot-wrap');
+  document.documentElement.classList.remove('fsrot');
+  // 如果是从详情点播放、黑底还没盖满就马上退出了播放器，
+  // 别让详情在 460ms 后自己消失，否则会闪一下详情。
+  if (dPlayPending) {
+    dPlayPending = false;
+    clearTimeout(dPlayHideT);
+    const d = $('#detail');
+    if (d && d.classList.contains('on')) hideDetailNow(true);
+  }
+  cancelPosterExpand();
+  try { localStorage.setItem('wb-play-vol', String(v.volume)); } catch (e) { /* 忽略 */ }
+  hubPop('player');
+}
+
+/* ---------------- 手机「返回键」：逐层关，不再整站退出 ----------------
+   以前手机按返回，浏览器直接把整个站退掉，片也停了。现在凡是盖住页面的东西
+   （播放器 / 详情 / 设置抽屉 / 通知 / 选集）打开时压一层历史，返回先关最上面那层，
+   全都关完了才真的离开站点。 */
+let hubLayers = [], hubGuard = 0, hubBusy = false;
+// 刷新前最上面那一层是什么（history.state 会跟着这条历史一起活过刷新）。
+// 以前播放器开着刷新，地址栏只有 #view=lib，页面就退到影视库列表了。
+let BOOT_LAYER = null;
+try {
+  if (history.state && history.state.hub) BOOT_LAYER = { tag: history.state.hub, data: history.state.data || null };
+} catch (e) { BOOT_LAYER = null; }
+let BOOT_RESTORING = false;
+function hubPush(tag, data) {
+  if (!tag || hubLayers.includes(tag)) return;
+  hubLayers.push(tag);
+  if (BOOT_RESTORING) return;            // 刷新恢复时不新增历史：原来那条还在
+  try { history.pushState({ hub: tag, n: hubLayers.length, data: data || null }, ''); } catch (e) { /* 忽略 */ }
+}
+function hubPop(tag) {
+  if (hubBusy) return;                     // 是返回键在关，历史已经退过了，别再退
+  const i = hubLayers.lastIndexOf(tag);
+  if (i < 0) return;
+  hubLayers.splice(i, 1);
+  hubGuard++;
+  try { history.back(); } catch (e) { hubGuard--; }
+}
+// 从详情直接进播放器：把同一条历史记录从 detail 换成 player，
+// 不先 history.back 再 push，避免返回键把播放器状态提前退掉。
+function hubReplace(fromTag, toTag, data) {
+  if (!toTag) return;
+  const i = hubLayers.lastIndexOf(fromTag);
+  if (i >= 0) hubLayers[i] = toTag;
+  else if (!hubLayers.includes(toTag)) hubLayers.push(toTag);
+  try { history.replaceState({ hub: toTag, n: hubLayers.length, data: data || null }, ''); } catch (e) { /* 忽略 */ }
+}
+function hubCloseTop(tag) {
+  hubBusy = true;
+  try {
+    if (tag === 'player') { if ($('#player') && $('#player').classList.contains('on')) closePlayer(); }
+    else if (tag === 'detail') { if ($('#detail') && $('#detail').classList.contains('on')) closeDetail(); }
+    else if (tag === 'set') { if (typeof closeSet === 'function') closeSet(); }
+    else if (tag === 'notif') { if (typeof notifClose === 'function') notifClose(); }
+    else if (tag === 'eps') { { const b = $('#pEps'); if (b) b.classList.remove('on'); } pEpsOpen = false; }
+  } catch (e) { /* 忽略 */ }
+  hubBusy = false;
+}
+
+// 浮层只留一层：打开详情时先把设置/通知收掉，打开设置时先把详情收掉。
+// 这里只改视觉和 hubLayers，不回退 history，避免“关一个又把另一个带回来”。
+function dropHubLayer(tag) {
+  const i = hubLayers.lastIndexOf(tag);
+  if (i >= 0) hubLayers.splice(i, 1);
+}
+function dismissSetVisual() {
+  const d = $('#setDrawer'), m = $('#setMask');
+  if (d) d.classList.remove('on');
+  if (m) m.classList.remove('on');
+  dropHubLayer('set');
+}
+function dismissDetailVisual() {
+  if ($('#detail') && $('#detail').classList.contains('on')) {
+    hideDetailNow(true);
+    dropHubLayer('detail');
+  }
+}
+function dismissForNavigation() {
+  try {
+    dismissSetVisual();
+    dismissDetailVisual();
+    if ($('#notifPanel') && $('#notifPanel').classList.contains('on') && typeof notifClose === 'function') notifClose();
+    const qp = document.getElementById('qpStack');
+    if (qp) qp.remove();
+  } catch (e) { /* 忽略 */ }
+}
+window.addEventListener('popstate', () => {
+  const syncView = () => {
+    // 兜底：地址栏和当前视图如果对不上，就按地址栏纠正（防止守卫计数偏差后页面和 URL 脱节）
+    try {
+      const q = new URLSearchParams(location.hash.slice(1));
+      const v = q.get('view');
+      const ft = q.get('ft');
+      const dt = q.get('dt');
+      if (FIND_TABS.includes(ft)) setFindTab(ft, { noHash: true, noScroll: true });
+      if (ft === 'daily' && ['list', 'rules'].includes(dt)) setDailySub(dt);
+      if (['lib', 'find', 'sub', 'me'].includes(v) && v !== document.body.dataset.v) {
+        switchView(v, false, { noPush: true });
+      }
+    } catch (e) { /* 忽略 */ }
+  };
+  if (hubGuard > 0) { hubGuard--; setTimeout(syncView, 0); return; }
+  const top = hubLayers.pop();
+  if (top) { hubCloseTop(top); setTimeout(syncView, 0); return; }
+  // 没有浮层可关，说明这次返回按的是「上一页」：
+  // 电脑鼠标侧键、手机返回键、浏览器左上角返回都走这里，把页面切回地址栏里那一个
+  syncView();
+});
+
+// ---- 进度条悬停预览：用一路静音的第二视频抓当前帧（115 没有雪碧图接口） ----
+function destroyTip() {
+  pTipPending = null; pTipBusy = false; pTipLast = -99; pTipBucket = -1;
+  clearTimeout(pTipTimer);
+  if (pTipHls) { try { pTipHls.destroy(); } catch (e) { /* 忽略 */ } pTipHls = null; }
+  if (pTipV) { try { pTipV.removeAttribute('src'); pTipV.load(); pTipV.remove(); } catch (e) { /* 忽略 */ } pTipV = null; }
+}
+function ensureTip() {
+  if (pTipV) return pTipV;
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous';
+  v.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.appendChild(v);
+  const draw = () => {
+    const grab = () => {
+      const c = $('#pTipCv');
+      try {
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        pTipCache.set(pTipBucket, c.toDataURL('image/jpeg', 0.7));
+        pTipOk = true;
+      } catch (e) {
+        pTipOk = false;                       // 跨域画不出来就只显示时间
+        const g = c.getContext('2d');
+        if (g) { g.fillStyle = '#111'; g.fillRect(0, 0, c.width, c.height); }
+      }
+      pTipBusy = false;
+      if (pTipPending != null) { const t = pTipPending; pTipPending = null; askTipFrame(t, true); }
+    };
+    // 等这一帧真的解码出来再抓，否则容易抓到黑屏
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => setTimeout(grab, 30));
+    else setTimeout(grab, 120);
+  };
+  v.addEventListener('seeked', draw);
+  if (window.Hls && window.Hls.isSupported()) {
+    const h = new window.Hls({ maxBufferLength: 12 });
+    h.on(window.Hls.Events.MANIFEST_PARSED, () => {
+      if (pTipPending != null) { const t = pTipPending; pTipPending = null; askTipFrame(t, true); }
+    });
+    h.loadSource(pCurM3u8); h.attachMedia(v);
+    pTipHls = h;
+  } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
+    v.src = pCurM3u8;
+    v.addEventListener('loadedmetadata', () => {
+      if (pTipPending != null) { const t = pTipPending; pTipPending = null; askTipFrame(t, true); }
+    });
+  }
+  pTipV = v;
+  return v;
+}
+function askTipFrame(t, force) {
+  if (!pTipOk) return;
+  if (window.IS_LOCAL === false) return;   // 远程一律不抓预览帧：后台那条隐藏视频会跟正片抢带宽
+  const bucket = Math.floor(t / 10) * 10;
+  const hit = pTipCache.get(bucket);
+  if (hit) {
+    const im = new Image();
+    im.onload = () => {
+      const c = $('#pTipCv');
+      try { c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); } catch (e) { /* 忽略 */ }
+    };
+    im.src = hit;
+    pTipBucket = bucket;
+    return;
+  }
+  if (!force && Math.abs(t - pTipLast) < 2.5) return;   // 挪动太少就不重新抓
+  if (pTipBusy) { pTipPending = t; return; }
+  const v = ensureTip();
+  if (!v) return;
+  if (!(Number.isFinite(v.duration) && v.duration > 0)) { pTipPending = t; return; }
+  pTipBusy = true; pTipLast = t; pTipBucket = bucket;
+  clearTimeout(pTipTimer);
+  pTipTimer = setTimeout(() => { pTipBusy = false; }, 5000);   // 抓不到就松开，别卡死
+  try {
+    const target = Math.min(t, Math.max(0, v.duration - 1));
+    v.currentTime = target;
+  } catch (e) { pTipBusy = false; }
+}
+
+// ---- 控制条 ----
+function syncSeek() {
+  const v = PV();
+  const d = v.duration || 0;
+  const pct = d ? (v.currentTime / d) * 100 : 0;
+  $('#pDone').style.width = pct + '%';
+  $('#pKnob').style.left = pct + '%';
+  const b = v.buffered;
+  $('#pBuf').style.width = (b && b.length && d ? (b.end(b.length - 1) / d) * 100 : 0) + '%';
+  $('#pTime').textContent = fmtT(v.currentTime) + ' / ' + fmtT(d);
+  $('#pToggle').textContent = v.paused ? '▶' : '⏸';
+  $('#pStage').classList.toggle('paused', v.paused);
+  // 记忆播放位置（每 5 秒存一次）
+  if (pCurPc && d > 60 && v.currentTime > 10 && Date.now() - pPosAt > 5000) {
+    pPosAt = Date.now();
+    savePos(pCurPc, v.currentTime);
+    // 顺便更新「继续观看」（只写本地，不重画，免得边看边闪）
+    if (pCurItem && v.currentTime > 20 && Date.now() - pRecAt > 15000) {
+      pRecAt = Date.now();
+      try {
+        const list = recentList().filter((x) => String(x.id) !== String(pCurItem.id));
+        list.unshift({ id: pCurItem.id, dir: pCurItem.dir, name: pCurItem.name, ...currentEpMeta(), pos: Math.floor(v.currentTime), dur: Math.floor(d || 0), at: Date.now() });
+        RECENT = list.slice(0, 30);
+        saveRecentLocal(RECENT);
+        pushProgress();
+      } catch (e) { /* 忽略 */ }
+    }
+  }
+}
+
+// 把 HLS 的 level 翻译成人话：115 会给档位名（1080P / 4K），拿不到就按分辨率归到标准档。
+// 之前直接拿 height 拼「808P」，因为宽银幕电影去掉上下黑边只有八百多行，看着很懵。
+function qualityName(L) {
+  const defs = window.P_DEFS || {};
+  const keys = Object.keys(defs).map(Number).filter((x) => x > 0).sort((a, b) => a - b);
+  const br = Number(L && L.bitrate) || 0;
+  if (keys.length && br) {
+    let best = keys[0], gap = Math.abs(keys[0] - br);
+    keys.forEach((k) => { const g = Math.abs(k - br); if (g < gap) { gap = g; best = k; } });
+    if (gap <= best * 0.3) return defs[best] || defs[String(best)] || '';
+  }
+  const h = Number(L && L.height) || 0;
+  if (h >= 2000) return '4K';
+  if (h >= 1400) return '2K';
+  if (h >= 1000) return '1080P';
+  if (h >= 700) return '720P';
+  if (h >= 400) return '480P';
+  return h ? h + 'P' : '原画';
+}
+
+function qualTxt(s) { return '画质·' + (String(s || '').trim() || '自动'); }
+
+function setQualityMenu() {
+  const box = $('#pQualMenu');
+  const foot = '<div class="pmf" id="pmQualityNote">画质 / 杜比说明</div>';
+  const bindNote = () => { const f = $('#pmQualityNote'); if (f) f.onclick = qualityNote; };
+  // 原片直连没有「档位」可选，115 发什么就是什么
+  if (pMode === 'file') {
+    box.innerHTML = '<div class="pmh">画质</div><div class="on" data-l="-2">原画（原文件，不转码）</div>' + foot;
+    $('#pQual').textContent = qualTxt('原画');
+    bindNote();
+    return;
+  }
+  // 秒播直连走浏览器原生 HLS，没有 hls.js 的 levels；清晰度靠服务端签不同的列表
+  if (pMode === 'direct') {
+    const cur = pDirectQ || 'all';
+    // 手机原生 HLS 自己会按网速 ABR；这里不再砍掉 4K 档，让上限就是 115 的最高档。
+    // 强制从 4K 起播会让外网首片变慢，所以交给播放器自动挑，桌面本机则由 hls.js 锁最高档。
+    const items = [['all', '自动（最高 4K）'], ['max', '优先最高画质（自动升 4K）'], ['low', '1080P 省流量']];
+    const label = { all: '自动', max: '4K', low: '1080P' };
+    box.innerHTML = '<div class="pmh">画质（默认最高）</div>'
+      + items.map(([q, n]) => `<div data-q="${q}" class="${q === cur ? 'on' : ''}">${n}</div>`).join('')
+      + foot;
+    $('#pQual').textContent = qualTxt(label[cur] || '自动');
+    box.querySelectorAll('div[data-q]').forEach((d) => {
+      d.onclick = () => {
+        pDirectQ = d.dataset.q;
+        setDirectPref(pDirectQ);
+        box.querySelectorAll('div[data-q]').forEach((x) => x.classList.toggle('on', x === d));
+        $('#pQual').textContent = qualTxt(label[pDirectQ] || '自动');
+        box.classList.remove('on');
+        startDirect(pCurPc);
+        toast(pDirectQ === 'low' ? '已切到 1080P：省流量、起播更快'
+          : pDirectQ === 'max' ? '已优先最高画质：从能扛住的档位起播，再自动升到 4K'
+            : '已放开全部档位（最高 4K / 7.5Mbps），由播放器按网速自动选');
+      };
+    });
+    bindNote();
+    return;
+  }
+  if (!pHls || !pHls.levels || !pHls.levels.length) {
+    box.innerHTML = '<div class="pmh">画质（默认最高）</div><div class="on" data-l="-1">自动</div>' + foot;
+    $('#pQual').textContent = qualTxt('自动');
+    bindNote();
+    return;
+  }
+  const maxI = maxLevelIndex(pHls);
+  // 高亮按「用户选的偏好」而不是瞬时 currentLevel：切档是异步的，
+  // 刚解析完列表时读 currentLevel 仍可能是 -1，会把自己锁的最高档误标成「自动」。
+  const pref = qualityPref();
+  const cur = pref === 'auto' ? -1 : (pref === 'max' ? maxI : (Number.isInteger(Number(pref)) ? Number(pref) : maxI));
+  const qLabel = (L, i) => {
+    let n = qualityName(L) || (Number(L.height) ? L.height + 'P' : '档位 ' + (i + 1));
+    const br = Number(L.bitrate) || 0;
+    if (br) n += ' · ' + (br / 1000000).toFixed(1) + ' Mbps';
+    if (i === maxI) n += ' · 最高';
+    return n;
+  };
+  const items = [{ i: -1, n: '自动（按网速）' }].concat(pHls.levels.map((L, i) => ({ i, n: qLabel(L, i) })));
+  box.innerHTML = '<div class="pmh">画质（默认最高）</div>'
+    + items.map((x) => `<div data-l="${x.i}" class="${x.i === cur ? 'on' : ''}">${x.n}</div>`).join('')
+    + foot;
+  const c = items.find((x) => x.i === cur);
+  $('#pQual').textContent = qualTxt((c && Number(c.i) >= 0) ? qualityName(pHls.levels[c.i]) : '自动');
+  box.querySelectorAll('div[data-l]').forEach((d) => {
+    d.onclick = () => {
+      const l = Number(d.dataset.l);
+      pAutoDrop = true;    // 用户接管画质，不再自动降档
+      if (l === -1) { setQualityPref('auto'); try { pHls.currentLevel = -1; } catch (e) { /* 忽略 */ } }
+      else if (l === maxI) { setQualityPref('max'); applyQualityPref(pHls); }
+      else { setQualityPref(l); try { pHls.currentLevel = l; } catch (e) { /* 忽略 */ } }
+      box.querySelectorAll('div[data-l]').forEach((x) => x.classList.toggle('on', Number(x.dataset.l) === l));
+      $('#pQual').textContent = qualTxt(l === -1 ? '自动' : qualityName(pHls.levels[l]));
+      box.classList.remove('on');
+    };
+  });
+  bindNote();
+}
+
+// 选集标题短一点：只留「S01E02」或「第 2 集」，别把整串片名+.mkv 塞进列表
+// 发布组命名里方括号数字常常不止一个（[2025][28]），取那个紧跟片名/季之后的集号：
+// 优先取「靠近片名、不是年份、不是分辨率」的那一个
+function kEpPick(nums, s) {
+  if (nums.length === 1) return nums[0];
+  // 片名位置：第一个 [ 之后第一个 ] 里的内容通常已经是组名，这里用「第N季」后面的位置当锚点
+  const seasonAt = s.search(/第\s*\d{1,2}\s*季/);
+  const bracketPosAt = (n) => {
+    const re = new RegExp('\\[(0*' + n + ')(?:v\\d)?\\]');
+    const m2 = re.exec(s);
+    return m2 ? m2.index : -1;
+  };
+  if (seasonAt >= 0) {
+    const after = nums.filter((n) => bracketPosAt(n) > seasonAt);
+    if (after.length) return after[0];
+  }
+  return nums[nums.length - 1];
+}
+
+function epNum(nm) {
+  const s = String(nm || '').replace(/\.(mkv|mp4|ts|m2ts|avi|mov)$/i, '');
+  let m = s.match(/S(\d{1,2})\s*E(\d{1,3})/i); if (m) return Number(m[2]);
+  m = s.match(/第\s*(\d{1,4})\s*[集话]/); if (m) return Number(m[1]);
+  m = s.match(/E(?:P)?(\d{1,3})\b/i); if (m) return Number(m[1]);
+  // 发布组常见格式：Title - 01 [WebRip 1080p …]，集号在「 - 」后面
+  m = s.match(/\s[-–—]\s*(\d{1,3})(?=\s*(?:\[|\(|$|[-–—]))/);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 99) return Number(m[1]);
+  // 另一种：Title 01 [WebRip …] / Title.01.[1080p]，集号直接贴着方括号
+  m = s.match(/(?:^|[\s._-])(\d{1,3})(?=\s*\[)/);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 99) return Number(m[1]);
+  const br = [...s.matchAll(/\[(\d{1,3})(?:v\d)?\]/g)].map((x) => Number(x[1])).filter((n) => n >= 1 && n <= 99);
+  if (br.length) return kEpPick(br, s);
+  m = s.match(/^(\d{1,4})(?=$|[\s_.\-])/);
+  if (m && Number(m[1]) <= 99 && !/\d{2,}/.test(s.slice(m[0].length))) return Number(m[1]);
+  return null;
+}
+
+// 剧集按集号从小到大排：115 返回的顺序经常是倒的（28、27、26…），选集面板看着别扭
+function sortEps(list) {
+  return list.slice().sort((a, b) => {
+    const na = epNum(a.name || a.n), nb = epNum(b.name || b.n);
+    if (na != null && nb != null) return na - nb;
+    return 0;
+  });
+}
+
+function epLabel(nm, i, oneSeason) {
+  const s = String(nm || '').replace(/\.(mkv|mp4|ts|m2ts|avi|mov)$/i, '');
+  let m = s.match(/S(\d{1,2})\s*E(\d{1,3})/i);
+  if (m) {
+    // E00 是先导/预告，不是正片第 0 集；显示成「先导」，别让用户以为集号算错了
+    if (Number(m[2]) === 0) return '先导';
+    // 一个文件夹里只有一季时，就按国内习惯显示「第N集」，别再写 S01Exx
+    if (oneSeason) return '第' + Number(m[2]) + '集';
+    return 'S' + m[1] + 'E' + Number(m[2]);
+  }
+  m = s.match(/第\s*(\d{1,4})\s*[集话]/);
+  if (m) return Number(m[1]) === 0 ? '先导' : '第' + Number(m[1]) + '集';
+  m = s.match(/E(?:P)?(\d{1,3})\b/i);
+  if (m) return Number(m[1]) === 0 ? '先导' : '第' + Number(m[1]) + '集';
+  // 发布组常见格式：[LoliHouse] Brush Up Life - 01 [WebRip 1080p …]，
+  // 以前这里没认出来，10 集全被截成同一个「[LoliHouse] Brush」。
+  m = s.match(/\s[-–—]\s*(\d{1,3})(?=\s*(?:\[|\(|$|[-–—]))/);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 99) return '第' + Number(m[1]) + '集';
+  // 另一种：Title 01 [WebRip …] / Title.01.[1080p]
+  m = s.match(/(?:^|[\s._-])(\d{1,3})(?=\s*\[)/);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 99) return '第' + Number(m[1]) + '集';
+  // 发布组命名：[GM-Team][国漫][片名 第6季][2025][28][HEVC][4K] —— 集号在方括号里
+  m = s.match(/\[(\d{1,3})(?:v\d)?\]/g);
+  if (m) {
+    const picks = m.map((x) => Number(x.replace(/[\[\]]/g, ''))).filter((n) => n >= 1 && n <= 99);
+    if (picks.length) return '第' + kEpPick(picks, s) + '集';
+  }
+  // 形如「01 HD 4K」「01_1080p」：开头就是集号，后面是画质说明（年份 2023 不算集号）
+  m = s.match(/^(\d{1,4})(?=$|[\s_.\-])/);
+  if (m && Number(m[1]) <= 99 && !/\d{2,}/.test(s.slice(m[0].length))) return '第' + Number(m[1]) + '集';
+  const tail = s.match(/(\d{1,4})\s*$/);
+  if (tail) return s;   // 形如 03 这种纯集号，原样显示
+  return s.length > 18 ? s.slice(0, 18) : s;
+}
+
+function epsOneSeason() {
+  const seasons = new Set();
+  pEpsList.forEach((x) => { const m = String(x.name || x.n || '').match(/S(\d{1,2})\s*E\d/i); if (m) seasons.add(m[1]); });
+  return seasons.size === 1;
+}
+
+// 标题只从这里算：当前剧名 + 这一集的集号。
+// 115 的 episodes 通常只有 name、没有 n，不能再把整段文件名直接塞进标题栏。
+function episodeTitleAt(it, i) {
+  if (!it) return '';
+  const label = epLabel(it.name || it.n, i, epsOneSeason());
+  const base = String((pCurItem && pCurItem.name) || '').trim();
+  return base && /^(第\d+集|先导)$/.test(label) ? base + ' · ' + label : String(it.name || it.n || '');
+}
+
+function episodeTitleForPc(pc, fallback) {
+  const i = pEpsList.findIndex((x) => String(x.pc) === String(pc));
+  if (i >= 0) return episodeTitleAt(pEpsList[i], i);
+  return fallback || '';
+}
+
+function renderEps() {
+  const box = $('#pEps');
+  if (!pEpsList.length) { box.classList.remove('on'); pEpsOpen = false; return; }
+  pEpsList = sortEps(pEpsList);
+  const cur = pEpsList.findIndex((x) => x.pc === pCurPc);
+  // 同一文件夹里是不是只有一季：只有一季就把 S01E01 显示成「第 1 集」
+  const oneSeason = epsOneSeason();
+  const curLabel = cur >= 0 ? epLabel(pEpsList[cur].name || pEpsList[cur].n, cur, oneSeason) : '';
+  box.innerHTML = '<div class="eph"><span>选集 <span class="pcnt">' + pEpsList.length + ' 集' + (curLabel ? ' · 正在看' + curLabel : '') + '</span></span><button class="pic" id="pEpsX" aria-label="关闭选集">✕</button></div>'
+    + '<div class="epl">' + pEpsList.map((x, i) => `<div class="epi${x.pc === pCurPc ? ' on' : ''}" data-i="${i}" title="${esc(x.name || '')}">${esc(epLabel(x.name || x.n, i, oneSeason))}</div>`).join('') + '</div>';
+  $('#pEpsX').onclick = () => { box.classList.remove('on'); pEpsOpen = false; hubPop('eps'); };
+  const on = box.querySelector('.epi.on');
+  if (on && box.classList.contains('on')) {
+    try { on.scrollIntoView({ block: 'center' }); } catch (e) { /* 忽略 */ }
+  }
+  box.querySelectorAll('.epi').forEach((el) => {
+    el.onclick = () => {
+      const it = pEpsList[Number(el.dataset.i)];
+      if (!it) return;
+      box.querySelectorAll('.epi').forEach((x) => x.classList.toggle('on', x === el));
+      box.classList.remove('on'); pEpsOpen = false; hubPop('eps');
+      loadByPc(it.pc, null, true);
+    };
+  });
+  paintEpBtns();
+}
+
+function prettyPlayingTitle(t) {
+  const s = String(t || '');
+  const parts = s.split(' - ');
+  if (parts.length < 2) return s;
+  const base = parts.slice(0, -1).join(' - ');
+  const label = epLabel(parts[parts.length - 1], 0, true);
+  // 认得出是第几集，就把「剧名 - 29 HD 4K.mkv」收成「剧名 · 第29集」
+  return /^第\d+集$/.test(label) ? base + ' · ' + label : s;
+}
+
+function loadByPc(pc, title, fromSwitch) {
+  if (!pc) return;
+  pSwitchAt = Date.now();   // 切集防抖：6 秒内不处理「播完/片尾」事件
+  pCurPc = pc;
+  pSkipDonePc = '';
+  pOutroDonePc = '';
+  const shownTitle = episodeTitleForPc(pc, title);
+  $('#pTitle').textContent = shownTitle ? prettyPlayingTitle(shownTitle) : $('#pTitle').textContent;
+  paintSourceInfo(null);
+  // 本机切集时静默补一次源片规格；外网直连不额外打扰 115，标签留空即可
+  if (window.IS_LOCAL !== false) {
+    api('GET', '/api/play/info?pc=' + encodeURIComponent(pc))
+      .then((r) => { if (r && r.src && pCurPc === pc) paintSourceInfo(r.src); })
+      .catch(() => {});
+  }
+  $('#pOpen115').href = 'https://115.com/?ct=play&pickcode=' + encodeURIComponent(pc);
+  $('#pOpen115').style.display = 'none';
+  // 用户手动切换时把预览视频重建（码率不同）
+  destroyTip();
+  pReviveN = 0;   // 换片/换集：自动重连的次数重新算
+  startPlayback(pc);
+  paintEpBtns();
+  if (pEpsOpen) renderEps();
+  // 正在投屏的话，切集后自动把新的一集推给电视
+  if (window.CAST_ON) setTimeout(() => { if (window.recCast) window.recCast(pc); }, 300);
+  const pos = readPos(pc, pCurItem && pCurItem.id, !fromSwitch);
+  const v = PV();
+  if (pos > 30) v.addEventListener('loadedmetadata', function once() {
+    v.removeEventListener('loadedmetadata', once);
+    // 只有还停在开头时才跳（用户已经自己拖过就别抢）
+    if (v.currentTime < 10) {
+      try { v.currentTime = pos; } catch (e) { /* 忽略 */ }
+      toast('从上次看到的位置继续（' + fmtT(pos) + '）');
+    }
+  });
+}
+
+// ---------- 起播总入口：先试秒播直连，不行自动回退兼容代理 ----------
+function startPlayback(pc, forceMode) {
+  if (!pc) return;
+  const pcChanged = pCurPc !== pc;
+  pCurPc = pc;
+  // 换集/换片时字幕要重新匹配，不能把上一部的外挂字幕留在画面上
+  if (pcChanged) { resetSubs(); loadSubList(pc); }
+  pMode = forceMode || preferredMode();
+  pGotMedia = false; pRetryDone = false; pPlayAt = Date.now();
+  window.__pGaveUp = false;
+  window.__pTsHint = false;
+  { const tip = $('#pSlowTs'); if (tip) tip.style.display = 'none'; }
+  pUserPaused = false;
+  $('#pOpen115').href = 'https://115.com/?ct=play&pickcode=' + encodeURIComponent(pc);
+  $('#pOpen115').style.display = 'none';
+  $('#pSpin').classList.add('on');
+  $('#pMsg').textContent = '正在加载…';
+  $('#pMsg').classList.remove('hide', 'err');
+  $('#pMsg').onclick = null;
+  setModeBtn();
+  startSlowUI();
+  clearTimeout(pWatchdog);
+  if (pMode === 'direct') startDirect(pc);
+  else if (pMode === 'file') startFile(pc);
+  else attachHls(pc);
+}
+
+// 原片直连：浏览器直接吃 115 的原文件，服务端只做字节转发，不解码、不重封装。
+// 起不来或浏览器解不了（HEVC/HDR 不支持）就自动退回兼容转码线路，别让用户卡在黑屏。
+function startFile(pc) {
+  const v = PV();
+  if (pHls) { try { pHls.destroy(); } catch (e) { /* 忽略 */ } pHls = null; }
+  try {
+    v.pause();
+    v.removeAttribute('crossorigin');
+    v.removeAttribute('src');
+    v.load();
+  } catch (e) { /* 忽略 */ }
+  try { destroyTip(); } catch (e) { /* 预览视频别抢带宽 */ }
+  pCurM3u8 = '';
+  v.preload = 'auto';
+  setQualityMenu();
+  $('#pMsg').textContent = '正在打开原画…';
+  $('#pMsg').classList.remove('hide', 'err');
+  const url = '/api/play/file?pc=' + encodeURIComponent(pc) + '&_=' + Date.now();
+  try {
+    v.src = url;
+    v.load();
+    kickPlay(v);
+  } catch (e) { /* 忽略 */ }
+  clearTimeout(pWatchdog);
+  pWatchdog = setTimeout(() => {
+    if (pGotMedia || pMode !== 'file' || !$('#player').classList.contains('on')) return;
+    $('#pMsg').textContent = '原画加载慢，正在切回转码线路…';
+    switchPlayMode('proxy', true);
+  }, 6000);
+}
+
+// 原生 HLS 直连：本站只签一张列表（约 1KB），分片由手机直接向 115 CDN 拉。
+// 115 的签名绑定 UA，服务端已按浏览器 UA 换列表，所以这里必须把 crossorigin 去掉，
+// 否则浏览器会按 CORS 去请求 115 CDN（它只放行 https://115.com）而失败。
+function startDirect(pc) {
+  const v = PV();
+  if (pHls) { try { pHls.destroy(); } catch (e) { /* 忽略 */ } pHls = null; }
+  try {
+    v.pause();
+    v.removeAttribute('crossorigin');
+    v.removeAttribute('src');
+    v.load();
+  } catch (e) { /* 忽略 */ }
+  try { destroyTip(); } catch (e) { /* 预览视频别抢带宽 */ }
+  const pcE = encodeURIComponent(pc);
+  const q = pDirectQ ? '&q=' + encodeURIComponent(pDirectQ) : '';
+  const t = Date.now();
+  // 外网：先问边缘（Worker 直签，完全不经本机），2~3 秒内拿不到再回本机签，
+  // 最后再让本机重试一次。本机那条跨境隧道丢包时，用户才不会一上来就干等。
+  const eb = String(window.EDGE_BASE || '');
+  const remote = window.IS_LOCAL === false;
+  let edgeBadAt = 0;
+  try { edgeBadAt = Number(localStorage.getItem('wb-edge-bad')) || 0; } catch (e) { edgeBadAt = 0; }
+  // 边缘被拉黑只压 3 分钟：以前是 10 分钟，忙时抖一下，全家一晚上都只能走慢线路
+  const edgeOk = /^https:\/\//.test(eb) && (Date.now() - edgeBadAt > 3 * 60 * 1000);
+  const home = '/api/play/direct?pc=' + pcE + q + '&_=' + t;
+  const edge = eb + '/d.m3u8?pc=' + pcE + q + '&_=' + t;
+  pDirectCands = (remote && edgeOk) ? [edge, home] : [home];
+  if (edgeOk && !pDirectCands.includes(edge)) pDirectCands.push(edge);
+  pDirectCands.push('/api/play/direct?pc=' + pcE + q + '&r=1&_=' + t);
+  pDirectIdx = 0;
+  v.preload = 'auto';
+  setQualityMenu();
+  paintRemoteTip();
+  tryDirectNext();
+}
+
+// 逐条试线路：拿到列表后，后续分片都由手机直连 115 CDN，不再经过 Cloudflare
+function tryDirectNext() {
+  if (pMode !== 'direct' || !$('#player').classList.contains('on')) return;
+  if (pDirectIdx >= pDirectCands.length) {
+    window.__pAutoProxy = true;
+    toast('网络有点慢，已自动换线路');
+    switchPlayMode('proxy', true);
+    return;
+  }
+  const v = PV();
+  pCurM3u8 = pDirectCands[pDirectIdx++];
+  pDirectAt = Date.now();
+  $('#pMsg').textContent = pDirectIdx === 1 ? '正在加载…' : '正在加速…';
+  $('#pMsg').classList.remove('hide', 'err');
+  try {
+    v.removeAttribute('src');
+    v.load();
+    v.src = pCurM3u8;
+    v.load();
+    kickPlay(v);
+  } catch (e) { /* 忽略 */ }
+  clearTimeout(pWatchdog);
+  // 边缘这条线是「Cloudflare 边缘再回 115 取地址」，跨境两跳，实测稳定在 5~7 秒，
+  // 3.5 秒必然判超时，一判超时就退回本机代理——4K 立刻卡成幻灯片。
+  // 这里给边缘 8 秒；站内那条只要 4 秒（本地直取，正常不到 1 秒）。
+  // 拉黑也改成「连续两次」才记，单次抖动不算数。
+  const isEdgeCand = /^https:\/\//.test(pCurM3u8);
+  pWatchdog = setTimeout(() => {
+    if (pGotMedia || pMode !== 'direct') return;
+    if (isEdgeCand) {
+      let n = 0;
+      try { n = Number(localStorage.getItem('wb-edge-bad-n')) || 0; } catch (e) { n = 0; }
+      n += 1;
+      try {
+        localStorage.setItem('wb-edge-bad-n', String(n));
+        if (n >= 2) { localStorage.setItem('wb-edge-bad', String(Date.now())); localStorage.setItem('wb-edge-bad-n', '0'); }
+      } catch (e) { /* 忽略 */ }
+    }
+    tryDirectNext();   // 这条没起来就换下一条，别干等
+  }, isEdgeCand ? 8000 : 4000);
+}
+
+function switchPlayMode(m, auto) {
+  if (m === 'direct' && !canNativeHls()) { toast('当前设备不支持这条线路，已保持自动模式'); return; }
+  if (m === 'file' && !canPlayFile()) { toast('这个浏览器解不了 HEVC 原片，已保持兼容线路'); return; }
+  if (!auto) { setPlayModePref(m); window.__pAutoProxy = false; }
+  clearTimeout(pWatchdog);
+  try { PV().pause(); } catch (e) { /* 忽略 */ }
+  startPlayback(pCurPc, m);
+  if (!auto) toast('已切换播放线路');
+}
+
+function setModeBtn() {
+  const b = $('#pModeBtn');
+  if (!b) return;
+  if (pMode === 'file') {
+    b.textContent = '原画';
+    b.title = '当前：115 原片直连（不转码，保留 HDR / 帧率 / 原音轨）；点一下切到兼容转码线路';
+    b.style.color = '#7ee0a1';
+    return;
+  }
+  b.textContent = pMode === 'direct' ? '秒播' : '兼容';
+  // 秒播直连依赖浏览器原生 HLS，实际只有 iPhone/Safari 这类能稳定用；
+  // 桌面 Edge/国产浏览器大多不支持，点了也只会退回兼容。写清楚条件，别让人以为点一下更快。
+  b.title = pMode === 'direct'
+    ? '当前：115 原片直连（iPhone/Safari 可用，点一下切到兼容线路）'
+    : (canNativeHls()
+      ? '当前：兼容转码线路（点一下切到 115 原片直连，iPhone/Safari 效果最好）'
+      : '当前：兼容转码线路（本机浏览器不支持原片直连；该线路 iPhone/Safari 可用）');
+  b.style.color = pMode === 'direct' ? '#7ee0a1' : '';
+}
+
+function stopSlowUI() {
+  if (pSlowTimer) { clearInterval(pSlowTimer); pSlowTimer = null; }
+  const b = $('#pSlow'); if (b) b.classList.remove('on');
+}
+function startSlowUI() {
+  stopSlowUI();
+  const box = $('#pSlow'); if (!box) return;
+  pSlowTimer = setInterval(() => {
+    if (pGotMedia || !$('#player').classList.contains('on')) { stopSlowUI(); return; }
+    const el = Math.round((Date.now() - pPlayAt) / 1000);
+    if (el < 4) return;
+    box.classList.add('on');
+    // 浮层一出来，底下的转圈和小字就收掉，只留一层提示
+    $('#pSpin').classList.remove('on');
+    $('#pMsg').classList.add('hide');
+    const s = $('#pSlowSec'); if (s) s.textContent = String(el);
+    // 把底层真实进度/报错写进浮层，别让「正在自动加速」一句话盖掉真正的原因
+    const sm = $('#pSlowMsg');
+    if (sm) {
+      const m = $('#pMsg');
+      const t = m && m.textContent ? m.textContent : '';
+      sm.textContent = (pMode === 'direct' ? '线路：秒播直连 · ' : pMode === 'file' ? '线路：115 原画 · ' : '线路：兼容 · ') + (t || '还没拿到数据');
+      // 画面已经缓冲好、但视频还停着：多半是浏览器拦了自动播放。
+      // 这时把话说清楚，并让整个浮层可点，不要只让用户瞎等。
+      const v = PV();
+      if (v && v.readyState >= 2 && v.paused) sm.textContent = '画面已缓冲，点一下这里开始播放';
+    }
+    // 兼容线路 8 秒还没出画面：多半是这条线路在手机上被拦，换秒播直连再试一次；
+    // 再等不到就明确告诉用户点「重试」，别再无声地转下去。
+    if (el >= 8 && pMode === 'proxy' && canNativeHls() && !window.__pTriedDirect) {
+      window.__pTriedDirect = true;
+      switchPlayMode('direct', true);
+      return;
+    }
+    if (el >= 10 && !window.__pTsHint) {
+      // 十秒还没画面：多半是不在同一网络、只能走外网慢路。别让人干等，直接给安装包。
+      window.__pTsHint = true;
+      const tip = $('#pSlowTs'), dl = $('#pSlowDl');
+      if (tip && dl) {
+        const android = /Android/i.test(navigator.userAgent || '');
+        dl.href = android ? 'https://tailscale.com/download/android' : 'https://tailscale.com/download/windows';
+        dl.setAttribute('download', android ? 'tailscale-android.apk' : 'tailscale-setup.exe');
+        tip.style.display = 'block';
+      }
+    }
+    if (el >= 14 && sm && !window.__pGaveUp) {
+      window.__pGaveUp = true;
+      sm.textContent = '这条线路一直没数据，点「重试」或「切换线路」';
+    }
+  }, 1000);
+}
+
+// ---------- 字幕 / 音轨 / 截屏 ----------
+// 115 的转码流不会把字幕带过来（它的在线字幕库没有开放接口），所以这里做三条来源：
+// 115 上给这部片挂的字幕、同一个文件夹里的 .srt/.ass（按片名自动匹配）、本地字幕文件。
+let pSubList = [], pSubCues = [], pSubOn = false, pSubName = '', pSubOff = 0, pSubLoading = false;
+let pSubLast = '\u0000';
+
+function subPref() {
+  try { return JSON.parse(localStorage.getItem('wb-sub-pref') || '{}') || {}; } catch (e) { return {}; }
+}
+function setSubPref(k, v) {
+  const p = subPref(); p[k] = v;
+  try { localStorage.setItem('wb-sub-pref', JSON.stringify(p)); } catch (e) { /* 忽略 */ }
+  applySubPref();
+}
+function applySubPref() {
+  const layer = $('#pSubLayer');
+  if (!layer) return;
+  const p = subPref();
+  layer.classList.toggle('yellow', p.color === 'yellow');
+  layer.classList.toggle('cyan', p.color === 'cyan');
+  layer.classList.toggle('mid', p.pos === 'mid');
+  layer.classList.toggle('top', p.pos === 'top');
+  layer.style.setProperty('--psz', p.size === 's' ? 'clamp(12px,1.7vh,21px)'
+    : p.size === 'l' ? 'clamp(17px,3.3vh,36px)' : 'clamp(14px,2.4vh,28px)');
+}
+
+function cueTime(s) {
+  const m = String(s || '').match(/(?:(\d+):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})/);
+  if (!m) return NaN;
+  return (Number(m[1]) || 0) * 3600 + Number(m[2]) * 60 + Number(m[3])
+    + Number(String(m[4]).padEnd(3, '0').slice(0, 3)) / 1000;
+}
+function parseSubCues(txt) {
+  const out = [];
+  const s0 = String(txt || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  for (const block of s0.split(/\n{2,}/)) {
+    const lines = block.split('\n').filter((x) => x.trim() !== '');
+    const i = lines.findIndex((x) => x.includes('-->'));
+    if (i < 0) continue;
+    const parts = lines[i].split('-->');
+    const s = cueTime(parts[0]);
+    const e = cueTime(parts[1]);
+    if (!isFinite(s) || !isFinite(e) || e <= s) continue;
+    const body = lines.slice(i + 1).join('\n').replace(/<[^>]+>/g, '').trim();
+    if (body) out.push({ s, e, t: body });
+  }
+  out.sort((a, b) => a.s - b.s);
+  return out;
+}
+function assToVttLocal(txt) {
+  let fmt = ['Layer', 'Start', 'End', 'Style', 'Name', 'MarginL', 'MarginR', 'MarginV', 'Effect', 'Text'];
+  const out = ['WEBVTT', ''];
+  const pat = (n) => String(n).padStart(3, '0').slice(0, 3);
+  const at2 = (s) => {
+    const m = String(s || '').trim().match(/^(\d+):(\d{1,2}):(\d{1,2})[.:](\d{1,3})$/);
+    return m ? m[1] + ':' + String(m[2]).padStart(2, '0') + ':' + String(m[3]).padStart(2, '0') + '.' + pat(m[4]) : '';
+  };
+  for (const ln of String(txt).replace(/\r\n?/g, '\n').split('\n')) {
+    if (/^Format\s*:/i.test(ln) && /Start/i.test(ln)) {
+      fmt = ln.replace(/^Format\s*:/i, '').split(',').map((x) => x.trim());
+      continue;
+    }
+    if (!/^Dialogue\s*:/i.test(ln)) continue;
+    const p = ln.replace(/^Dialogue\s*:/i, '').split(',');
+    const get = (k) => p[fmt.indexOf(k)] || '';
+    const a = at2(get('Start'));
+    const b = at2(get('End'));
+    if (!a || !b) continue;
+    const ti = fmt.indexOf('Text');
+    const body = p.slice(ti < 0 ? p.length - 1 : ti).join(',')
+      .replace(/\{[^}]*\}/g, '').replace(/\\N/gi, '\n').replace(/\\n/gi, '\n').replace(/\\h/gi, ' ').trim();
+    if (body) out.push(a + ' --> ' + b, body, '');
+  }
+  return out.join('\n');
+}
+function decodeSubBuf(buf) {
+  const u8 = new Uint8Array(buf);
+  if (u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf) return new TextDecoder('utf-8').decode(buf.slice(3));
+  if (u8[0] === 0xff && u8[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);
+  if (u8[0] === 0xfe && u8[1] === 0xff) return new TextDecoder('utf-16be').decode(buf);
+  const t = new TextDecoder('utf-8').decode(buf);
+  if (!t.includes('\uFFFD')) return t;
+  try { return new TextDecoder('gbk').decode(buf); } catch (e) { return t; }
+}
+
+function paintSubLine() {
+  const layer = $('#pSubLayer');
+  if (!layer) return;
+  let line = '';
+  if (pSubOn && pSubCues.length) {
+    const t = (PV().currentTime || 0) + pSubOff;
+    let lo = 0; let hi = pSubCues.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1; const c = pSubCues[mid];
+      if (t < c.s) hi = mid - 1;
+      else if (t > c.e) lo = mid + 1;
+      else { line = c.t; break; }
+    }
+  }
+  if (line !== pSubLast) {
+    pSubLast = line;
+    $('#pSubLine').textContent = line;
+  }
+}
+function subLoop() {
+  requestAnimationFrame(subLoop);
+  paintSubLine();
+}
+
+function useSubCues(cues, name) {
+  pSubCues = cues || [];
+  pSubName = name || '';
+  pSubOn = pSubCues.length > 0;
+  pSubLast = '\u0000';
+  $('#pSubLayer').classList.toggle('on', pSubOn);
+  $('#pSub').classList.toggle('act', pSubOn);
+  paintSubLine();
+  buildSubMenu();
+}
+function resetSubs() {
+  pSubList = []; pSubCues = []; pSubName = ''; pSubOn = false; pSubLast = '\u0000';
+  pSubLoading = false;
+  const layer = $('#pSubLayer');
+  if (layer) { layer.classList.remove('on'); $('#pSubLine').textContent = ''; }
+  $('#pSub').classList.remove('act');
+  setAudioMenu();
+}
+
+async function loadSubList(pc) {
+  if (!pc) return;
+  pSubLoading = true;
+  buildSubMenu();
+  try {
+    const r = await api('GET', '/api/subtitle/list?pc=' + encodeURIComponent(pc));
+    pSubList = (r && r.list) || [];
+  } catch (e) { pSubList = []; }
+  pSubLoading = false;
+  buildSubMenu();
+  // 同一部片选过的字幕，下次打开自动接上（只用自动匹配到的那条，免得串到别的片）
+  const want = subPref().lastName;
+  if (!pSubOn && want) {
+    const hit = pSubList.find((x) => x.name === want);
+    if (hit && hit.auto) applySubEntry(hit, true);
+  }
+}
+
+async function applySubEntry(entry, silent) {
+  if (!entry) return;
+  try {
+    const u = entry.kind === '115file'
+      ? '/api/subtitle/text?pc=' + encodeURIComponent(entry.pc)
+      : '/api/subtitle/text?u=' + encodeURIComponent(entry.url);
+    const txt = await (await fetch(u, { credentials: 'include' })).text();
+    if (/^\s*\{/.test(txt)) {
+      let m = '字幕加载失败';
+      try { m = JSON.parse(txt).msg || m; } catch (e) { /* 忽略 */ }
+      throw new Error(m);
+    }
+    const cues = parseSubCues(txt);
+    if (!cues.length) throw new Error('这个字幕里没有可用的对白');
+    setSubPref('lastName', entry.name);
+    useSubCues(cues, entry.name);
+    pSubOff = 0;
+    if (!silent) toast('字幕已加载：' + entry.name);
+  } catch (e) {
+    if (!silent) toast(e.message);
+    else buildSubMenu();
+  }
+}
+
+function loadLocalSub(file) {
+  if (!file) return;
+  const fr = new FileReader();
+  fr.onload = () => {
+    let txt = decodeSubBuf(fr.result);
+    if (/\[Script Info\]|^Dialogue\s*:/im.test(txt)) txt = assToVttLocal(txt);
+    const cues = parseSubCues(txt);
+    if (!cues.length) return toast('没读出字幕内容，确认是 .srt / .ass / .vtt 文件');
+    pSubOff = 0;
+    useSubCues(cues, file.name);
+    toast('已载入本地字幕：' + file.name);
+  };
+  fr.onerror = () => toast('这个文件读不出来');
+  fr.readAsArrayBuffer(file);
+}
+
+function setSubOn(on) {
+  pSubOn = !!on && pSubCues.length > 0;
+  pSubLast = '\u0000';
+  $('#pSubLayer').classList.toggle('on', pSubOn);
+  $('#pSub').classList.toggle('act', pSubOn);
+  paintSubLine();
+  buildSubMenu();
+}
+
+function buildSubMenu() {
+  const box = $('#pSubMenu');
+  if (!box) return;
+  const p = subPref();
+  const size = p.size || 'm', color = p.color || 'w', pos = p.pos || 'b';
+  let html = '<div class="pmh">字幕</div>';
+  html += `<div data-s="off" class="${pSubOn ? '' : 'on'}">关闭字幕</div>`;
+  if (pSubLoading) html += '<div class="pmd">正在找这部片的字幕…</div>';
+  else if (!pSubList.length) html += '<div class="pmd">这部片没有现成字幕，可以打开本地字幕文件</div>';
+  else {
+    html += pSubList.map((s, i) => `<div data-s="${i}" class="${pSubOn && pSubName === s.name ? 'on' : ''}">${esc(s.name)}${s.auto ? ' · 已匹配' : ''}</div>`).join('');
+  }
+  if (pSubOn && pSubName && !pSubList.some((s) => s.name === pSubName)) {
+    html += `<div class="on">${esc(pSubName)} · 本地</div>`;
+  }
+  html += '<div data-s="file">打开本地字幕…</div>';
+  html += '<div class="pmsep"></div>';
+  html += '<div class="pmrow"><span>字号</span>'
+    + [['s', '小'], ['m', '中'], ['l', '大']].map(([v, n]) => `<button data-k="size" data-v="${v}" class="${size === v ? 'on' : ''}">${n}</button>`).join('') + '</div>';
+  html += '<div class="pmrow"><span>颜色</span>'
+    + [['w', '白'], ['yellow', '黄'], ['cyan', '青']].map(([v, n]) => `<button data-k="color" data-v="${v}" class="${color === v ? 'on' : ''}">${n}</button>`).join('') + '</div>';
+  html += '<div class="pmrow"><span>位置</span>'
+    + [['b', '下'], ['mid', '中'], ['top', '上']].map(([v, n]) => `<button data-k="pos" data-v="${v}" class="${pos === v ? 'on' : ''}">${n}</button>`).join('') + '</div>';
+  html += '<div class="pmrow"><span>同步</span>'
+    + '<button data-k="off" data-v="-0.5">-0.5s</button><button data-k="off" data-v="0">归零</button><button data-k="off" data-v="0.5">+0.5s</button>'
+    + `<b class="pmoff">${pSubOff ? (pSubOff > 0 ? '+' : '') + pSubOff.toFixed(1) + 's' : ''}</b></div>`;
+  box.innerHTML = html;
+  box.querySelectorAll('div[data-s]').forEach((d) => {
+    d.onclick = (e) => {
+      e.stopPropagation();
+      const v = d.dataset.s;
+      if (v === 'off') setSubOn(false);
+      else if (v === 'file') $('#pSubFile').click();
+      else applySubEntry(pSubList[Number(v)]);
+    };
+  });
+  box.querySelectorAll('button[data-k]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const k = b.dataset.k; const v = b.dataset.v;
+      if (k === 'off') { pSubOff = Number(v); pSubLast = '\u0000'; paintSubLine(); buildSubMenu(); return; }
+      setSubPref(k, v);
+      buildSubMenu();
+    };
+  });
+}
+
+function audioLabel(t, i) {
+  const lang = String((t && t.lang) || '').trim();
+  const m = lang.match(/^音轨\s*(\d+)$/);
+  const base = m ? '音轨 ' + (Number(m[1]) + 1) : (lang || '音轨 ' + (i + 1));
+  const nm = String((t && t.name) || '');
+  const extra = nm && !/^(stereo|audio|und|main)$/i.test(nm) ? ' · ' + nm : '';
+  return base + extra;
+}
+function setAudioMenu() {
+  const wrap = $('#pAudioWrap');
+  if (!wrap) return;
+  const h = pHls;
+  const list = (h && h.audioTracks) || [];
+  wrap.style.display = '';
+  // 只有一条也照实说清楚，别让按钮凭空消失（片子里有国语+英语，转码流却只给一条 AAC）
+  if (list.length < 2) {
+    $('#pAudioMenu').innerHTML = '<div class="pmh">音轨</div>'
+      + `<div class="on">${list.length ? esc(audioLabel(list[0], 0)) : '默认音轨'}</div>`
+      + '<div class="pmh" style="border:0">'
+      + (list.length
+        ? '网盘在线转码只输出这一条音轨（AAC 立体声）；原片里的其他语种要下载后本地播放才能切'
+        : '正在读取音轨信息，稍等一下')
+      + '</div>';
+    return;
+  }
+  const cur = Number(h.audioTrack);
+  $('#pAudioMenu').innerHTML = '<div class="pmh">音轨</div>'
+    + list.map((t, i) => `<div data-a="${i}" class="${i === cur ? 'on' : ''}">${esc(audioLabel(t, i))}</div>`).join('');
+  $('#pAudioMenu').querySelectorAll('div[data-a]').forEach((d) => {
+    d.onclick = (e) => {
+      e.stopPropagation();
+      const i = Number(d.dataset.a);
+      try { h.audioTrack = i; } catch (er) { /* 忽略 */ }
+      try { sessionStorage.setItem('wb-audio-' + pCurPc, String(i)); } catch (er) { /* 忽略 */ }
+      $('#pAudioMenu').querySelectorAll('div[data-a]').forEach((x) => x.classList.toggle('on', Number(x.dataset.a) === i));
+      $('#pAudioMenu').classList.remove('on');
+      toast('已切到 ' + audioLabel(list[i], i));
+    };
+  });
+  // 默认挑回上次在这部片里选的音轨
+  let want = -1;
+  try { want = Number(sessionStorage.getItem('wb-audio-' + pCurPc)); } catch (e) { want = -1; }
+  if (Number.isInteger(want) && want >= 0 && want < list.length && cur !== want) {
+    try { h.audioTrack = want; } catch (e) { /* 忽略 */ }
+  }
+}
+
+function snapShot() {
+  const v = PV();
+  if (!v || !v.videoWidth) return toast('画面还没出来，稍等一下再截');
+  try {
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    c.toBlob((b) => {
+      if (!b) return toast('截图失败');
+      const a = document.createElement('a');
+      const nm = ((pCurItem && pCurItem.name) || '截图').replace(/[\\/:*?"<>|]/g, '_');
+      a.href = URL.createObjectURL(b);
+      a.download = nm + ' ' + fmtT(v.currentTime).replace(/:/g, '-') + '.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 6000);
+      toast('已保存截图');
+    }, 'image/png');
+  } catch (e) {
+    toast('这条线路的画面不允许截屏，切到「兼容」线路再试');
+  }
+}
+
+function attachHls(pc) {
+  // 组件是按需加载的：还没就绪就等它下来再执行一遍，别直接判「浏览器不支持」
+  if (!window.Hls) {
+    $('#pMsg').textContent = '正在准备播放器…'; $('#pMsg').classList.remove('hide', 'err');
+    loadHls().then(() => attachHls(pc)).catch((e) => {
+      $('#pMsg').textContent = e.message || '播放器组件没加载下来，再点一次试试';
+      $('#pMsg').classList.remove('hide', 'err');
+      $('#pSpin').classList.remove('on');
+    });
+    return;
+  }
+  const v = PV();
+  try { v.setAttribute('crossorigin', 'anonymous'); } catch (e) { /* 忽略 */ }
+  // 外网一律走边缘线路：主列表、子列表、分片全由 Worker 转发，
+  // 不经过本机、也不占本地上行。本机那条跨境隧道丢包时，外面才不会一直转圈。
+  // 本机/局域网/Tailscale 直接用本机代理（0.002s），不必绕边缘。
+  const hn = location.hostname;
+  const privateHost = hn === '127.0.0.1' || hn === 'localhost'
+    || /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|100\.)/.test(hn);
+  const eb = String(window.EDGE_BASE || '');
+  const useEdge = !privateHost && window.IS_LOCAL === false
+    && !window.__pEdgeFallback && (window.__pEdgeBad || 0) < 2
+    && /^https:\/\//.test(eb);
+  const pcE = encodeURIComponent(pc);
+  pCurM3u8 = useEdge
+    ? eb + '/v.m3u8?pc=' + pcE + '&_=' + Date.now()
+    : '/api/play/m3u8?pc=' + pcE + '&_=' + Date.now();
+  if (pHls) { try { pHls.destroy(); } catch (e) { /* 忽略 */ } pHls = null; }
+  $('#pSpin').classList.add('on');
+  // 起播期间把「现在在干嘛」写出来，别只给一个转圈让人猜
+  $('#pMsg').textContent = '正在取播放列表…';
+  $('#pMsg').classList.remove('hide', 'err');
+  if (window.Hls && window.Hls.isSupported()) {
+    const h = new window.Hls({
+      // 起播优先：别把带宽花在预拉一大堆后续分片上，先出画面再慢慢补缓冲
+      maxBufferLength: window.IS_LOCAL === false ? 12 : 18,
+      maxMaxBufferLength: 45,
+      enableWorker: true,
+      // 关键：capLevelToPlayerSize 会按播放器窗口尺寸把 4K 档直接砍掉，必须关掉。
+      capLevelToPlayerSize: false,
+      // 默认最高画质。以前一律 startLevel:0（3Mbps 的 1080P 转码）+ 2.2Mbps 的 ABR 初值，
+      // 结果本机看片也长期锁在低码率档，用户手动选 4K 还会被 ABR 拉回去。
+      startLevel: -1,
+      abrEwmaDefaultEstimate: 8000000,
+      // 列表解析完就提前抓第一片，省掉一个串行往返
+      startFragPrefetch: true,
+      // 外网链路抖动时别干等：取列表超时就快速失败，交给上面的自动换线路
+      manifestLoadingTimeOut: 6000,
+      manifestLoadingMaxRetry: 1,
+      manifestLoadingRetryDelay: 300,
+      levelLoadingTimeOut: 8000,
+      levelLoadingMaxRetry: 1,
+      fragLoadingTimeOut: window.IS_LOCAL === false ? 30000 : 15000,
+      fragLoadingMaxRetry: window.IS_LOCAL === false ? 3 : 2,
+    });
+    h.on(window.Hls.Events.MANIFEST_PARSED, () => {
+      // 按用户偏好（默认最高档）锁定档位；网络跟不上时 noteStall() 会自动降一档
+      applyQualityPref(h);
+      pAutoDrop = false; pStallN = 0;
+      setQualityMenu();
+      setAudioMenu();
+      if (!pGotMedia) $('#pMsg').textContent = '正在缓冲首片…';
+    });
+    h.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => setAudioMenu());
+    h.on(window.Hls.Events.FRAG_LOADED, () => {
+      if (!pGotMedia) $('#pMsg').textContent = '正在解码画面…';
+    });
+    h.on(window.Hls.Events.ERROR, (e, d) => {
+      if (!d) return;
+      // 边缘线路取列表失败（含 hls.js 还没判 fatal 的第一次失败）就立刻退回站内代理，
+      // 不让访客干等一整轮重试，也不用他自己去点什么「换地址」。
+      if (/^https:\/\//.test(pCurM3u8) && !window.__pEdgeFallback && !pGotMedia
+          && (d.fatal || d.details === 'manifestLoadError' || d.details === 'levelLoadError')) {
+        window.__pEdgeFallback = true;
+        window.__pEdgeBad = (window.__pEdgeBad || 0) + 1;
+        pRetryDone = false;
+        $('#pMsg').textContent = '正在换线路…';
+        $('#pMsg').classList.remove('hide', 'err');
+        try { h.destroy(); } catch (e2) { /* 忽略 */ }
+        pHls = null;
+        setTimeout(() => { if (!pGotMedia) attachHls(pc); }, 150);
+        return;
+      }
+      if (!d.fatal) return;
+      const netErr = d.type === window.Hls.ErrorTypes.NETWORK_ERROR;
+      // manifestLoadError / 分片断流：自动重试一次，别让用户对着错误文字发呆
+      if (netErr && !pRetryDone) {
+        pRetryDone = true;
+        $('#pMsg').textContent = '网络抖了一下，正在自动重连…';
+        $('#pMsg').classList.remove('hide', 'err');
+        try { h.startLoad(); } catch (e2) { /* 忽略 */ }
+        return;
+      }
+      $('#pMsg').textContent = '播放出错：' + (d.details || '网络异常') + '，点「重试」再来一次';
+      $('#pMsg').classList.remove('hide', 'err');
+      $('#pSpin').classList.remove('on');
+      // 报了错就别再用「正在自动加速」把错误文字盖住，不然用户只看到一直转圈
+      stopSlowUI();
+      // 兼容线路彻底起不来时，如果浏览器支持原生 HLS，再给秒播直连一次机会
+      if (canNativeHls() && pMode === 'proxy' && !pGotMedia && !window.__pTriedDirect) {
+        window.__pTriedDirect = true;
+        setTimeout(() => { if (!pGotMedia) switchPlayMode('direct', true); }, 800);
+      }
+    });
+    h.loadSource(pCurM3u8);
+    h.attachMedia(v);
+    pHls = h;
+    // 预览帧用的第二路视频不在起播阶段预热：它会和正片抢同一条带宽，
+    // 实测能把首片拖慢好几秒。改成用户真的把鼠标移到进度条上时再懒创建（askTipFrame 内已实现）。
+    clearTimeout(pWarmT);
+  } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
+    v.src = pCurM3u8;
+  } else {
+    $('#pMsg').textContent = '播放器没准备好，点「重试」再试一次';
+    $('#pSpin').classList.remove('on');
+    return;
+  }
+  paintRemoteTip();
+  kickPlay(v);
+}
+
+// 不再给访客看「换个地址 / 换个 App 会更快」这类提示。
+// 速度问题由播放链路自己解决：外网自动走边缘线路，起播慢就自动换线路重试。
+function paintRemoteTip() {
+  const box = $('#pRemoteTip');
+  if (box) box.style.display = 'none';
+}
+$('#pRemoteTipX').onclick = () => {
+  try { localStorage.setItem('wb-rtip-off', '1'); } catch (e) { /* 忽略 */ }
+  $('#pRemoteTip').style.display = 'none';
+};
+
+/* ---------------- 播放预取：鼠标停在海报上就悄悄把片源备好 ----------------
+   以前点播放才开始「定位文件 → 问 115 拿地址 → 取 master → 取子列表 → 拉首片」，
+   5 跳全是串行。现在手指/鼠标一落到卡片上就后台跑前 4 跳，真正点击只剩拉首片。 */
+const PLAY_PREFETCHED = new Set();
+let prefetchT = null, prefetchN = 0;
+function prefetchPlay(id, dir) {
+  id = String(id || '');
+  if (!id || PLAY_PREFETCHED.has(id) || prefetchN >= 20) return;
+  PLAY_PREFETCHED.add(id);
+  prefetchN++;
+  // 只要服务端把 pickcode / 播放列表预热进缓存即可，响应内容直接丢掉
+  fetch('/api/play/info?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || ''), { credentials: 'include' })
+    .then((r) => r.json()).catch(() => {});
+}
+function prefetchCard(el) {
+  if (!el) return;
+  const id = el.dataset.play || el.dataset.detail || el.dataset.id;
+  if (id) prefetchPlay(id, el.dataset.d);
+  // 详情也一起预热：选集、同分类不会再等点开后才请求
+  if (el.dataset.detail && el.dataset.n) prefetchDetail(el.dataset.detail, el.dataset.d, el.dataset.n);
+}
+const CARD_SEL = '.pcard,.ccard,.rc,.rmain,.pplay';
+document.addEventListener('pointerover', (e) => {
+  const el = e.target.closest(CARD_SEL);
+  if (!el) return;
+  // 详情数据先立即预热：点开时选集和同分类已经有缓存，不再等接口回来重排
+  if (el.dataset.detail && el.dataset.n) prefetchDetail(el.dataset.detail, el.dataset.d, el.dataset.n);
+  clearTimeout(prefetchT);
+  prefetchT = setTimeout(() => prefetchCard(el), 180);   // 快速划过不触发
+});
+document.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest(CARD_SEL);
+  if (el && el.dataset.detail && el.dataset.n) prefetchDetail(el.dataset.detail, el.dataset.d, el.dataset.n);
+}, { passive: true });
+document.addEventListener('touchstart', (e) => {
+  prefetchCard(e.target.closest(CARD_SEL));
+}, { passive: true });
+
+// 手机没有 hover：滚动停下来后，把当前可视区前 3 张的片源也备好
+let prefetchScrollT = null;
+function prefetchVisible() {
+  if (!LIB_SYNCED) return;
+  if (document.hidden || $('#player').classList.contains('on')) return;
+  const cards = document.querySelectorAll('#library .pcard, #library .ccard');
+  let n = 0;
+  for (const c of cards) {
+    const r = c.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) continue;
+    prefetchCard(c);
+    if (++n >= 3) break;
+  }
+}
+window.addEventListener('scroll', () => {
+  clearTimeout(prefetchScrollT);
+  prefetchScrollT = setTimeout(prefetchVisible, 500);
+}, { passive: true });
+
+function playPc(pc, title) {
+  if (!pc) return;
+  $('#player').classList.add('on');
+  // 从选集面板直接起播时也先给个加载反馈，别让用户看着纯黑画面等
+  $('#pMsg').textContent = '正在连接 115…'; $('#pMsg').classList.remove('hide', 'err');
+  $('#pSpin').classList.add('on');
+  $('#pErrBack')?.remove(); $('#pErrRetry')?.remove();
+  hubPush('player', { kind: 'pc', pc: String(pc), title: String(title || '') });
+  if (window.pWake) window.pWake();
+  if (title) $('#pTitle').textContent = title;
+  $('#pEps').classList.remove('on'); pEpsOpen = false;
+  pCurPc = pc;
+  $('#pOpen115').href = 'https://115.com/?ct=play&pickcode=' + encodeURIComponent(pc);
+  $('#pOpen115').style.display = 'none';
+  startPlayback(pc);
+}
+
+// 当前正在播的是哪一部：刷新恢复播放器、以及「选集」压历史时都要用
+function curPlayData() {
+  try {
+    if (pCurItem && pCurItem.id) return { kind: 'item', id: String(pCurItem.id), dir: String(pCurItem.dir || ''), title: String(pCurItem.name || ($('#pTitle') ? $('#pTitle').textContent : '') || '') };
+    if (pCurPc) return { kind: 'pc', pc: String(pCurPc), title: String(($('#pTitle') ? $('#pTitle').textContent : '') || '') };
+  } catch (e) { /* 忽略 */ }
+  return null;
+}
+
+function showPlayerError(msg, retry) {
+  const box = $('#pMsg');
+  if (!box) return;
+  box.classList.remove('hide');
+  box.classList.add('err');
+  box.onclick = null;   // 报错框里的按钮各管各的，别让「点一下接着播」抢走点击
+  // 报错框是最终态：「正在自动加速」浮层必须停掉，否则每秒都会重新盖到报错上面
+  stopSlowUI();
+  clearTimeout(pWatchdog);
+  box.innerHTML = `<div>${esc(String(msg || '打不开这个文件'))}</div>`
+    + '<div class="pmsgact"><button class="ghost sm" id="pErrBack">返回</button>'
+    + '<button class="sm" id="pErrRetry">重试</button></div>';
+  $('#pSpin').classList.remove('on');
+  $('#pPrevBig').classList.add('off');
+  $('#pNextBig').classList.add('off');
+  const back = $('#pErrBack'), again = $('#pErrRetry');
+  if (back) back.onclick = () => closePlayer();
+  if (again) again.onclick = () => { if (typeof retry === 'function') retry(); };
+}
+
+async function playItem(id, dir, title, opt) {
+  if (!id) return;
+  // 原盘镜像（ISO/BDMV/m2ts）浏览器根本放不了：入口直接拦下并说清楚，
+  // 别让用户点开播放器盯着「正在缓冲」再等报错。
+  if (isDiskImage({ name: title, dir })) {
+    toast('这是原盘镜像，浏览器不能直接播。请把文件下载到本地，或用「网易爆米花」打开');
+    return;
+  }
+  // 用户点卡片/播放键的这一次手势，先把播放器解锁：下面还要 await /api/play/info，
+  // 等接口回来再 play() 时，有些浏览器已经不认这次点击，会一直停在「正在缓冲首片」。
+  // 这里同步 play 一下（静音），拿到片源后再正常挂流；之后的声音在用户交互后恢复。
+  try {
+    const v0 = PV();
+    if (v0) {
+      if (!v0.muted) { v0.muted = true; pAutoMuted = true; }
+      const pr0 = v0.play();
+      if (pr0 && pr0.catch) pr0.catch(() => {});
+    }
+  } catch (e) { /* 忽略 */ }
+  window.__pEdgeFallback = false;   // 每点一部新片，重新给边缘线路一次机会
+  pCurItem = { id, dir, name: title || '' };
+  $('#pTitle').textContent = title || '播放';
+  $('#pMsg').textContent = '正在连接 115…'; $('#pMsg').classList.remove('hide', 'err');
+  $('#pSpin').classList.add('on');
+  // 上一集的「上一集/下一集」大按钮先收掉，等这一部自己的选集信息回来再按实际集数打开
+  const pb0 = $('#pPrevBig'), nb0 = $('#pNextBig');
+  if (pb0) pb0.classList.add('off');
+  if (nb0) nb0.classList.add('off');
+  $('#pOpen115').style.display = 'none';
+  $('#pEps').classList.remove('on'); pEpsOpen = false;
+  $('#player').classList.add('on');
+  const playHub = { kind: 'item', id: String(id), dir: String(dir || ''), title: String(title || '') };
+  if (opt && opt.fromDetail) hubReplace('detail', 'player', playHub);
+  else hubPush('player', playHub);
+  if (window.pWake) window.pWake();
+  // 国产手机浏览器（荣耀/华为/小米自带）常把 <video> 抢过去用系统播放器，选集/字幕/跳片头都会失效。
+  // 这里给一次提示，教用户在浏览器设置里关掉「视频播放助手」，或换 Chrome。
+  try {
+    if (/Android/i.test(navigator.userAgent) && !localStorage.getItem('wb-video-tip')) {
+      localStorage.setItem('wb-video-tip', '1');
+      setTimeout(() => toast('如果播放被手机自带播放器接管，请在浏览器设置里关掉「视频播放助手／视频悬浮」，或用 Chrome 打开'), 1200);
+    }
+  } catch (e) { /* 忽略 */ }
+  try {
+    const fast = preferredMode() === 'direct' ? '&fast=1' : '';
+    const r = await api('GET', '/api/play/info?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || '') + fast);
+    if (!r.ok) {
+      let msg = String(r.msg || '打不开这个文件');
+      if (/ISO|原盘|BDMV|不支持在线播放|可在线转码|杜比视界/.test(msg)) {
+        msg = '这个版本浏览器播不了。\nISO 原盘 / 杜比视界这类文件，浏览器没有对应的解码能力。\n这类片请到「网易爆米花」里看。';
+      }
+      showPlayerError(msg, () => playItem(id, dir, title, opt));
+      return;
+    }
+    if (r.title) $('#pTitle').textContent = r.title;
+    window.EDGE_ON = !!r.edge;
+    if (r.edgeBase) window.EDGE_BASE = String(r.edgeBase).replace(/\/+$/, '');
+    window.P_DEFS = r.defs || window.P_DEFS || {};
+    pCurPc = r.pc || '';
+    window.P_DEFS = r.defs || {};
+    resetSubs();
+    if (pCurPc) loadSubList(pCurPc);
+    paintSourceInfo(r.src);
+    pEpsList = sortEps(r.episodes || []);
+    $('#pEpsBtn').style.display = pEpsList.length > 1 ? '' : 'none';
+    $('#pOpen115').href = 'https://115.com/?ct=play&pickcode=' + encodeURIComponent(pCurPc);
+    $('#pOpen115').style.display = 'none';
+    // 观看记录里除了剧集条目 id，还存了「这一集」的 pickcode。
+    // 点历史不能永远回到第 1 集：能对上就直接从那集起播，对不上才回默认首集。
+    const defaultPc = pCurPc;
+    const wantPc = String((opt && (opt.pc || opt.epPc)) || '');
+    let beginPc = defaultPc;
+    let beginTitle = String(r.title || title || '');
+    if (wantPc && pEpsList.length) {
+      const idx = pEpsList.findIndex((x) => String(x.pc) === wantPc);
+      if (idx >= 0) {
+        const ep = pEpsList[idx];
+        beginPc = wantPc;
+        beginTitle = String((pCurItem && pCurItem.name) || title || '') + ' · ' + epLabel(ep.name || ep.n, idx, true);
+      }
+    }
+    pCurPc = beginPc || pCurPc;
+    if (pCurPc) loadByPc(pCurPc, beginTitle, false);
+    renderEps();
+    ensureIntroAuto();
+  } catch (e) {
+    showPlayerError('取流失败：' + (e && e.message ? e.message : e), () => playItem(id, dir, title, opt));
+  }
+}
+
+// ---- 事件绑定 ----
+(() => {
+  const v = $('#pv');
+  const pLoading = (on, text) => {
+    const spin = $('#pSpin'), msg = $('#pMsg');
+    if (!spin || !msg) return;
+    if (on) {
+      if (text) msg.textContent = text;
+      // 4 秒后的「正在自动加速」浮层已经把同一句话显示出来了，转圈和小字不要再叠在它上面
+      const slow = $('#pSlow');
+      if (slow && slow.classList.contains('on')) return;
+      spin.classList.add('on');
+      msg.classList.remove('hide', 'err');
+    } else {
+      spin.classList.remove('on');
+      msg.classList.add('hide');
+    }
+  };
+  let pFrameNeed = false;
+  let pFrameToken = 0;
+  // 真正「出画面」才收加载态。playing 只代表播放时钟开始走，
+  // 不代表浏览器已经把第一帧解码到屏幕上；手机上经常 playing 之后
+  // 还要黑屏等一两秒，所以不能拿 playing 当结束信号。
+  const onFirstFrame = () => {
+    if (!pFrameNeed) return;
+    pFrameNeed = false;
+    pFrameToken++;
+    onMediaReady();
+  };
+  const armFirstFrame = () => {
+    pFrameNeed = true;
+    const token = ++pFrameToken;
+    if (typeof v.requestVideoFrameCallback === 'function') {
+      try {
+        v.requestVideoFrameCallback(() => {
+          if (token === pFrameToken) onFirstFrame();
+        });
+      } catch (e) { /* 忽略 */ }
+    }
+  };
+  v.addEventListener('timeupdate', () => {
+    syncSeek();
+    // 没有 requestVideoFrameCallback 的浏览器用时间推进兜底
+    if (pFrameNeed && v.currentTime > 0) onFirstFrame();
+  });
+  v.addEventListener('durationchange', syncSeek);
+  v.addEventListener('progress', syncSeek);
+  v.addEventListener('loadstart', () => {
+    if ($('#player').classList.contains('on') && !pGotMedia) pLoading(true, '正在连接片源…');
+  });
+  v.addEventListener('play', () => {
+    if (!pGotMedia) pLoading(true, v.readyState >= 3 ? '已连上片源，正在等第一帧画面…' : '正在加载首帧…');
+    else if (pFrameNeed) pLoading(true, '正在恢复画面…');
+    armFirstFrame();
+  });
+  v.addEventListener('waiting', () => {
+    pLoading(true, pGotMedia ? '正在缓冲…' : '正在等待首帧…');
+    armFirstFrame();
+    noteStall();
+    reportStall();
+  });
+  v.addEventListener('stalled', () => {
+    if (!v.paused) pLoading(true, pGotMedia ? '网络有点慢，正在等数据…' : '网络有点慢，正在等首帧…');
+    armFirstFrame();
+  });
+  v.addEventListener('loadeddata', () => {
+    if (!pGotMedia) {
+      const m = $('#pMsg');
+      if (m && !m.classList.contains('hide')) m.textContent = '视频数据已到，正在等第一帧画面…';
+    }
+    armFirstFrame();
+  });
+  v.addEventListener('canplay', () => {
+    if (!pGotMedia) {
+      const m = $('#pMsg');
+      if (m && !m.classList.contains('hide')) m.textContent = '缓冲够了，正在起播…';
+    }
+    armFirstFrame();
+  });
+  // 拖进度条不是瞬间完成：跳转、重新取分片、解码目标帧，整个过程都要有提示。
+  v.addEventListener('seeking', () => {
+    pFrameNeed = true;
+    if (!v.paused) pLoading(true, '正在跳转并缓冲…');
+    armFirstFrame();
+  });
+  v.addEventListener('seeked', () => {
+    if (v.paused && v.readyState >= 2) {
+      pFrameNeed = false;
+      pLoading(false);
+    } else if (!v.paused) {
+      pLoading(true, '正在缓冲目标位置…');
+      armFirstFrame();
+    }
+  });
+  const onMediaReady = () => {
+    const first = !pGotMedia;
+    pGotMedia = true;
+    // 静音只是为了过自动播放这一关，画面一到就把声音还回去；
+    // 但如果这次没有用户手势，浏览器可能把「先静音播、再取消静音」判成违规并暂停，
+    // 所以没有交互时保持静音先出画面，等用户下一次点画面再开声音。
+    if (pAutoMuted) {
+      const ua = navigator.userActivation;
+      const hasGesture = !ua || ua.hasBeenActive !== false;
+      if (hasGesture) {
+        try { v.muted = false; } catch (e) { /* 忽略 */ }
+        pAutoMuted = false;
+      } else {
+        pAutoMuted = false;
+        const pm = $('#pMute'); if (pm) pm.textContent = '🔇';
+        const unmuteOnce = () => {
+          try { v.muted = false; } catch (e) { /* 忽略 */ }
+          const mb = $('#pMute'); if (mb) mb.textContent = '🔊';
+          const vol = $('#pVol'); if (vol && vol.value === '0') vol.value = '100';
+        };
+        v.addEventListener('pointerdown', unmuteOnce, { once: true });
+      }
+    }
+    if (first && /^https:\/\//.test(pCurM3u8)) {
+      window.__pEdgeBad = 0;   // 边缘线路这次是通的
+      // 通了就把坏账清掉：别让上一次的抖动一直压着这条快线路
+      try { localStorage.removeItem('wb-edge-bad'); localStorage.removeItem('wb-edge-bad-n'); } catch (e) { /* 忽略 */ }
+    }
+    clearTimeout(pWatchdog);
+    stopSlowUI();
+    $('#pSpin').classList.remove('on');
+    $('#pMsg').classList.add('hide');
+    // 只在第一次出画面时启动空闲计时：缓冲恢复会再触发 playing，
+    // 每次都重置会让控制条一直赖着不藏。
+    if (first && typeof scheduleHide === 'function') scheduleHide();
+  };
+  v.addEventListener('playing', () => {
+    if (!pGotMedia) {
+      pLoading(true, '已连上片源，正在等第一帧画面…');
+    } else if (pFrameNeed) {
+      pLoading(true, '正在恢复画面…');
+    }
+    armFirstFrame();
+  });
+  v.addEventListener('pause', syncSeek);
+  v.addEventListener('error', () => {
+    $('#pSpin').classList.remove('on');
+    // 换 src 会顺带触发一次 error，等 400ms 再判断，避免误连跳
+    if (pMode === 'file' && !pGotMedia && Date.now() - pPlayAt > 400 && $('#player').classList.contains('on')) {
+      clearTimeout(pWatchdog);
+      $('#pMsg').textContent = '这个浏览器解不了原片，正在切回转码线路…';
+      setTimeout(() => { if (!pGotMedia && pMode === 'file') switchPlayMode('proxy', true); }, 250);
+      return;
+    }
+    if (pMode === 'direct' && !pGotMedia && Date.now() - pDirectAt > 400 && $('#player').classList.contains('on')) {
+      clearTimeout(pWatchdog);
+      setTimeout(() => { if (!pGotMedia && pMode === 'direct') tryDirectNext(); }, 250);
+    }
+  });
+
+  // 线路切换 / 慢加载兜底按钮
+  const togglePlayMode = () => {
+    if (pMode === 'file' || pMode === 'direct') return switchPlayMode('proxy');
+    if (canNativeHls()) return switchPlayMode('direct');
+    if (canPlayFile()) return switchPlayMode('file');
+    return switchPlayMode('proxy');
+  };
+  $('#pModeBtn').onclick = togglePlayMode;
+  $('#pSlow115').onclick = (e) => { e.stopPropagation(); togglePlayMode(); };
+  $('#pSlowMode').onclick = (e) => { e.stopPropagation(); togglePlayMode(); };
+  $('#pSlowTest').onclick = async (e) => {
+    e.stopPropagation();
+    const b = $('#pSlowTest');
+    const old = b.textContent;
+    b.disabled = true; b.textContent = '测速中…';
+    const r = await api('GET', '/api/play/test?pc=' + encodeURIComponent(pCurPc)).catch((x) => ({ ok: false, msg: x.message }));
+    b.disabled = false; b.textContent = old;
+    if (!r || !r.ok) { toast((r && r.msg) || '测速失败'); return; }
+    const txt = (r.lines || []).map((x) => x.label + ' ' + (x.ok ? x.ms + 'ms' : '失败')).join(' · ');
+    $('#pSlowMsg').textContent = txt + ' · ' + (r.advice || '');
+    if (r.best === 'edge' && pMode === 'direct' && Array.isArray(pDirectCands)) {
+      pDirectCands.sort((a, b2) => (a.includes('/d.m3u8') ? -1 : 0) - (b2.includes('/d.m3u8') ? -1 : 0));
+    }
+  };
+  $('#pSlowRetry').onclick = (e) => { e.stopPropagation(); pReviveN = 0; startPlayback(pCurPc); };
+  // 浮层本身也可点：浏览器拦了自动播放时，用户点一下就接着播，不用再找按钮。
+  $('#pSlow').addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    resumePlayback();
+  });
+
+  $('#pToggle').onclick = () => {
+    const x = PV();
+    if (x.paused) { resumePlayback(); return; }
+    // 用户自己按的暂停：看门狗别过 6 秒又给抢着播
+    pUserPaused = true;
+    clearTimeout(pStartWd);
+    x.pause();
+  };
+  $('#pMute').onclick = () => {
+    const x = PV();
+    x.muted = !x.muted;
+    if (!x.muted && x.volume === 0) x.volume = 1;
+    $('#pMute').textContent = x.muted ? '🔇' : '🔊';
+    $('#pVol').value = x.muted ? 0 : Math.round(x.volume * 100);
+    try { localStorage.setItem('wb-play-mute', x.muted ? '1' : '0'); } catch (e) { /* 忽略 */ }
+  };
+  $('#pVol').oninput = (e) => {
+    const val = Number(e.target.value) / 100;
+    setPlayerVolume(val, true);
+  };
+  // 大播放键 / 底栏播放键都走同一个入口：失败会自己重挂，不再静默吞掉
+  $('#pBig').onclick = () => resumePlayback();
+  // 手机 / 平板：点画面 = 呼出或收起控制条（和腾讯视频、爱奇艺、B 站一致），
+  // 播放暂停由底部按钮或中间大按钮负责。电脑端保持「点画面 = 播放/暂停」。
+  // 触屏手势刚结束时浏览器还会补一个 click，别让它顺手把控制条收掉/暂停。
+  let pGestureNoClickUntil = 0;
+  $('#pStage').onclick = (e) => {
+    if (Date.now() < pGestureNoClickUntil) return;
+    if (e.target.closest('#pEps') || e.target.closest('#pBig') || e.target.closest('.pside') || e.target.closest('#pCastPanel') || e.target.closest('#pSlow') || e.target.closest('#pAutoSkip') || e.target.closest('.pctl') || e.target.closest('.phead')) return;
+    if (IS_TOUCH) {
+      if (pWasIdle) { pWasIdle = false; return; }   // 这一下只是把控制条叫出来
+      const x = PV();
+      // 暂停（含卡在「点一下画面开始播放」）时，点画面就该接着播，不能只把控制条收掉
+      if (x && x.paused && !x.ended) { resumePlayback(); return; }
+      hideNow();
+      return;
+    }
+    const x = PV();
+    if (x.paused) resumePlayback(); else x.pause();
+  };
+
+  // 空闲自动隐藏：顶部栏 / 底部条 / 切集按钮 / 鼠标指针一起淡出，全屏同样生效。
+  // 以前只给 pstage 加 idle，CSS 是「.pstage.idle + .pctl」，顶部栏永远藏不掉。
+  const wrap = $('#pWrap');
+  const stage = $('#pStage');
+
+  // ---- 手机触屏手势（只动播放器自己的状态） ----
+  // 1. 长按画面 → 临时 2×，松手恢复原倍速
+  // 2. 左右横滑 → 快进/快退，松手落点
+  // 3. 双击左侧/右侧 → 快退/快进 10 秒
+  // 不包含系统亮度/音量：网页没有那个权限，不在这里做假控制。
+  const GEST_SPAN_SEC = 90;
+  const gestEl = $('#pGest');
+  let gestMode = '';
+  let gestTimer = null;
+  let gestHudTimer = null;
+  let gestStartX = 0, gestStartY = 0, gestDx = 0, gestDy = 0, gestStartAt = 0;
+  let gestStartTime = 0, gestTargetTime = 0, gestDuration = 0;
+  let gestRate0 = 1;
+  let gestLastTapAt = 0, gestLastTapX = 0, gestLastTapSide = '';
+
+  const rateText = (r) => String(Math.round((Number(r) || 1) * 100) / 100).replace(/\.0$/, '') + '×';
+  function showGest(main, sub) {
+    if (!gestEl) return;
+    gestEl.innerHTML = '<b>' + main + '</b>' + (sub ? '<span>' + sub + '</span>' : '');
+    gestEl.classList.add('on');
+    clearTimeout(gestHudTimer);
+  }
+  function hideGest(delay) {
+    clearTimeout(gestHudTimer);
+    gestHudTimer = setTimeout(() => { if (gestEl) gestEl.classList.remove('on'); }, Math.max(0, Number(delay) || 0));
+  }
+  function resetGest() {
+    if (gestTimer) { clearTimeout(gestTimer); gestTimer = null; }
+    gestMode = '';
+    gestDx = 0; gestDy = 0;
+  }
+  function restorePlaybackRate() {
+    const x = PV();
+    if (x) x.playbackRate = gestRate0;
+  }
+  function seekAbsolute(target) {
+    const x = PV();
+    if (!x || !Number.isFinite(x.duration) || x.duration <= 0) return false;
+    x.currentTime = Math.min(Math.max(0, x.duration - 0.15), Math.max(0, Number(target) || 0));
+    return true;
+  }
+  function showSeekHud(delta, target) {
+    const d = Math.round(Number(delta) || 0);
+    const main = !d ? '进度未变' : (d > 0 ? '快进 ' : '快退 ') + Math.abs(d) + ' 秒';
+    showGest(main, fmtT(target));
+  }
+
+  if (IS_TOUCH && gestEl) {
+    stage.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) {
+        if (gestMode === 'speed') restorePlaybackRate();
+        resetGest(); hideGest(0); return;
+      }
+      // 选集、切集、慢加载浮层、投屏面板、底栏/顶栏都有自己的点击行为，不抢。
+      if (e.target.closest && e.target.closest('button,input,select,.peps,.pnext,.pautoskip,.pslow,.pcastpanel,.pcastbar,.pctl,.phead')) return;
+      const x = PV();
+      if (!x || !$('#player').classList.contains('on')) return;
+      if (gestMode === 'speed') restorePlaybackRate();
+      resetGest();
+      const t = e.touches[0];
+      gestStartX = t.clientX;
+      gestStartY = t.clientY;
+      gestDx = 0;
+      gestDy = 0;
+      gestStartAt = Date.now();
+      gestMode = 'pending';
+      gestTimer = setTimeout(() => {
+        gestTimer = null;
+        if (gestMode !== 'pending') return;
+        if (Math.abs(gestDx) > 10 || Math.abs(gestDy) > 10) { gestMode = 'cancel'; return; }
+        const v2 = PV();
+        // 暂停时没有“倍速播放”可看，别让用户长按后一脸问号。
+        if (!v2 || v2.paused) { gestMode = 'cancel'; return; }
+        gestMode = 'speed';
+        gestRate0 = v2.playbackRate || 1;
+        v2.playbackRate = 2;
+        pGestureNoClickUntil = Date.now() + 900;
+        showGest('2× 倍速', '松手恢复 ' + rateText(gestRate0));
+      }, 420);
+    }, { passive: true });
+
+    stage.addEventListener('touchmove', (e) => {
+      if (!gestMode || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      gestDx = t.clientX - gestStartX;
+      gestDy = t.clientY - gestStartY;
+      if (gestMode === 'pending') {
+        if (Math.abs(gestDx) < 10 && Math.abs(gestDy) < 10) return;
+        if (gestTimer) { clearTimeout(gestTimer); gestTimer = null; }
+        if (Math.abs(gestDx) <= Math.abs(gestDy) * 1.2) { gestMode = 'cancel'; return; }
+        const v2 = PV();
+        if (!v2 || !Number.isFinite(v2.duration) || v2.duration <= 0) {
+          gestMode = 'cancel';
+          showGest('还在加载', '稍等一下再横滑');
+          hideGest(900);
+          return;
+        }
+        gestMode = 'seek';
+        gestStartTime = v2.currentTime;
+        gestTargetTime = gestStartTime;
+        gestDuration = v2.duration;
+        pGestureNoClickUntil = Date.now() + 900;
+      }
+      if (gestMode === 'seek') {
+        e.preventDefault();
+        const w = Math.max(1, stage.clientWidth);
+        const rawDelta = (gestDx / w) * GEST_SPAN_SEC;
+        const target = Math.min(Math.max(0, gestStartTime + rawDelta), Math.max(0, gestDuration - 0.15));
+        gestTargetTime = target;
+        showSeekHud(target - gestStartTime, target);
+      }
+    }, { passive: false });
+
+    stage.addEventListener('touchend', (e) => {
+      const mode = gestMode;
+      if (!mode) return;
+      if (gestTimer) { clearTimeout(gestTimer); gestTimer = null; }
+      const t = e.changedTouches && e.changedTouches[0];
+      if (mode === 'speed') {
+        restorePlaybackRate();
+        gestMode = '';
+        pGestureNoClickUntil = Date.now() + 900;
+        showGest('已恢复 ' + rateText(gestRate0));
+        hideGest(800);
+        return;
+      }
+      if (mode === 'cancel') { gestMode = ''; hideGest(0); return; }
+      if (mode === 'seek') {
+        gestMode = '';
+        pGestureNoClickUntil = Date.now() + 900;
+        if (seekAbsolute(gestTargetTime)) {
+          showGest('已到 ' + fmtT(PV().currentTime));
+          hideGest(1000);
+        }
+        return;
+      }
+      if (mode === 'pending') {
+        gestMode = '';
+        if (!t) return;
+        if (Date.now() - gestStartAt > 320 || Math.abs(gestDx) > 10 || Math.abs(gestDy) > 10) return;
+        const r = stage.getBoundingClientRect();
+        const rel = (t.clientX - r.left) / Math.max(1, r.width);
+        const side = rel < 0.35 ? 'left' : rel > 0.65 ? 'right' : '';
+        if (!side) { gestLastTapAt = 0; gestLastTapSide = ''; return; }
+        const now = Date.now();
+        if (now - gestLastTapAt <= 320 && gestLastTapSide === side && Math.abs(t.clientX - gestLastTapX) < 90) {
+          gestLastTapAt = 0; gestLastTapSide = '';
+          const v2 = PV();
+          if (!v2 || !Number.isFinite(v2.duration) || v2.duration <= 0) {
+            showGest('还在加载', '稍等一下再跳');
+            hideGest(900);
+            return;
+          }
+          const before = v2.currentTime;
+          const target = Math.min(Math.max(0, before + (side === 'left' ? -10 : 10)), Math.max(0, v2.duration - 0.15));
+          v2.currentTime = target;
+          pGestureNoClickUntil = Date.now() + 900;
+          showSeekHud(target - before, target);
+          hideGest(1000);
+        } else {
+          gestLastTapAt = now;
+          gestLastTapX = t.clientX;
+          gestLastTapSide = side;
+        }
+      }
+    }, { passive: true });
+
+    stage.addEventListener('touchcancel', () => {
+      if (gestMode === 'speed') restorePlaybackRate();
+      resetGest();
+      hideGest(0);
+    }, { passive: true });
+
+    // 切后台/失焦时别让临时 2× 挂在那儿。
+    window.addEventListener('blur', () => {
+      if (gestMode === 'speed') restorePlaybackRate();
+      resetGest();
+      hideGest(0);
+    });
+  }
+
+  function showCtl() { wrap.classList.remove('idle'); stage.classList.remove('idle'); }
+  function hideNow() {
+    if (!pGotMedia || pDrag || pEpsOpen) { showCtl(); return; }
+    wrap.classList.add('idle'); stage.classList.add('idle');
+    const tip = $('#pTip'); if (tip) tip.classList.remove('on');
+  }
+  function scheduleHide(ms) {
+    clearTimeout(pHideT);
+    const delay = Number(ms) > 0 ? Number(ms) : (IS_TOUCH ? 4200 : 3200);
+    pHideT = setTimeout(() => {
+      const x = PV();
+      if (!x || !$('#player').classList.contains('on')) return;
+      // 暂停 / 正拖进度条 / 选集面板开着：一律保持可见
+      if (x.paused || pDrag || pEpsOpen) return;
+      // 还在起播（没拿到媒体 / 时长 0）：隔 1.5 秒再看一眼。
+      // 以前这里直接 return，计时器就断了，等流起来控制条再也不会自己藏。
+      if (!pGotMedia) { scheduleHide(1500); return; }
+      // 严格按「多久没操作」隐藏：不判断鼠标停在哪儿。
+      // 以前判断 :hover / 预览气泡，结果点完「全屏」或拖完进度条把鼠标停在进度条上，
+      // 计时器每次到点都被气泡挡住，控制条永远不消失。现在照样隐藏，气泡跟着一起收；
+      // 鼠标一动，控制条和气泡一起回来。
+      wrap.classList.add('idle');
+      stage.classList.add('idle');
+      const tip = $('#pTip'); if (tip) tip.classList.remove('on');
+    }, delay);
+  }
+  let lastWakeAt = 0;
+  function wake() {
+    // 手机点画面：先记下「这一下之前是不是隐藏态」，再显示。
+    // 以前是 window 捕获监听先 wake()、wrap 的 noteIdle() 后跑，读到的永远是「已显示」，
+    // 同一次点击紧跟着的 hideNow() 又把控制条收回去 —— 表现就是「点屏幕中间没反应，
+    // 只有点下面那条才唤得醒」。这两件事必须按「先记状态、再显示」的顺序做。
+    if (wrap.classList.contains('idle')) { pWasIdle = true; pTapAt = Date.now(); }
+    showCtl();
+    const now = Date.now();
+    if (now - lastWakeAt < 80) return;   // mousemove 很密，节流，别反复重建定时器
+    lastWakeAt = now;
+    scheduleHide();
+  }
+  // 触摸时先把「此刻是否是隐藏态」记下来：touchstart 会先把控制条叫出来，
+  // 紧接着的 click 如果不看这个标记，就会立刻又把它收回去——手机上就成了「点一下什么都没发生」。
+  // 同一次触摸会连发 pointerdown + touchstart，350ms 内只记第一次，否则第二次会记成「已显示」。
+  let pTapAt = 0;
+  function noteIdle() {
+    const now = Date.now();
+    if (now - pTapAt > 350) pWasIdle = wrap.classList.contains('idle');
+    pTapAt = now;
+  }
+  window.pWake = wake;   // 全屏 / 键盘 / 选集等交互也能唤醒
+  wrap.addEventListener('pointermove', wake);
+  wrap.addEventListener('pointerdown', () => { noteIdle(); wake(); });
+  wrap.addEventListener('wheel', wake, { passive: true });
+  wrap.addEventListener('touchstart', () => { noteIdle(); wake(); }, { passive: true });
+  wrap.addEventListener('focusin', wake);
+  // 隐藏后鼠标进入顶部/底部控制区：立刻显示，不用先满屏晃一下。
+  // 这一条只给电脑用：手机上手指一按，pointerenter 会在 pointerdown 之前先把控制条叫醒，
+  // 于是「这一下之前是不是隐藏态」永远读成「已显示」，点按就被判成「收起」——手机端必须关掉。
+  if (!IS_TOUCH) ['.phead', '.pctl'].forEach((sel) => {
+    wrap.querySelector(sel).addEventListener('pointerenter', wake);
+  });
+  // 关键：唤醒范围是整个播放器蒙层（含四周黑边），不是只有视频画面那一块。
+  // 以前只监听 #pWrap，鼠标移到边缘黑边、或从页面别处移进来时怎么晃都不出现控制条，
+  // 只有挪到下方进度条那一带才「碰巧」触发 —— 这正是主流播放器不会有的毛病。
+  // 播放器本身是 position:fixed;inset:0 的全屏遮罩，所以整个视口都算「在播放器里」。
+  // 这里改用「捕获阶段」监听 window：视频、覆盖层、全屏宿主谁 stopPropagation 都拦不住，
+  // 鼠标只要动一下，控制条和鼠标指针一定回来（电脑端不再出现「不知道鼠标在哪」）。
+  const wakeIfPlayer = (e) => {
+    if (!$('#player').classList.contains('on')) return;
+    // 手指点一下、且控制条当时是隐藏的：这一下只负责「叫出来」，
+    // 顺手吞掉同一次点击，别让它再触发播放/暂停、画质菜单之类的按钮。
+    const tapy = e && (e.type === 'touchstart' || (e.type === 'pointerdown' && e.pointerType !== 'mouse'));
+    if (tapy && wrap.classList.contains('idle')) {
+      pSwallow = true;
+      clearTimeout(pSwallowT);
+      pSwallowT = setTimeout(() => { pSwallow = false; }, 800);
+    }
+    wake();
+  };
+  ['pointermove', 'mousemove', 'pointerdown', 'wheel', 'touchstart'].forEach((ev) => {
+    window.addEventListener(ev, wakeIfPlayer, { capture: true, passive: true });
+  });
+  window.addEventListener('click', (e) => {
+    if (!pSwallow) return;
+    pSwallow = false;
+    pWasIdle = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }, true);
+  document.addEventListener('mouseleave', () => {
+    // 鼠标移出页面：立刻收起（腾讯视频/爱奇艺在鼠标离开播放器时也是这个行为）
+    if (!$('#player').classList.contains('on')) return;
+    const x = PV();
+    if (!x.paused && pGotMedia && !pDrag && !pEpsOpen) {
+      wrap.classList.add('idle'); stage.classList.add('idle');
+    }
+  });
+  v.addEventListener('pause', showCtl);
+  v.addEventListener('play', () => scheduleHide());
+  v.addEventListener('error', showCtl);
+  wake();
+
+  // 进度条：点击/拖动 + 悬停预览
+  const seek = $('#pSeek');
+  let seekWarnAt = 0;
+  const seekTo = (clientX) => {
+    const r = seek.getBoundingClientRect();
+    const p = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    const d = PV().duration || 0;
+    if (!d || !isFinite(d)) return false;
+    PV().currentTime = p * d;
+    return true;
+  };
+  const beginSeek = (clientX) => {
+    pDrag = true; seek.classList.add('drag'); showCtl();
+    if (!seekTo(clientX) && Date.now() - seekWarnAt > 1500) {
+      seekWarnAt = Date.now();
+      toast('视频还在取流，稍等一下再拖');
+    }
+  };
+  const moveSeek = (clientX) => { if (pDrag) seekTo(clientX); };
+  const endSeek = () => {
+    if (!pDrag) return;
+    pDrag = false; seek.classList.remove('drag'); wake();
+  };
+  seek.addEventListener('mousedown', (e) => { e.preventDefault(); beginSeek(e.clientX); });
+  window.addEventListener('mousemove', (e) => { if (pDrag) moveSeek(e.clientX); });
+  window.addEventListener('mouseup', endSeek);
+  // 手机：手指拖进度条。以前只绑了 mousedown，而 .pseek 上是 touch-action:none，
+  // 触摸期间浏览器不会合成 mousedown，手机上就成了「进度条拉不起来、只能点不能拖」。
+  // 触摸路径单独走一遍，和鼠标路径共用 beginSeek/moveSeek/endSeek，两边互不影响。
+  // 只在一处绑定（下面 seek 上的那一组）：早先窗口和组织元素各绑一遍，一次拖动会
+  // 触发两次 beginSeek，拖动中每帧也多跑一次，白费力气。
+  const touchX = (e) => {
+    const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]);
+    return t ? t.clientX : null;
+  };
+  // 鼠标在窗口外松开、或切走窗口时收不到 mouseup，pDrag 会一直挂着，
+  // 之后控制条就再也不自动隐藏了。窗口失焦当作拖拽结束。
+  window.addEventListener('blur', endSeek);
+  seek.addEventListener('mousemove', (e) => {
+    const r = seek.getBoundingClientRect();
+    const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const d = PV().duration || 0;
+    const t = (isFinite(d) ? d : 0) * p;
+    const tip = $('#pTip');
+    tip.classList.add('on');
+    const left = Math.min(Math.max(88, e.clientX - r.left), r.width - 88);
+    tip.style.left = left + 'px';
+    $('#pTipT').textContent = fmtT(t);
+    askTipFrame(t);
+  });
+  seek.addEventListener('mouseleave', () => { $('#pTip').classList.remove('on'); });
+  // 手机端必须同时接管 touchstart / touchmove / touchend：
+  // 只监听 touchstart 时，手指按住后左右移动不会再触发 seek，表现就是「进度条拉不动」。
+  seek.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    e.preventDefault();
+    beginSeek(e.touches[0].clientX);
+  }, { passive: false });
+  seek.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 1) return;
+    e.preventDefault();
+    moveSeek(e.touches[0].clientX);
+  }, { passive: false });
+  seek.addEventListener('touchend', endSeek, { passive: true });
+  seek.addEventListener('touchcancel', endSeek, { passive: true });
+  // 松手这件事在窗口上再兜一层：手指滑出进度条再抬起、或事件被别的元素接走时，
+  // 也能保证退出拖动态。endSeek 自己会先判 pDrag，重复调用没有副作用。
+  window.addEventListener('touchend', endSeek, { passive: true });
+  window.addEventListener('touchcancel', endSeek, { passive: true });
+
+  // 倍速
+  const RATES = [1, 1.25, 1.5, 2, 0.75];
+  $('#pRate').onclick = () => {
+    const i = RATES.indexOf(PV().playbackRate);
+    const n = RATES[(i + 1) % RATES.length];
+    PV().playbackRate = n;
+    $('#pRate').textContent = n.toFixed(2).replace(/0$/, '') + '×';
+    toast('倍速 ' + n + '×');
+  };
+
+  // 清晰度菜单
+  $('#pQual').onclick = () => $('#pQualMenu').classList.toggle('on');
+
+  // 字幕 / 音轨 / 截屏
+  applySubPref();
+  $('#pSub').onclick = (e) => {
+    e.stopPropagation();
+    const on = $('#pSubMenu').classList.toggle('on');
+    if (on) buildSubMenu();
+  };
+  $('#pAudio').onclick = (e) => { e.stopPropagation(); $('#pAudioMenu').classList.toggle('on'); };
+  // 拍照键已从两端去掉（2026-11-16）：不再给 #pShot 绑事件，元素不存在时也不报错
+  $('#pSubFile').onchange = (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    $('#pSubMenu').classList.remove('on');
+    if (f) loadLocalSub(f);
+  };
+  if (!window.__pSubLoop) { window.__pSubLoop = 1; requestAnimationFrame(subLoop); }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.pmenu-wrap')) {
+      $('#pQualMenu').classList.remove('on');
+      $('#pSubMenu').classList.remove('on');
+      $('#pAudioMenu').classList.remove('on');
+    }
+  });
+
+  // 画中画 / 投屏 / 全屏
+  if (document.pictureInPictureEnabled) {
+    $('#pPiP').style.display = '';
+    $('#pPiP').onclick = () => {
+      const x = PV();
+      if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+      else x.requestPictureInPicture().catch(() => toast('这个视频不支持画中画'));
+    };
+  }
+  // ---- 投屏（DLNA）：国内电视/盒子基本都支持，比 Chromecast 靠谱 ----
+  let CAST_DEV = null;
+  $('#pCast').onclick = () => openCast();
+  $('#pCastClose').onclick = () => { $('#pCastPanel').style.display = 'none'; };
+  $('#pCastRescan').onclick = () => scanCast();
+
+  function openCast() {
+    if (!pCurPc) { toast('先播一集，再点投屏'); return; }
+    $('#pCastPanel').style.display = '';
+    $('#pCastHint').textContent = '正在找同一 Wi-Fi 下的电视…';
+    $('#pCastList').innerHTML = '';
+    scanCast();
+  }
+  async function scanCast() {
+    try {
+      const r = await api('GET', '/api/cast/devices');
+      const list = (r && r.devices) || [];
+      if (!list.length) {
+        $('#pCastHint').textContent = '没找到电视。确认：电视开着、手机和电视连的是同一个 Wi-Fi。还不行就让电视装个「投屏」App 再重试。';
+        return;
+      }
+      $('#pCastHint').textContent = '点一个设备开始投屏（画面由电视自己拉，不经过手机）';
+      $('#pCastList').innerHTML = list.map((d) => `<div class="cpitem" data-id="${esc(d.id)}"><span class="cpn">${esc(d.name)}</span><span class="cpm">${esc(d.model || d.ip || '')}</span></div>`).join('');
+      $('#pCastList').querySelectorAll('.cpitem').forEach((el) => {
+        el.onclick = () => castTo(el.dataset.id, el.querySelector('.cpn').textContent);
+      });
+    } catch (e) {
+      $('#pCastHint').textContent = '搜索失败：' + e.message;
+    }
+  }
+  async function castTo(id, name) {
+    $('#pCastHint').textContent = '正在投到「' + name + '」…';
+    const r = await api('POST', '/api/cast/play', { pc: pCurPc, deviceId: id, name: $('#pTitle').textContent });
+    if (!r.ok) { const m = r.msg || '投屏失败'; toast(m); $('#pCastHint').textContent = m; return; }
+    $('#pCastPanel').style.display = 'none';
+    CAST_DEV = id;
+    window.CAST_ON = id;
+    window.recCast = async (newPc) => {
+      await api('POST', '/api/cast/play', { pc: newPc, deviceId: id, name: $('#pTitle').textContent }).catch(() => {});
+    };
+    $('#pCastTxt').textContent = '正在「' + (r.device || name) + '」上播放';
+    $('#pCastBar').style.display = '';
+    try { PV().pause(); } catch (e) { /* 忽略 */ }
+    toast('已投到电视，手机可以锁屏了');
+  }
+  $('#pCastStop').onclick = async () => {
+    if (CAST_DEV) await api('POST', '/api/cast/control', { deviceId: CAST_DEV, action: 'stop' }).catch(() => {});
+    $('#pCastBar').style.display = 'none';
+    CAST_DEV = null;
+    window.CAST_ON = null;
+    window.recCast = null;
+    toast('已停止投屏');
+  };
+
+  // ---- 横屏 / 全屏 ----
+  // 目标：手机上点一下就能横着看，不管浏览器支不支持 orientation.lock，
+  // 也不管系统"自动旋转"有没有开。锁不了就自己把画面转 90°。
+  function lockLandscape() {
+    try {
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        return screen.orientation.lock('landscape').then(() => true).catch(() => false);
+      }
+    } catch (e) {}
+    return Promise.resolve(false);
+  }
+
+  function rotOn() {
+    const w = $('#pWrap');
+    if (!w) return;
+    w.classList.add('fsrot-wrap');
+    document.documentElement.classList.add('fsrot');
+  }
+
+  function rotOff() {
+    const w = $('#pWrap');
+    if (w) w.classList.remove('fsrot-wrap');
+    document.documentElement.classList.remove('fsrot');
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+  }
+
+  function isFsNow() {
+    const w = $('#pWrap');
+    return !!(document.fullscreenElement || (w && (w.classList.contains('fsrot-wrap') || w.classList.contains('fsfill'))));
+  }
+
+  // 关键：必须先全屏，再锁横屏。反过来锁一定失败。
+  // 全屏宿主用整个播放器层（#player），而不是只有视频容器：
+  // 这样浏览器全屏时黑底、字幕、控制条都一起进全屏，边缘不会留播放器自己的那圈 padding。
+  async function enterFs() {
+    const host = $('#player');
+    const w = $('#pWrap');
+    try {
+      if (host && typeof host.requestFullscreen === 'function') {
+        await host.requestFullscreen({ navigationUI: 'hide' });
+      } else if (w && typeof w.requestFullscreen === 'function') {
+        await w.requestFullscreen();
+      }
+    } catch (e) { /* 浏览器不给全屏就走兜底 */ }
+    const fsOk = !!document.fullscreenElement;
+    // 部分安卓 WebView/旧浏览器拿不到 Fullscreen API：至少让播放器铺满整个视口，
+    // 不要只占中间 1240px 或留 1rem 内边距。
+    if (!fsOk && w) w.classList.add('fsfill');
+    const locked = await lockLandscape();
+    if (locked) {
+      toast('已横屏，转回来点右下角退出');
+      return;
+    }
+    // 浏览器不给锁横屏：把画面自己转 90°，手机横过来就是满屏
+    await new Promise(r => setTimeout(r, 200));
+    if (isLandscapeNow()) { toast(fsOk ? '已全屏' : '全屏'); return; }
+    rotOn();
+    toast('把手机横过来就是满屏，再点一次退出');
+  }
+
+  function isLandscapeNow() {
+    try {
+      if (screen.orientation && typeof screen.orientation.type === 'string') {
+        return screen.orientation.type.indexOf('landscape') === 0;
+      }
+    } catch (e) {}
+    return window.innerWidth > window.innerHeight;
+  }
+
+  function exitFs() {
+    rotOff();
+    const w = $('#pWrap');
+    if (w) w.classList.remove('fsfill');
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+
+  // 横屏键和全屏键功能重叠，已删除横屏按钮；全屏统一走右下角这个。
+  $('#pFs').onclick = () => {
+    if (isFsNow()) exitFs(); else enterFs();
+  };
+
+  // 用户用系统返回/手势退出全屏时，把旋转状态一起收掉
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement) {
+      const w = $('#pWrap');
+      if (w) w.classList.remove('fsfill');
+      if (w && !w.classList.contains('fsrot-wrap')) rotOff();
+    }
+  });
+
+  // 手机自己转成横屏了（系统自动旋转开着）就把手动旋转撤掉，避免转两次
+  window.addEventListener('resize', () => {
+    const w = $('#pWrap');
+    if (!w || !w.classList.contains('fsrot-wrap')) return;
+    if (isLandscapeNow()) rotOff();
+  });
+
+  // ---- 手机端左右大按钮切集 ----
+  $('#pPrevBig').onclick = (e) => { e.stopPropagation(); if (!playEp(-1)) toast('已经是第一集了'); };
+  $('#pNextBig').onclick = (e) => { e.stopPropagation(); if (!playEp(1)) toast('已经是最后一集了'); };
+  $('#pClose').onclick = closePlayer;
+  $('#player').addEventListener('click', (e) => { if (e.target.id === 'player') closePlayer(); });
+
+  document.addEventListener('keydown', (e) => {
+    if (!$('#player').classList.contains('on')) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+    if (typeof wake === 'function') wake();   // 键盘操作也算「人在操作」，把控制条叫回来
+    const x = PV();
+    if (e.code === 'Space' || e.key === 'k') { e.preventDefault(); if (x.paused) x.play().catch(() => {}); else x.pause(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); x.currentTime = Math.min((x.duration || 0), x.currentTime + 5); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); x.currentTime = Math.max(0, x.currentTime - 5); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); x.volume = Math.min(1, x.volume + 0.1); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); x.volume = Math.max(0, x.volume - 0.1); }
+    else if (e.key === 'm' || e.key === 'M') { x.muted = !x.muted; }
+    else if (e.key === 'f' || e.key === 'F') { $('#pFs').click(); }
+    else if (e.key === 'c' || e.key === 'C') { setSubOn(!pSubOn); toast(pSubOn ? '字幕已开' : '字幕已关'); }
+    else if (e.key === 'Escape') closePlayer();
+    syncSeek();
+  });
+
+  // 音量记忆：手机端现在也能用右侧上下滑调音量，别再每次强制回 100%；
+  // 桌面和手机都沿用上次的值，静音状态也一起记住。
+  try {
+    const raw = localStorage.getItem('wb-play-vol');
+    if (raw !== null && raw !== '') {
+      const sv = Number(raw);
+      if (Number.isFinite(sv) && sv > 0 && sv <= 1) v.volume = sv;
+    } else {
+      v.volume = 1;
+    }
+    if (localStorage.getItem('wb-play-mute') === '1') v.muted = true;
+  } catch (e) { /* 忽略 */ }
+  $('#pMute').title = v.muted ? '取消静音（M）' : '静音（M）';
+  $('#pMute').textContent = v.muted ? '🔇' : '🔊';
+  $('#pVol').value = v.muted ? 0 : Math.round(v.volume * 100);
+
+  $('#pEpsBtn').onclick = () => {
+    if (!pEpsList.length) { toast('这部只有一个视频文件'); return; }
+    pEpsOpen = !pEpsOpen;
+    $('#pEps').classList.toggle('on', pEpsOpen);
+    if (pEpsOpen) {
+      // 切集后选集面板的 HTML 还是起播时那份，不重画就会一直显示「正在看第 3 集」
+      // 并把旧的那一集标成选中；每次打开按当前 pCurPc 重画一次。
+      renderEps();
+      hubPush('eps', Object.assign({ eps: true }, curPlayData() || {}));
+      const on = $('#pEps').querySelector('.epi.on');
+      if (on) on.scrollIntoView({ block: 'nearest' });
+    } else {
+      hubPop('eps');
+    }
+    unlock();
+  };
+
+  // 点画面别处就把选集收起来，不用专门去找那个 ✕
+  document.addEventListener('click', (e) => {
+    if (!pEpsOpen) return;
+    if (e.target.closest('#pEps') || e.target.closest('#pEpsBtn')) return;
+    $('#pEps').classList.remove('on');
+    pEpsOpen = false;
+    hubPop('eps');
+  }, true);
+
+  // ---- 上一集 / 下一集 / 自动连播 ----
+  $('#pPrev').onclick = () => { if (!playEp(-1)) toast('已经是第一集了'); };
+  $('#pNext').onclick = () => { if (!playEp(1)) toast('已经是最后一集了'); };
+  $('#pNextGo').onclick = () => { hideNextTip(); if (playEp(1)) toast('播放下一集'); };
+  $('#pNextX').onclick = () => { hideNextTip(); };
+
+  // ---- 片头 / 片尾：全自动，不再让用户手动标记 ----
+  // 学会：前 3 分钟里只要往前拖过一次，就把落点记成「这部剧的片头长度」，只学一次、按剧名记。
+  // 应用：同一部剧之后每一集开播自动跳到片头结束，右上角给 6 秒「撤销」。
+  let pLearnT = 0, pAutoFrom = -1, pAutoSkipT = null, pSkipDonePc = '', pSeekFrom = -1;
+  v.addEventListener('timeupdate', () => {
+    if (!pDrag) pLearnT = PV().currentTime;
+  });
+  v.addEventListener('seeking', () => {
+    if (pSeekFrom < 0) pSeekFrom = pLearnT;   // 记下这一次拖动是从哪里开始的
+  });
+  // 以前靠「用户拖一次就记住片头」——那是手动标记，而且拖进度条也会被误学。
+  // 现在片头/片尾由后台音频对比自动识别，这里不再学习任何拖动落点。
+  function introHeadForPc() {
+    if (!pIntroData) return null;
+    const b = pIntroData.byPc && pIntroData.byPc[pCurPc];
+    return (b && b.head) || pIntroData.head || null;
+  }
+  function introTailForPc() {
+    if (!pIntroData) return null;
+    const b = pIntroData.byPc && pIntroData.byPc[pCurPc];
+    return (b && b.tail) || pIntroData.tail || null;
+  }
+  function autoSkipHead() {
+    if (!AUTO_SKIP_FEATURE) return;
+    if (localStorage.getItem('wb-autoskip') === '0') return;
+    const x = PV();
+    if (!(x.duration > 300)) return;
+    const auto = introHeadForPc();
+    if (!auto) return;                                   // 没识别出来就不跳，绝不靠猜
+    const from = Math.max(0, Number(auto.from) || 0);
+    const to = Number(auto.to) || 0;
+    if (!(to > 5)) return;
+    if (x.currentTime >= to - 1) return;                 // 已经过了片头，不往回跳
+    if (x.currentTime < from - 2) return;                // 有冷开场时，先让人看完冷开场
+    if (pSkipDonePc === pCurPc) return;
+    pSkipDonePc = pCurPc;
+    pAutoFrom = x.currentTime;
+    try { x.currentTime = to; } catch (e) { return; }
+    const box = $('#pAutoSkip');
+    if (!box) return;
+    $('#pAutoSkipTxt').textContent = '已自动跳过片头 ' + fmtT(to);
+    box.classList.add('on');
+    // 第一次自动跳时给一句解释，不然新用户会以为播放器自己乱跳；
+    // 之后只留「撤销」，不再每次弹。
+    try {
+      if (!localStorage.getItem('wb-intro-tip')) {
+        localStorage.setItem('wb-intro-tip', '1');
+        toast('识别到片头，已自动跳过；点顶部的「撤销」可以回到片头', { duration: 4500 });
+      }
+    } catch (e) { /* 忽略 */ }
+    clearTimeout(pAutoSkipT);
+    pAutoSkipT = setTimeout(() => box.classList.remove('on'), 6000);
+  }
+  v.addEventListener('playing', () => { autoSkipHead(); });
+  if ($('#pAutoSkipUndo')) {
+    $('#pAutoSkipUndo').onclick = () => {
+      clearTimeout(pAutoSkipT);
+      $('#pAutoSkip').classList.remove('on');
+      if (pAutoFrom >= 0) { try { PV().currentTime = pAutoFrom; } catch (e) { /* 忽略 */ } }
+    };
+  }
+
+  // 播完 → 自动下一集（5 秒倒计时，可取消）
+  v.addEventListener('ended', () => {
+    // 刚切过集子的时候，旧的那一路流被销毁也会冒一个 ended 出来，别上当
+    if (Date.now() - pSwitchAt < 6000) return;
+    if ((v.duration || 0) < 60) return;
+    if (localStorage.getItem('wb-autonext') === '0') return;
+    if (epIndex() < 0 || epIndex() >= pEpsList.length - 1) return;
+    const next = pEpsList[epIndex() + 1];
+    showNextTip(next && (next.n || next.name));
+  });
+
+  // 片尾自动提示（提前 60 秒就露出「下一集」，不用等黑屏）
+  v.addEventListener('timeupdate', () => {
+    if (!pDrag) autoSkipHead();
+    const d = PV().duration || 0;
+    if (!d || d < 60) return;
+    if (Date.now() - pSwitchAt < 6000) return;
+    // 识别出了片尾才自动进下一集；自动片头/片尾已停用，这里不会触发。
+    const tailAuto = AUTO_SKIP_FEATURE ? introTailForPc() : null;
+    const outLen = tailAuto ? Number(tailAuto.outLen || 0) : 0;
+    if (outLen > 10 && epIndex() >= 0 && epIndex() < pEpsList.length - 1
+        && pOutroDonePc !== pCurPc && d - PV().currentTime <= outLen
+        && localStorage.getItem('wb-autonext') !== '0') {
+      pOutroDonePc = pCurPc;
+      toast('已跳过片尾，播放下一集');
+      playEp(1);
+      return;
+    }
+    if (tailAuto) return;   // 已有自动片尾，别再弹 45 秒提示
+    if (pNextShown) return;
+    if (epIndex() >= 0 && epIndex() < pEpsList.length - 1 && d - PV().currentTime < 45) {
+      showNextTip(pEpsList[epIndex() + 1].n || '');
+    }
+  });
+
+  function unlock() { showCtl(); scheduleHide(); }
+})();
+
+// ---- 选集 / 连播 / 片头片尾的工具函数 ----
+const SKIP_KEY = 'wb-skip';
+let SKIPS = {};
+try { SKIPS = JSON.parse(localStorage.getItem(SKIP_KEY) || '{}') || {}; } catch (e) { SKIPS = {}; }
+function saveSkips() { try { localStorage.setItem(SKIP_KEY, JSON.stringify(SKIPS)); } catch (e) { /* 忽略 */ } }
+function skipKey() {
+  const n = pCurItem && pCurItem.name ? String(pCurItem.name) : '';
+  if (!n) return '';
+  // 按「剧名」记，别按集数记
+  return n.replace(/\s*[(（\[【].*$/, '').replace(/\s*(S\d{1,2}E\d{1,3}|第\s*\d+\s*[集话]).*$/i, '').trim();
+}
+
+// ---- 自动片头/片尾：后台抽前/中/后几集的音频做对比，不靠用户手动标记 ----
+function introKeyOf() {
+  if (!pCurItem) return '';
+  return String(pCurItem.id || '') + '|' + String(pCurItem.dir || '');
+}
+function autoIntroEnabled() {
+  if (!AUTO_SKIP_FEATURE) return false;
+  try { return localStorage.getItem('wb-autoskip') !== '0'; } catch (e) { return true; }
+}
+function pollIntroAuto(key) {
+  clearTimeout(pIntroPollT);
+  pIntroPollT = setTimeout(async () => {
+    try {
+      if (pIntroKey !== key) return;
+      const r = await api('GET', '/api/intro?key=' + encodeURIComponent(key));
+      if (r && r.status === 'ready') { pIntroData = r.data; return; }
+      if (r && r.status === 'running') { pollIntroAuto(key); return; }
+    } catch (e) { /* 忽略 */ }
+  }, 5000);
+}
+async function ensureIntroAuto() {
+  if (!autoIntroEnabled()) return;
+  const key = introKeyOf();
+  if (!key || key === pIntroKey) return;
+  pIntroKey = key;
+  pIntroData = null;
+  pOutroDonePc = '';
+  if (!pEpsList.length || pEpsList.length < 2) return;   // 电影只有一个文件，没有「集与集」可比
+  try {
+    const r = await api('GET', '/api/intro?key=' + encodeURIComponent(key));
+    if (r && r.status === 'ready' && r.data) { pIntroData = r.data; return; }
+    if (r && r.status === 'running') { pollIntroAuto(key); return; }
+    // 取前 / 中 / 后三集，覆盖一季里片头可能换过的情况
+    const picks = [...new Set([pEpsList[0], pEpsList[Math.floor(pEpsList.length / 2)], pEpsList[pEpsList.length - 1]])]
+      .map((x) => x && x.pc).filter(Boolean);
+    if (picks.length < 2) return;
+    const s = await api('POST', '/api/intro/scan', { key, pcs: picks });
+    if (s && s.status === 'ready' && s.data) pIntroData = s.data;
+    else if (s && s.status === 'running') {
+      toast('正在自动识别片头/片尾，本剧第一次播放需要一会儿');
+      pollIntroAuto(key);
+    }
+  } catch (e) { /* 分析失败就回退到原来的手动学习，不挡播放 */ }
+}
+let pNextShown = false, pNextTimer = null;
+function epIndex() {
+  if (!pEpsList.length) return -1;
+  return pEpsList.findIndex((x) => String(x.pc) === String(pCurPc));
+}
+function playEp(delta) {
+  const i = epIndex();
+  if (i < 0) return false;
+  const next = pEpsList[i + delta];
+  if (!next) return false;
+  hideNextTip();
+  loadByPc(next.pc, null, true);
+  return true;
+}
+function paintEpBtns() {
+  const has = pEpsList.length > 1;
+  const i = epIndex();
+  const canPrev = has && i > 0;
+  const canNext = has && i >= 0 && i < pEpsList.length - 1;
+  $('#pPrev').style.display = canPrev ? '' : 'none';
+  $('#pNext').style.display = canNext ? '' : 'none';
+  // 手机上的左右大按钮
+  const pb = $('#pPrevBig'), nb = $('#pNextBig');
+  if (pb) pb.classList.toggle('off', !canPrev);
+  if (nb) nb.classList.toggle('off', !canNext);
+  paintSkipBtn();
+}
+function paintSkipBtn() {
+  // 片头/片尾已经改成全自动（学会了就自动跳），不再放「标记片头」这种要用户动手的按钮
+  const b = $('#pSkipBtn');
+  if (b) b.style.display = 'none';
+}
+function showNextTip(name) {
+  pNextShown = true;
+  const box = $('#pNextTip');
+  let left = 6;
+  const paint = () => { $('#pNextTxt').textContent = (name ? '《' + String(name).slice(0, 18) + '》' : '下一集') + ' · ' + left + ' 秒后播放'; };
+  paint();
+  box.classList.add('on');
+  clearInterval(pNextTimer);
+  pNextTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) { clearInterval(pNextTimer); hideNextTip(); if (playEp(1)) toast('已自动播放下一集'); return; }
+    paint();
+  }, 1000);
+}
+function hideNextTip() {
+  pNextShown = false;
+  clearInterval(pNextTimer);
+  const box = $('#pNextTip');
+  if (box) box.classList.remove('on');
+}
+
+
+// 从片名里猜「片名 + 年份」，用于查豆瓣海报
+function hashHue(s) {
+  let h = 0;
+  for (let i = 0; i < String(s).length; i++) h = (h * 31 + String(s).charCodeAt(i)) % 360;
+  return h;
+}
+
+/* 海报图拉不下来（豆瓣图过期/被墙、115 PIL 超时）时，不要留一块黑的 img：
+   换成和「没海报」同款的渐变色块 + 片名前两个字，至少知道是哪一部。 */
+(function posterFallbackGuard() {
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG') return;
+    const host = img.parentElement;
+    if (!host || !host.classList) return;
+    if (!host.classList.contains('cthumb') && !host.classList.contains('pthumb')) return;
+    const name = String(img.getAttribute('data-name') || '').trim() || '影片';
+    const hue = hashHue(name);
+    const ph = document.createElement('div');
+    ph.className = host.classList.contains('pthumb') ? 'pph' : 'cph';
+    ph.style.background = `linear-gradient(150deg,hsl(${hue} 26% 27%),hsl(${(hue + 38) % 360} 30% 16%))`;
+    ph.innerHTML = `<span>${esc(name.slice(0, 2))}</span>`;
+    host.replaceChild(ph, img);
+  }, true);
+})();
+
+// 原盘/镜像这类浏览器放不了的文件：卡片上要标出来，别和能在线播的卡长得一样。
+// 服务端 /api/play/info 也用同一套判断（iso/m2ts/bdmv），这里保持一致。
+function isDiskImage(x) {
+  const n = String((x && (x.name || x.title)) || '');
+  const d = String((x && x.dir) || '');
+  return /\.(iso|m2ts|nfo|bdmv|img|cue|bin)$/i.test(n)
+    || /BDMV|CERTAINLY/i.test(n)
+    || d === '4K原盘电影';
+}
+function diskBadgeHtml() {
+  return '<span class="pdisk" title="原盘镜像：浏览器播不了，需下载或用网易爆米花看">需下载 · 爆米花</span>';
+}
+// 评分为 0 或异常值视为「未评分」，别在卡片上写「豆瓣 0」。
+function rateOk(v) {
+  const n = Number(v);
+  return v !== '' && v != null && Number.isFinite(n) && n > 0 && n <= 10;
+}
+function splitNameYear(name) {
+  const s = String(name || '');
+  const m = s.match(/(19|20)\d{2}/);
+  const year = m ? m[0] : '';
+  let t = s.split(/[(（\[【]/)[0].trim();
+  t = t.replace(/\b(4K|2160p|1080p|720p|HDR|REMUX|WEB-?DL|BluRay|S\d{1,2})\b.*$/i, '').trim();
+  return { title: t || s, year };
+}
+// 海报缓存：豆瓣查过就存本地，别每次都问
+let POSTERS = {};
+try { POSTERS = JSON.parse(localStorage.getItem('wb-posters') || '{}') || {}; } catch (e) { POSTERS = {}; }
+function savePosters() {
+  try {
+    const ks = Object.keys(POSTERS);
+    if (ks.length > 1200) ks.slice(0, ks.length - 1200).forEach((k) => delete POSTERS[k]);
+    localStorage.setItem('wb-posters', JSON.stringify(POSTERS));
+  } catch (e) { /* 忽略 */ }
+}
+let posterBusy = false;
+const posterQueue = [];
+let posterIO = null;
+// 滚到哪儿补到哪儿：只给进入视野（提前 400px）的卡片查海报
+function observePosters() {
+  const els = document.querySelectorAll('#library .pcard');
+  if (!('IntersectionObserver' in window)) {
+    fillPosters([...els].slice(0, 18).map((el) => el.dataset.n));
+    return;
+  }
+  if (posterIO) posterIO.disconnect();
+  posterIO = new IntersectionObserver((ents) => {
+    const names = ents.filter((e) => e.isIntersecting).map((e) => e.target.dataset.n);
+    if (names.length) fillPosters(names);
+  }, { rootMargin: '400px 0px' });
+  els.forEach((el) => posterIO.observe(el));
+}
+// 查不到的记个时间戳，1 小时后允许重试（豆瓣有时会临时限流，别把「没查到」永久钉死）
+function posterKnown(n) {
+  if (POSTERS[n] === undefined) return false;
+  if (POSTERS[n]) return true;
+  return Date.now() - (POSTERS['ts:' + n] || 0) < 3600 * 1000;
+}
+// 只更新某几张卡片的封面，不重建整个资料库（详情弹窗开着时用）
+function patchPosterCards(names) {
+  if (!names || !names.length) return;
+  const need = new Set(names);
+  document.querySelectorAll('#library .pcard').forEach((card) => {
+    const name = card.dataset.n;
+    if (!need.has(name)) return;
+    const post = POSTERS[name];
+    if (!post) return;
+    const thumb = card.querySelector('.pthumb');
+    if (!thumb) return;
+    let img = thumb.querySelector('img');
+    if (!img) {
+      img = document.createElement('img');
+      img.loading = 'lazy';
+      img.alt = '';
+      thumb.insertBefore(img, thumb.firstChild);
+      const no = thumb.querySelector('.pnoimg');
+      if (no) no.remove();
+    }
+    const src = '/api/poster?u=' + encodeURIComponent(post);
+    if (img.getAttribute('src') !== src) img.src = src;
+    const rate = POSTERS['rate:' + name];
+    if (rateOk(rate)) {
+      let badge = thumb.querySelector('.prate');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'prate';
+        const before = thumb.querySelector('.pcheck');
+        thumb.insertBefore(badge, before || null);
+      }
+      badge.innerHTML = `<span class="pch">豆瓣</span><b>${esc(rate)}</b>`;
+    }
+  });
+}
+async function fillPosters(names) {
+  const todo = [];
+  (names || []).forEach((n) => {
+    if (!n || posterKnown(n)) return;
+    if (!todo.includes(n)) todo.push(n);
+  });
+  if (!todo.length) return;
+  if (posterBusy) { posterQueue.push(...todo); return; }
+  posterBusy = true;
+  try {
+    let pending = todo;
+    // 分批查（每批 12 部），查完一批就重画一次，海报会「一行一行」补上来
+    while (pending.length) {
+      const chunk = pending.slice(0, 12).map((n) => {
+        const { title, year } = splitNameYear(n);
+        return { name: n, title, year };
+      }).filter((w) => w.title.length >= 2);
+      const skip = pending.filter((n) => splitNameYear(n).title.length < 2);
+      skip.forEach((n) => { POSTERS[n] = null; POSTERS['ts:' + n] = Date.now(); });
+      if (!chunk.length) break;
+      try {
+        const r = await api('POST', '/api/meta', { items: chunk.map((w) => ({ title: w.title, year: w.year })) });
+        chunk.forEach((w) => {
+          const m = r && r.ok && r.map ? r.map[metaNorm(w.title) + '|' + (w.year || '')] : null;
+          POSTERS[w.name] = m && m.img ? m.img : null;
+          if (m && rateOk(m.rate)) POSTERS['rate:' + w.name] = m.rate;
+          if (!POSTERS[w.name]) POSTERS['ts:' + w.name] = Date.now();
+        });
+      } catch (e) {
+        chunk.forEach((w) => { POSTERS[w.name] = null; POSTERS['ts:' + w.name] = Date.now(); });
+      }
+      savePosters();
+      // 海报只是一批一批补上来，不需要重建整个资料库。
+      // 手机上一重建就是 367 张卡片同时播 cardFade，看起来整面墙一闪一闪。
+      if (window.libView === 'grid') patchPosterCards(chunk.map((w) => w.name));
+      // 详情页开着的话，只把补到的海报换进已有「同分类」卡片，不重建整行
+      if ($('#detail').classList.contains('on') && dCur) patchRelatedPosters();
+      pending = pending.filter((n) => !posterKnown(n));
+      if (pending.length) {
+        const more = posterQueue.splice(0, 20);
+        more.forEach((n) => { if (!pending.includes(n)) pending.push(n); });
+      }
+    }
+  } finally {
+    posterBusy = false;
+  }
+}
+
+let appToastT;
+function toast(msg, opts = {}) {
+  const text = String(msg == null ? '' : msg);
+  const playerOn = $('#player') && $('#player').classList.contains('on');
+  // 播放器里继续用原来的底部提示，避免顶部状态条被全屏画面挡住
+  if (playerOn || !$('#appToast')) {
+    const el = $('#toast');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove('on');
+    void el.offsetWidth;
+    el.classList.add('on');
+    clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3000);
+    return;
+  }
+
+  const el = $('#appToast');
+  const kind = opts.kind || (/失败|错误|连不上|登录已过期|不支持|无法|不在|请先|没找到/.test(text)
+    ? 'warn'
+    : /已|成功|完成|保存|设置/.test(text) ? 'ok' : 'info');
+  const sticky = !!opts.sticky;
+  const duration = sticky ? 0 : (Number(opts.duration) || (kind === 'warn' ? 5000 : 3000));
+  el.classList.remove('on', 'ok', 'warn', 'info', 'no-bar');
+  el.classList.add(kind);
+  if (sticky) el.classList.add('no-bar');
+  el.style.setProperty('--apptoast-dur', duration + 'ms');
+  el.querySelector('.ai').textContent = kind === 'warn' ? '!' : kind === 'ok' ? '✓' : 'i';
+  el.querySelector('.at').textContent = text;
+  el.querySelector('.ax').onclick = () => { clearTimeout(appToastT); el.classList.remove('on'); };
+  void el.offsetWidth;
+  el.classList.add('on');
+  clearTimeout(appToastT);
+  if (duration > 0) appToastT = setTimeout(() => el.classList.remove('on'), duration);
+}
+
+// 通用确认框：返回 Promise<boolean>
+function confirmBox({ title, rows = [], samples = [], note = '', okText = '确认' }) {
+  return new Promise((resolve) => {
+    $('#mTitle').textContent = title || '确认';
+    $('#mBody').innerHTML =
+      rows.map(([k, v]) => `<div class="mrow"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')
+      + (samples.length ? `<div class="note" style="margin-bottom:.2rem">文件会这样命名：</div><div class="samp">${samples.map(esc).join('<br>')}</div>` : '')
+      + (note ? `<div class="note">${esc(note)}</div>` : '');
+    const close = (v) => {
+      $('#modal').classList.remove('on');
+      $('#mYes').onclick = null; $('#mNo').onclick = null;
+      resolve(v);
+    };
+    $('#mYes').textContent = okText;
+    $('#mYes').onclick = () => close(true);
+    $('#mNo').onclick = () => close(false);
+    $('#modal').classList.add('on');
+  });
+}
+const fmt = (b) => { if (!b) return '—'; const u = ['B','KB','MB','GB','TB']; let n = b, i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(1) + ' ' + u[i]; };
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const personLinkHtml = (name) => {
+  const n = String(name == null ? '' : name).trim();
+  return n ? `<button type="button" class="plink" data-person="${esc(n)}">${esc(n)}</button>` : '';
+};
+const personListHtml = (names, limit) => (Array.isArray(names) ? names.slice(0, limit || 99) : [])
+  .map(personLinkHtml).filter(Boolean).join('<span class="psep"> / </span>');
+function bindPersonLinks(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('button.plink').forEach((b) => {
+    b.onclick = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      searchByPerson(b.dataset.person || '');
+    };
+  });
+}
+function searchByPerson(name) {
+  const n = String(name || '').trim();
+  if (!n) return;
+  // 从详情页点人名：先把详情层顺手关掉，别再 history.back 把页面退回影视库。
+  if ($('#detail') && $('#detail').classList.contains('on')) {
+    const hi = hubLayers.lastIndexOf('detail');
+    if (hi >= 0) hubLayers.splice(hi, 1);
+    hideDetailNow(true);
+  }
+  goFindOnline(n, false);
+}
+const dstr = (t) => t ? new Date(t * 1000).toLocaleDateString('zh-CN', { month:'2-digit', day:'2-digit', year:'numeric' }) : '';
+
+/* ---------------- 设置：主题 / 字号 / 刷新 ---------------- */
+const FS = [15, 16, 17.5, 19.5];
+let fsIdx = Number(localStorage.getItem('wb-fs-idx') || 1);
+if (!(fsIdx >= 0 && fsIdx < FS.length)) fsIdx = 1;
+
+const mqLight = window.matchMedia('(prefers-color-scheme: light)');
+// 主题存在这台设备的浏览器里（localStorage），跟账号无关；没设过就跟随系统，
+// 不要硬默认深色——换个地址（比如 100.x 和 hub 域名）打开时也不会突然变黑。
+const themePref = () => localStorage.getItem('wb-theme') || 'auto';
+// 主题/字号一变，按钮宽度和字重会跟着变；玻璃胶囊按旧尺寸留着就会偏。
+// 等下一帧浏览器算完新尺寸再落位，只重画一次，不跑滑动动画。
+function repaintGlassPills() {
+  // 只在手机/小屏触屏兜底；电脑端现有动效和主题切换都不碰。
+  if (!liteGlassUI()) return;
+  requestAnimationFrame(() => {
+    try { paintVnavPill(true); paintTabPills(true); } catch (e) { /* 初始化早期还没建好胶囊，忽略 */ }
+  });
+}
+function applyTheme() {
+  const t = themePref();
+  const real = t === 'auto' ? (mqLight.matches ? 'light' : 'dark') : t;
+  document.documentElement.dataset.theme = real;
+  document.querySelectorAll('#segTheme button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+  repaintGlassPills();
+}
+if (mqLight.addEventListener) mqLight.addEventListener('change', () => { if (themePref() === 'auto') applyTheme(); });
+
+function applyFs() {
+  if (!(fsIdx >= 0 && fsIdx < FS.length)) fsIdx = 1;
+  document.documentElement.style.fontSize = FS[fsIdx] + 'px';
+  localStorage.setItem('wb-fs-idx', String(fsIdx));
+  document.querySelectorAll('#segFs button').forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === fsIdx));
+  repaintGlassPills();
+}
+
+/* 静默同步间隔（0 = 关） */
+const syncMs = () => {
+  const v = Number(localStorage.getItem('wb-sync-ms'));
+  return Number.isFinite(v) && localStorage.getItem('wb-sync-ms') !== null ? v : 60000;
+};
+let syncTimer = null;
+function applySync() {
+  const ms = syncMs();
+  document.querySelectorAll('#segSync button').forEach((b) => b.classList.toggle('on', Number(b.dataset.ms) === ms));
+  if (syncTimer) clearInterval(syncTimer);
+  syncTimer = null;
+  if (ms > 0) syncTimer = setInterval(() => { if (!document.hidden) loadLibrary(false); }, ms);
+}
+
+/* 抽屉开合 */
+const drawerEl = $('#setDrawer'), maskEl = $('#setMask');
+function drawSetInfo() {
+  $('#setSyncAt').textContent = (typeof LIB !== 'undefined' && LIB && LIB.at) ? new Date(LIB.at).toLocaleTimeString('zh-CN') : '—';
+}
+function openSet() {
+  // 设置抽屉和详情互斥：详情还开着就先收掉，避免两层叠着、背景还能点。
+  try { dismissDetailVisual(); } catch (e) { /* 忽略 */ }
+  try { if ($('#notifPanel') && $('#notifPanel').classList.contains('on') && typeof notifClose === 'function') notifClose(); } catch (e) { /* 忽略 */ }
+  // 设置里那些「安全日志 / 重复检测」改成打开抽屉时才拉，首屏不再为它们发请求
+  // 每一项单独兜住：某一块没权限或接口挂了，不该把整个设置抽屉带崩（尤其每日热门的时间）
+  drawSetInfo();
+  const usersP = loadUsers();
+  if (window.IS_OWNER) {
+    loadDaily();
+    loadDailyStatus();
+    [loadNet, loadAccess, loadSources, loadEdge, loadSecurity, loadDup, loadStorage, loadOps]
+      .forEach((fn) => { try { fn(); } catch (e) { /* 忽略 */ } });
+  }
+  if (CUR_SEC === 'logs') Promise.resolve(usersP).then(() => loadLogs()).catch(() => {});
+  // 抽屉一开就把 115 登录状态刷一次（这个请求走本地缓存，几毫秒），右上角那颗状态才不会是「检测中」
+  try { loadStatus(); } catch (e) { /* 忽略 */ }
+  drawerEl.classList.add('on'); maskEl.classList.add('on');
+  hubPush('set');
+}
+function closeSet() { drawerEl.classList.remove('on'); maskEl.classList.remove('on'); hubPop('set'); }
+$('#setBtn').onclick = openSet;
+$('#setClose').onclick = closeSet;
+maskEl.onclick = closeSet;
+$('#segTheme').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  localStorage.setItem('wb-theme', b.dataset.t); applyTheme();
+};
+$('#segFs').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  fsIdx = Number(b.dataset.i); applyFs();
+};
+$('#segSync').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  localStorage.setItem('wb-sync-ms', b.dataset.ms); applySync();
+  toast(Number(b.dataset.ms) ? `已设为每 ${Number(b.dataset.ms) / 1000} 秒静默对齐` : '已关闭静默同步');
+};
+$('#setSyncNow').onclick = () => { loadLibrary(true); toast('正在同步网盘…'); };
+
+/* 存储与缓存：只展示/清理 data/cache 与 data/logs，台账和 115 文件不在这里 */
+let storageInfo = null;
+function cacheFmt(b) {
+  b = Number(b) || 0;
+  if (b < 1024) return b + ' B';
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+  if (b < 1024 * 1024 * 1024) return (b / (1024 * 1024)).toFixed(1) + ' MB';
+  return (b / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+}
+function backupTime(s) {
+  if (!s || !/^\d{8}-\d{6}(-\d+)?$/.test(s)) return '';
+  return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)} ${s.slice(9, 11)}:${s.slice(11, 13)}`;
+}
+function drawOffsite(o) {
+  o = o || {};
+  const st = $('#offsiteState');
+  if (st) {
+    if (!o.cliReady) st.textContent = '上传组件缺失（tools/115driver）';
+    else if (o.busy) st.textContent = '正在上传…';
+    else if (o.lastOk) {
+      const d = new Date(Number(o.lastAt) || 0);
+      const when = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      st.textContent = '上次成功 · ' + (o.lastFile || '') + (o.lastAt ? ' · ' + when : '');
+    }
+    else if (o.lastMsg) st.textContent = '上次失败：' + o.lastMsg;
+    else st.textContent = o.enabled ? '已开启，等第一次上传' : '未开启';
+  }
+  if ($('#offsiteDir')) $('#offsiteDir').textContent = o.remoteDir || '—';
+  if ($('#offsiteOn')) $('#offsiteOn').checked = !!o.enabled;
+  if ($('#offsiteTip')) $('#offsiteTip').textContent = o.lastMsg || '只在 115 的「影视库/软件备份/115影视库-便携版」里放 zip 快照，不动影片；默认每天一份，远端保留最近 ' + (o.keep || 14) + ' 份。';
+}
+async function loadOffsite() {
+  try {
+    const o = await api('GET', '/api/backup/115');
+    if (o && o.ok !== false) drawOffsite(o);
+  } catch (e) { if ($('#offsiteState')) $('#offsiteState').textContent = '读取失败'; }
+}
+async function saveOffsite() {
+  const want = !!$('#offsiteOn').checked;
+  const r = await api('POST', '/api/backup/115', { action: 'save', enabled: want }).catch((e) => ({ ok: false, msg: e.message }));
+  if (!r || !r.ok) return toast((r && r.msg) || '保存失败');
+  drawOffsite(r.status || {});
+  toast(want ? '115 云备份已开启' : '115 云备份已关闭');
+}
+async function runOffsite() {
+  const b = $('#offsiteRun');
+  const old = b.textContent;
+  b.disabled = true; b.textContent = '上传中…';
+  const r = await api('POST', '/api/backup/115', { action: 'run' }).catch((e) => ({ ok: false, msg: e.message }));
+  b.disabled = false; b.textContent = old;
+  if (r && r.status) drawOffsite(r.status);
+  toast(r && r.ok ? ('已上传 ' + (r.file || '最新快照') + ' 到 115') : ((r && r.msg) || '上传失败'));
+}
+$('#offsiteSave').onclick = () => { saveOffsite().catch(() => toast('保存失败')); };
+$('#offsiteRun').onclick = () => { runOffsite().catch(() => toast('上传失败')); };
+
+function codeBackupTime(ts) {
+  const d = new Date(Number(ts) || 0);
+  if (!Number(ts)) return '';
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+    + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function drawCodeBackup(o) {
+  o = o || {};
+  const st = $('#codeBackupState');
+  if (st) {
+    if (!o.cliReady) st.textContent = '上传组件缺失（tools/115driver）';
+    else if (o.cliReady === false) st.textContent = '未检测到 115driver（tools/115driver/115driver.exe），无法上传整包';
+    else if (o.busy) st.textContent = '正在打包上传…';
+    else if (o.lastOk) st.textContent = '上次成功 · ' + (o.lastFile || '') + (o.lastAt ? ' · ' + codeBackupTime(o.lastAt) : '');
+    else if (o.lastMsg) st.textContent = '上次失败：' + o.lastMsg;
+    else st.textContent = o.enabled ? '已开启，等第一次打包' : '未开启';
+  }
+  if ($('#codeBackupFile')) {
+    const bits = [];
+    if (o.lastFile) bits.push(codeBackupTime(o.lastAt) || '');
+    bits.push(o.dirty ? '整包有更新，等下次自动打包' : '与上次整包一致');
+    if (o.lastBytes) bits.push(cacheFmt(o.lastBytes));
+    $('#codeBackupFile').textContent = bits.filter(Boolean).join(' · ');
+  }
+  if ($('#codeBackupOn')) $('#codeBackupOn').checked = !!o.enabled;
+  if ($('#codeBackupTip')) {
+    $('#codeBackupTip').textContent = o.lastMsg || '整包备份：程序、配置、115 登录态、台账一起打包上传到 115 私有目录；只应放在你自己的网盘目录。默认每天检查一次，代码或数据没变就不重复上传。';
+  }
+}
+async function loadCodeBackup() {
+  try {
+    const o = await api('GET', '/api/backup/code');
+    if (o && o.ok !== false) drawCodeBackup(o);
+  } catch (e) { if ($('#codeBackupState')) $('#codeBackupState').textContent = '读取失败'; }
+}
+async function saveCodeBackup() {
+  const want = !!$('#codeBackupOn').checked;
+  const r = await api('POST', '/api/backup/code', { action: 'save', enabled: want }).catch((e) => ({ ok: false, msg: e.message }));
+  if (!r || !r.ok) return toast((r && r.msg) || '保存失败');
+  drawCodeBackup(r.status || {});
+  toast(want ? '整包备份已开启' : '整包备份已关闭');
+}
+async function runCodeBackup() {
+  const b = $('#codeBackupRun');
+  const old = b.textContent;
+  b.disabled = true; b.textContent = '打包中…';
+  const r = await api('POST', '/api/backup/code', { action: 'run', force: true }).catch((e) => ({ ok: false, msg: e.message }));
+  b.disabled = false; b.textContent = old;
+  if (r && r.status) drawCodeBackup(r.status);
+  toast(r && r.ok ? (r.skipped ? '代码和数据没有变化，已跳过' : ('已上传整包 ' + (r.file || '') + ' 到 115')) : ((r && r.msg) || '打包上传失败'));
+}
+document.addEventListener('click', (e) => {
+  const btn = e.target && e.target.closest ? e.target.closest('#codeBackupSave, #codeBackupRun') : null;
+  if (!btn) return;
+  if (btn.id === 'codeBackupSave') saveCodeBackup().catch(() => toast('保存失败'));
+  else runCodeBackup().catch(() => toast('打包失败'));
+});
+
+function drawStorage(s) {
+  storageInfo = s;
+  $('#storageTotal').textContent = cacheFmt(s.totalBytes);
+  $('#storageBreak').textContent = `海报 ${cacheFmt(s.posterBytes)} / ${s.posterFiles} 张 · 刮削 ${cacheFmt(s.metaBytes)} · 同步 ${cacheFmt(s.liveBytes)} · 日志 ${cacheFmt(s.logBytes)} · 上一版备份 ${cacheFmt(s.backupBytes)}`;
+  const bk = s.backup;
+  $('#storageBackup').textContent = bk ? `${bk.count} 份 / ${cacheFmt(bk.bytes)}${bk.latest ? ' · 最近 ' + backupTime(bk.latest) : ''}` : '未创建';
+  const snaps = Array.isArray(s.snapshots) ? s.snapshots : [];
+  const cur = $('#backupSelect').value;
+  $('#backupSelect').innerHTML = snaps.map((x) => `<option value="${x.name}">${backupTime(x.name)}</option>`).join('');
+  if (snaps.some((x) => x.name === cur)) $('#backupSelect').value = cur;
+  else if (snaps.length) $('#backupSelect').value = snaps[0].name;
+  $('#cacheCapMB').value = s.settings.cacheCapMB;
+  $('#logCapMB').value = s.settings.logCapMB;
+  $('#storageAutoTrim').checked = !!s.settings.autoTrim;
+  $('#storageState').textContent = s.settings.autoTrim ? `自动清理 · 海报上限 ${s.settings.cacheCapMB} MB` : '未开启自动清理';
+  $('#storageTip').textContent = `海报缓存 ${cacheFmt(s.posterBytes)}，上限 ${s.settings.cacheCapMB} MB；日志 ${cacheFmt(s.logBytes)}，上限 ${s.settings.logCapMB} MB。台账每天自动快照，保留最近 ${bk ? bk.keep : 14} 份。`;
+  drawOffsite(s.offsite || {});
+  drawCodeBackup(s.code || {});
+}
+async function loadStorage() {
+  // 这一块只有超级管理员能看。以前非 owner 直接 return，导致「读取中…」永远不消失，
+  // 看起来像接口卡住了；这里明确写成「仅超级管理员可查看」，别让人干等。
+  const set = (id, txt) => { const el = $('#' + id); if (el) el.textContent = txt; };
+  if (!window.IS_OWNER) {
+    ['storageTotal', 'offsiteState', 'codeBackupState', 'storageBackup'].forEach((id) => set(id, '仅超级管理员可查看'));
+    return;
+  }
+  try {
+    const s = await api('GET', '/api/storage', null, { noRetry: true, quiet: true });
+    if (!s || !s.ok) {
+      ['storageTotal', 'offsiteState', 'codeBackupState'].forEach((id) => set(id, (s && s.msg) || '读取失败'));
+      return;
+    }
+    drawStorage(s);
+    if (s.offsite) drawOffsite(s.offsite);
+  } catch (e) {
+    ['storageTotal', 'offsiteState', 'codeBackupState'].forEach((id) => set(id, '读取失败'));
+  }
+}
+async function saveStorageCaps() {
+  const cacheCapMB = Number($('#cacheCapMB').value);
+  const logCapMB = Number($('#logCapMB').value);
+  if (!Number.isFinite(cacheCapMB) || cacheCapMB < 50 || cacheCapMB > 10240) return toast('海报上限填 50–10240 MB');
+  if (!Number.isFinite(logCapMB) || logCapMB < 2 || logCapMB > 200) return toast('日志上限填 2–200 MB');
+  const r = await api('POST', '/api/storage', { action: 'save', cacheCapMB, logCapMB, autoTrim: $('#storageAutoTrim').checked });
+  if (!r || !r.ok) return toast((r && r.msg) || '保存失败');
+  drawStorage(r);
+  toast('缓存上限已保存');
+}
+async function cleanStorage(target) {
+  const names = { posters: '海报缓存', metadata: '刮削缓存', logs: '访问日志' };
+  const label = names[target] || target;
+  if (!confirm(`确定清理${label}？` + (target === 'posters' ? '海报会重新慢慢补回来，不影响片子本身。' : '不影响影视库台账。'))) return;
+  const r = await api('POST', '/api/storage', { action: 'clean', target });
+  if (!r || !r.ok) return toast((r && r.msg) || '清理失败');
+  drawStorage(r);
+  toast(`已清理${label}${r.removed ? ' ' + r.removed + ' 项' : ''}，释放 ${cacheFmt(r.freed)}`);
+}
+async function backupNow() {
+  const r = await api('POST', '/api/storage', { action: 'backup' });
+  if (!r || !r.ok) return toast((r && r.msg) || '备份失败');
+  drawStorage(r);
+  toast(`已创建台账快照，共 ${r.backup.count} 份`);
+}
+async function restoreBackup() {
+  const snapshot = $('#backupSelect').value;
+  if (!snapshot) return toast('还没有可恢复的快照');
+  if (!confirm(`确定恢复到 ${backupTime(snapshot)} 的快照？\n会先自动备份当前状态；只恢复台账、收藏、追更、每日推荐和观看进度，不动账号和密钥。`)) return;
+  const r = await api('POST', '/api/backup', { action: 'restore', snapshot });
+  if (!r || !r.ok) return toast((r && r.msg) || '恢复失败');
+  await loadStorage();
+  toast(`已恢复 ${backupTime(snapshot)} 的快照；刷新页面后生效，恢复前状态另存为 ${r.safety}`);
+}
+$('#storageSave').onclick = () => { saveStorageCaps().catch(() => toast('保存失败')); };
+$('#storageBackupNow').onclick = () => { backupNow().catch(() => toast('备份失败')); };
+$('#backupRestore').onclick = () => { restoreBackup().catch(() => toast('恢复失败')); };
+$('#cleanPoster').onclick = () => { cleanStorage('posters').catch(() => toast('清理失败')); };
+$('#cleanMeta').onclick = () => { cleanStorage('metadata').catch(() => toast('清理失败')); };
+$('#cleanLog').onclick = () => { cleanStorage('logs').catch(() => toast('清理失败')); };
+
+/* 远程访问：地址 + 访问密码 */
+// 取不到数据时不能再挂着「— / 未检测到 / 检测中…」那几个初始占位：
+// 那会让人以为「Tailscale 没开」，其实是这一刻根本没拿到数据。写成失败态 + 点一下重试。
+const NET_FAIL_TIP = '读取失败 · 点这里重试';
+function netFailRows() {
+  return ['#urlLocal', '#urlLan', '#urlHttps', '#urlTs', '#tsPeers', '#tsFrom', '#discState', '#urlTunnel', '#urlTs2'];
+}
+function netFail() {
+  netFailRows().forEach((sel) => {
+    const el = $(sel);
+    if (!el) return;
+    el.textContent = NET_FAIL_TIP;
+    el.style.color = 'var(--danger)';
+    el.dataset.url = '';
+    el.title = '没拿到服务端的网络信息：可能那一刻请求失败了，或者页面断线了';
+    el.onclick = () => {
+      el.textContent = '正在重新读取…';
+      el.style.color = 'var(--sub)';
+      loadNet();
+    };
+  });
+}
+async function loadNet() {
+  try {
+    const n = await api('GET', '/api/net');
+    if (!n || !n.local) return netFail();
+    netFailRows().forEach((sel) => {
+      const el = $(sel);
+      if (el) { el.onclick = null; el.title = ''; }
+    });
+    $('#urlLocal').textContent = n.local;
+    $('#urlLocal').dataset.url = n.local;
+    const lan = (n.lan || [])[0];
+    if (lan) {
+      $('#urlLan').textContent = lan.url; $('#urlLan').dataset.url = lan.url; $('#urlLan').classList.remove('dim');
+    } else {
+      $('#urlLan').textContent = '没找到局域网地址'; $('#urlLan').classList.add('dim'); delete $('#urlLan').dataset.url;
+    }
+    // 自发现：UDP 在监听就写上端口，没监听写清楚原因，不让它变成一句空话
+    const dRow = $('#discState');
+    if (dRow) {
+      const d = n.discovery || {};
+      if (d.listening) dRow.textContent = '开（UDP ' + d.port + '，收到 ' + (d.probes || 0) + ' 次问询）';
+      else dRow.textContent = '未开启' + (d.err ? '（' + d.err + '）' : '');
+    }
+    // HTTPS：有证书才显示地址，没有就写清楚「未开启」，不做成死链
+    const hs = n.https;
+    const hRow = $('#urlHttps');
+    if (hRow) {
+      const hLan = hs && hs.on && (hs.lan || [])[0];
+      if (hLan) { hRow.textContent = hLan.url; hRow.dataset.url = hLan.url; hRow.classList.remove('dim'); }
+      else { hRow.textContent = '未开启（data/secrets/https 里没证书）'; hRow.classList.add('dim'); delete hRow.dataset.url; }
+    }
+    const ts = (n.ts || [])[0];
+    if (ts) {
+      $('#urlTs').textContent = ts.url; $('#urlTs').dataset.url = ts.url; $('#urlTs').classList.remove('dim');
+    } else {
+      $('#urlTs').textContent = '未检测到（还没装 Tailscale）'; $('#urlTs').classList.add('dim'); delete $('#urlTs').dataset.url;
+    }
+    const t2 = $('#urlTs2');
+    if (t2) {
+      if (ts) { t2.textContent = ts.url; t2.dataset.url = ts.url; t2.style.color = 'var(--accent)'; }
+      else { t2.textContent = '（还没检测到 Tailscale 地址）'; delete t2.dataset.url; t2.style.color = 'var(--sub)'; }
+    }
+    // 手机连不上最常见的原因：手机根本没加入同一个 tailnet（只有这台电脑一台设备）
+    const pe = $('#tsPeers');
+    if (pe) {
+      const t = n.tailscale;
+      if (!t || !t.ok) {
+        pe.textContent = '查不到 Tailscale 状态（可能没装或没登录）';
+        pe.style.color = 'var(--sub)';
+      } else {
+        const online = (t.peers || []).filter((p) => p.online);
+        if (!t.peers.length) {
+          pe.innerHTML = '<span style="color:var(--warn)">只有这台电脑 1 台 —— 手机还没连上</span>';
+        } else {
+          pe.innerHTML = `${t.peers.length + 1} 台（在线 ${online.length + 1}）：这台电脑${t.peers.length ? ' · ' + t.peers.map((p) => esc(p.name) + (p.online ? '' : '（离线）')).join(' · ') : ''}`;
+          pe.style.color = 'var(--ok)';
+        }
+      }
+    }
+    // 你这台设备：Tailscale 那几行只代表「服务器这台电脑」，手机上开着却显示未检测到就是这里缺一节
+    const fr = $('#tsFrom');
+    if (fr) {
+      const c = n.client;
+      fr.onclick = null; fr.title = '';
+      if (!c) { fr.textContent = '—'; fr.style.color = 'var(--sub)'; }
+      else if (c.kind === 'local') { fr.textContent = '本机（服务器这台电脑）'; fr.style.color = 'var(--sub)'; }
+      else if (c.kind === 'computer') { fr.textContent = 'Tailscale：' + (c.name || c.ip) + '（就是这台服务器）'; fr.style.color = 'var(--ok)'; }
+      else if (c.kind === 'lan') { fr.textContent = '同一 Wi-Fi（' + c.ip + '）'; fr.style.color = 'var(--ok)'; }
+      else if (c.kind === 'tailscale') {
+        fr.textContent = (c.name || c.ip) + '（' + (c.online ? '在线 · 同一个 tailnet' : '离线，连不上') + '）';
+        fr.style.color = c.online ? 'var(--ok)' : 'var(--warn)';
+      } else { fr.textContent = '公网 IP（' + c.ip + '，走的是隧道或转发）'; fr.style.color = 'var(--warn)'; }
+    }
+    // 手机免安装隧道（cloudflared 快速隧道）：手机上什么都不用装，浏览器打开一个 https 地址
+    const tu = $('#urlTunnel');
+    if (tu) {
+      const t = n.tunnel || {};
+      if (t.url) {
+        tu.textContent = t.url;
+        tu.dataset.url = t.url;
+        if (!t.passSet) { tu.textContent = t.url + '（先设访问密码才会放行）'; tu.style.color = 'var(--danger)'; }
+        else if (!t.alive) { tu.textContent = t.url + '（隧道没在运行，重新双击 bat）'; tu.style.color = 'var(--warn)'; }
+        else tu.style.color = 'var(--accent)';
+      } else {
+        tu.textContent = t.alive ? '隧道在跑，但没读到地址，等 10 秒再刷新' : '未开启（双击项目里的「手机远程访问.bat」）';
+        delete tu.dataset.url;
+        tu.style.color = 'var(--sub)';
+      }
+    }
+  } catch (e) { netFail(); }
+}
+// 默认认为「远程」：没拿到网络范围前，宁可先低码率起播（本地会由 loadAccess 改成 true）
+window.IS_LOCAL = false;
+
+// 登录态 / 网络范围：原来 3 个地方各问一次，刷新一次页面要连读好几遍状态。
+// 合并成同一个请求 + 60 秒缓存，前台刷新不再重复读。
+let AUTH_S = null, AUTH_P = null, AUTH_AT = 0;
+function getAuthState(force) {
+  if (!force && AUTH_S && Date.now() - AUTH_AT < 60000) return Promise.resolve(AUTH_S);
+  if (AUTH_P) return AUTH_P;
+  AUTH_P = api('GET', '/api/auth/state').then((s) => {
+    AUTH_S = s; AUTH_AT = Date.now(); AUTH_P = null;
+    return s;
+  }).catch((e) => { AUTH_P = null; throw e; });
+  return AUTH_P;
+}
+
+async function loadAccess() {
+  try {
+    const s = await getAuthState();
+    // 本机 = 同一个 Wi-Fi 里直连；远程（隧道/外网）就按低码率起播。
+    // Tailscale 只有在双方 P2P 直连时才接近局域网；当前本机到服务器常常落到
+    // 洛杉矶/纽伦堡中继，再按“本地”抢 4K 会一直停在 0:00。所以 tailscale
+    // 一律按远程慢链路处理，先出画面、再交给 ABR 升档。
+    window.IS_LOCAL = s.scope === 'local' || s.scope === 'lan';
+    try { if (window.__tsHintCheck) window.__tsHintCheck(s); } catch (e) { /* 提示不影响主流程 */ }
+    $('#passState').textContent = s.enabled ? '已开启' : '未设置';
+    $('#passState').style.color = s.enabled ? 'var(--ok)' : 'var(--warn)';
+    $('#accOff').style.display = s.enabled ? '' : 'none';
+    $('#accPass').placeholder = s.enabled ? '改密码（≥6 位）' : '设置密码（≥6 位）';
+    const scopeName = { local: '本机', lan: '局域网', tailscale: 'Tailscale（外网可用）', public: '公网（已拦截）' }[s.scope] || s.scope || '—';
+    if ($('#secScope')) {
+      $('#secScope').textContent = scopeName + (s.https ? ' · HTTPS 加密' : ' · HTTP 未加密');
+      $('#secScope').style.color = s.scope === 'public' ? 'var(--danger)' : (s.scope === 'tailscale' ? 'var(--accent)' : 'var(--sub)');
+    }
+    if ($('#secTip')) {
+      $('#secTip').innerHTML = s.enabled
+        ? '公网 IP 默认<b>直接拒绝</b>；当前只允许本机、局域网、Tailscale。密码用 scrypt 加盐存储，连错 5 次锁 10 分钟。'
+        : '<span style="color:var(--warn)">建议设置访问密码</span>：现在同一 Wi-Fi 或 Tailscale 里的设备不用密码就能进。公网 IP 仍会被直接拒绝。';
+    }
+  } catch (e) { /* 忽略 */ }
+}
+$('#setDrawer').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-copy]');
+  if (!el) return;
+  const url = el.dataset.url || el.textContent;
+  if (!/^http/.test(url) || !navigator.clipboard) return;
+  navigator.clipboard.writeText(url).then(() => toast('已复制 ' + url)).catch(() => {});
+});
+$('#accSave').onclick = async () => {
+  const p = $('#accPass').value.trim();
+  if (p.length < 6) { toast('至少 6 位，建议字母+数字'); return; }
+  const r = await api('POST', '/api/access', { password: p });
+  toast(r.ok ? '密码已保存，之后从外面访问要输这个' : ('失败：' + (r.msg || '')));
+  if (r.ok) { $('#accPass').value = ''; loadAccess(); }
+};
+$('#accOff').onclick = async () => {
+  if (!confirm('关闭访问密码？关掉之后，任何能连到这台机器的人都能直接打开。')) return;
+  const r = await api('POST', '/api/access', { disable: true });
+  toast(r.ok ? '已关闭访问密码' : '失败');
+  loadAccess();
+};
+$('#setJump').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.v) { closeSet(); switchView(b.dataset.v); return; }
+  const el = document.getElementById(b.dataset.go);
+  if (!el) { toast('这一项已经移到别处了'); return; }
+  const flash = () => {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1500);
+  };
+  // 「容量守则 / 重复检测」等卡片已经搬进设置抽屉，
+  // 必须先把抽屉和对应分区打开再滚，否则点了像没反应
+  if (el.closest('#setDrawer')) {
+    const g = el.closest('.dgroup[data-sec]');
+    openSet();
+    if (g) setSec(g.dataset.sec);
+    setTimeout(flash, 120);
+    return;
+  }
+  closeSet();
+  // 目标卡片可能在别的分区，先切过去再滚
+  const v = (el.closest('[data-view]') || {}).dataset;
+  if (v && v.view) switchView(v.view, false);
+  setTimeout(flash, 180);
+};
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeSet(); closeQrLogin(); }
+  if (e.key === '/' && document.activeElement !== $('#q')) {
+    e.preventDefault();
+    // 在影视库里 / 就是「筛库」，不再把人莫名切到找片区
+    if (['sub', 'me'].includes(document.body.dataset.v)) switchView('lib', false);
+    setTimeout(() => $('#q').focus(), 60);
+  }
+});
+
+applyTheme(); applyFs(); applySync();
+loadAccess().catch(() => {});      // 先问一次「你在本机还是远程」，决定播放起播码率
+
+/* ---------------- 影视库批量操作 ---------------- */
+let libSel = new Set();
+let libIsTrash = false;
+function updateBulk() {
+  const lib = $('#library');
+  if (!lib) return;
+  const boxes = lib.querySelectorAll('input.lib-row-check');
+  const ids = new Set([...boxes].map((c) => c.dataset.i));
+  libSel.forEach((id) => { if (!ids.has(id)) libSel.delete(id); });
+  const n = libSel.size;
+  $('#bulkCnt').textContent = `已选 ${n} 项`;
+  $('#bulkbar').classList.toggle('on', n > 0);
+  $('#bulkAll').checked = n > 0 && boxes.length > 0 && n === boxes.length;
+  $('#bulkDel').style.display = libIsTrash ? 'none' : '';
+  $('#bulkPurge').style.display = libIsTrash ? '' : 'none';
+  $('#bulkDelUndo').style.display = libIsTrash ? '' : 'none';
+  // 回收站里的条目已经不在库里，收藏/取消收藏没有意义
+  $('#bulkStar').style.display = libIsTrash ? 'none' : '';
+  $('#bulkUnstar').style.display = libIsTrash ? 'none' : '';
+}
+async function bulkAct(kind, on) {
+  const ids = [...libSel];
+  if (!ids.length) return;
+  if ((kind === 'del' || kind === 'purge') && !confirm(`确定${kind === 'purge' ? '彻底删除' : '移回收站'}选中的 ${ids.length} 项？`)) return;
+  let ok = 0;
+  for (const id of ids) {
+    const it = (LIB.items || []).concat(LIB.trash || []).find((x) => x.id === id);
+    const name = it ? it.name : '', dir = it ? it.dir : '';
+    let r = null;
+    if (kind === 'star') r = await api('POST', '/api/star', { id, name, dir, on });
+    else if (kind === 'del') r = await api('POST', '/api/file/delete', { id, dir, name });
+    else if (kind === 'purge') r = await api('POST', '/api/file/purge', { id, name });
+    else if (kind === 'restore') r = await api('POST', '/api/file/restore', { id, dir, name });
+    if (r && r.ok) ok++;
+  }
+  toast(`已处理 ${ok} 项`);
+  libSel.clear();
+  if (kind === 'del' || kind === 'purge') ids.forEach((id) => dropLibraryItem(id));
+  loadLibrary(false, true);
+}
+$('#bulkAll').onchange = () => {
+  const on = $('#bulkAll').checked;
+  $('#library').querySelectorAll('input.lib-row-check').forEach((c) => { c.checked = on; if (on) libSel.add(c.dataset.i); else libSel.delete(c.dataset.i); });
+  updateBulk();
+};
+$('#bulkClear').onclick = () => { libSel.clear(); updateBulk(); renderLibrary(); };
+$('#bulkStar').onclick = () => bulkAct('star', true);
+$('#bulkUnstar').onclick = () => bulkAct('star', false);
+$('#bulkDel').onclick = () => bulkAct('del');
+$('#bulkPurge').onclick = () => bulkAct('purge');
+$('#bulkDelUndo').onclick = () => bulkAct('restore');
+
+/* ---------------- 订阅更新通知 ---------------- */
+async function loadNotifications() {
+  try {
+    const n = await api('GET', '/api/notifications');
+    const u = n.unread || 0;
+    $('#notifBtn').classList.toggle('has', u > 0);
+    $('#vnNotif').textContent = u > 99 ? '99+' : u;
+    const list = $('#notifList');
+    if (!list) return;
+    if (!n.items.length) { list.innerHTML = '<div class="np-empty">还没有更新通知。<br>订阅的剧出了新集会在这里提醒你。</div>'; return; }
+    // 同一部剧同一集可能被反复检出，列表里只留最新一条，别刷屏
+    const seen = new Set();
+    const items = (n.items || []).filter((x) => {
+      const k = String(x.title) + '#' + String(x.latest);
+      if (seen.has(k)) return false;
+      seen.add(k); return true;
+    });
+    list.innerHTML = items.map((x) => `<div class="np-item ${x.read ? '' : 'unread'}" data-id="${esc(x.id)}">
+      <div class="nt">${esc(x.title)} → 第 ${x.latest} 集${x.type === 'downloading' ? '（已自动下载）' : '（待你确认）'}</div>
+      <div class="nm">${esc(x.foundTitle || x.msg || '')}</div>
+      <div class="ntime">${agoTxt(x.at)}</div>
+    </div>`).join('');
+    list.querySelectorAll('.np-item').forEach((it) => {
+      it.onclick = async () => {
+        if (it.dataset.busy) return;
+        it.dataset.busy = '1';
+        // 先给这一条播一下点击反馈，再标已读、跳追更；只点铃铛不会走到这里
+        it.classList.add('clicking');
+        await new Promise((r) => setTimeout(r, 170));
+        try { await api('POST', '/api/notifications/read', { id: it.dataset.id }); } catch (e) {}
+        it.classList.remove('unread');
+        it.classList.add('read-flash');
+        await new Promise((r) => setTimeout(r, 220));
+        // 用 silent 关面板：这里紧接着要切到追更页，不能再让 history.back() 把视图拽回影视库
+        notifClose(true);
+        switchView('sub', false, { noPush: true });
+        loadNotifications();
+        loadSubs();
+      };
+    });
+  } catch (e) {}
+}
+function notifClose(silent) {
+  const p = $('#notifPanel');
+  if (p) p.classList.remove('on');
+  const m = $('#notifMask');
+  if (m) m.classList.remove('on');
+  if (silent) {
+    // 只关掉面板，不动浏览器历史（点消息后马上切页时用）
+    const i = hubLayers.lastIndexOf('notif');
+    if (i >= 0) hubLayers.splice(i, 1);
+    return;
+  }
+  hubPop('notif');
+}
+$('#notifBtn').onclick = (e) => {
+  e.stopPropagation();
+  const btn = $('#notifBtn');
+  // 铃铛本身的按压反馈；这里只开关面板，不标已读
+  if (btn) {
+    btn.classList.remove('clicked');
+    void btn.offsetWidth;
+    btn.classList.add('clicked');
+    setTimeout(() => btn.classList.remove('clicked'), 380);
+  }
+  const p = $('#notifPanel');
+  const m = $('#notifMask');
+  const on = p.classList.toggle('on');
+  if (m) m.classList.toggle('on', on);
+  if (on) { loadNotifications(); hubPush('notif'); }
+};
+if ($('#notifMask')) $('#notifMask').onclick = notifClose;
+$('#notifAll').onclick = async () => { await api('POST', '/api/notifications/read', {}); loadNotifications(); };
+document.addEventListener('click', (e) => {
+  const p = $('#notifPanel');
+  if (!p.classList.contains('on')) return;
+  if (p.contains(e.target) || e.target === $('#notifBtn') || e.target.closest('#notifMask')) return;
+  notifClose();
+});
+let notifLast = 0, notifInit = false;
+async function notifPoll() {
+  try {
+    const n = await api('GET', '/api/notifications');
+    const u = n.unread || 0;
+    $('#notifBtn').classList.toggle('has', u > 0);
+    $('#vnNotif').textContent = u > 99 ? '99+' : u;
+    if (notifInit && u > notifLast && 'Notification' in window && Notification.permission === 'granted') {
+      const top = (n.items || [])[0];
+      if (top) new Notification('115 影视库助手', { body: `${top.title} 更新到第 ${top.latest} 集` });
+    }
+    notifLast = u;
+    notifInit = true;
+  } catch (e) {}
+}
+$('#notifBtn').addEventListener('click', () => {
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+});
+setInterval(notifPoll, 30000);
+notifPoll();
+
+/* ---------------- 第二片源管理 ---------------- */
+/* ---------------- 边缘加速 ---------------- */
+async function loadEdge() {
+  // 秒播直连依赖浏览器原生 HLS：iPhone/iPad/Mac Safari 能用；桌面 Edge/国产浏览器
+  // 就算选了也会被 preferredMode 回落成兼容/原画，是个「点了没用」的假选项。
+  // 这类设备把选项藏起来，别让人以为点一下会更快；能用的设备原样保留。
+  try {
+    const directOpt = document.querySelector('#playModeSel option[value="direct"]');
+    if (directOpt) {
+      const nativeOk = canNativeHls();
+      directOpt.hidden = !nativeOk;
+      directOpt.disabled = !nativeOk;
+      if (!nativeOk && playModePref() === 'direct') setPlayModePref('');
+    }
+  } catch (e) { /* 忽略 */ }
+  if (!window.IS_OWNER) return;
+  try {
+    const r = await api('GET', '/api/edge');
+    if (!r.ok) return;
+    $('#edgeBase').value = r.base || '';
+    window.EDGE_ON = !!r.active;
+    if (r.base) window.EDGE_BASE = String(r.base).replace(/\/+$/, '');
+    $('#edgeState').textContent = r.active ? '已开启' : '未开启';
+    $('#edgeState').style.color = r.active ? 'var(--ok)' : 'var(--sub)';
+    const sel = $('#playModeSel');
+    if (sel) {
+      sel.value = playModePref() || '';
+      sel.onchange = () => {
+        setPlayModePref(sel.value);
+        window.__pAutoProxy = false; window.__pTriedDirect = false;
+        toast(sel.value === 'proxy' ? '默认改为兼容线路' : (sel.value === 'direct' ? '默认改为秒播直连' : '默认改为自动选择'));
+      };
+    }
+  } catch (e) { /* 忽略 */ }
+}
+$('#edgeSave').onclick = async () => {
+  const base = $('#edgeBase').value.trim();
+  const r = await api('POST', '/api/edge', { base });
+  if (r.ok) { toast(base ? '已开启边缘加速' : '已关闭边缘加速'); loadEdge(); } else toast(r.msg || '保存失败');
+};
+$('#edgeTest').onclick = async () => {
+  const b = $('#edgeTest');
+  b.disabled = true; b.textContent = '测试中…';
+  const r = await api('POST', '/api/edge/test', {});
+  b.disabled = false; b.textContent = '测试';
+  toast(r.ok ? (r.msg || '边缘在线') : (r.msg || '连不上'));
+};
+$('#edgeCookie').onclick = async () => {
+  const r = await api('GET', '/api/edge/cookie');
+  if (!r.ok) { toast(r.msg || '读取失败'); return; }
+  try {
+    await navigator.clipboard.writeText(r.cookie);
+    toast('Cookie 已复制，粘到 Worker 的 COOKIE 变量里（保密）');
+  } catch (e) {
+    window.prompt('复制下面这串，粘到 Worker 的 COOKIE 变量：', r.cookie);
+  }
+};
+
+/* ---------------- 设置分区导航 ---------------- */
+let CUR_SEC = 'basic';
+try {
+  const last = localStorage.getItem('wb-set-sec');
+  if (['basic', 'media', 'acct', 'adv', 'net', 'tools', 'logs'].includes(last)) {
+    // 旧版本把网络/工具/日志拆成独立标签，现在统一收进「高级设置」
+    CUR_SEC = ['net', 'tools', 'logs'].includes(last) ? 'adv' : last;
+  }
+} catch (e) { /* 忽略 */ }
+function applySetSec() {
+  if (!['basic', 'media', 'acct', 'adv', 'net', 'tools', 'logs'].includes(CUR_SEC)) CUR_SEC = 'basic';
+  // 没有权限的分区连标签都不显示，避免“点进去全是空的”或看到不该看的系统项。
+  const canSee = {
+    basic: true,
+    media: !!window.IS_OWNER,
+    acct: !!window.IS_OWNER,
+    adv: !!(window.IS_OWNER || window.IS_ADMIN),
+    net: !!window.IS_OWNER,
+    tools: !!window.IS_ADMIN,
+    logs: !!window.IS_ADMIN,
+  };
+  if (!canSee[CUR_SEC]) CUR_SEC = window.IS_ADMIN ? 'adv' : 'basic';
+  document.querySelectorAll('#setNav button').forEach((b) => {
+    if (!b.dataset.sec) return; // 日志切换那两颗按钮挂在这一行，但不是分区，别被藏掉
+    b.style.display = canSee[b.dataset.sec] ? '' : 'none';
+    b.classList.toggle('on', b.dataset.sec === CUR_SEC);
+  });
+  document.querySelectorAll('.dbody > .dgroup[data-sec]').forEach((g) => {
+    const noAdmin = g.getAttribute('data-noAdmin') === '1' && !window.IS_ADMIN;
+    const noOwner = g.getAttribute('data-noOwner') === '1' && !window.IS_OWNER;
+    // 高级设置是一个入口，里面同时展开网络、工具、日志三组；不再让它们各占一个主标签。
+    const inAdv = CUR_SEC === 'adv' && ['net', 'tools', 'logs'].includes(g.dataset.sec);
+    g.style.display = ((g.dataset.sec === CUR_SEC || inAdv) && !noAdmin && !noOwner) ? '' : 'none';
+    g.querySelectorAll('[data-noOwner]').forEach((el) => {
+      el.style.display = window.IS_OWNER ? '' : 'none';
+    });
+  });
+  try { localStorage.setItem('wb-set-sec', CUR_SEC); } catch (e) {}
+  // 日志类型切换放进了标签行：只有「高级设置」展开、而且能看日志（管理员）时才露出来
+  const lk = $('#logKinds');
+  if (lk) {
+    lk.hidden = !(CUR_SEC === 'adv' && canSee.logs);
+    const sysTab = $('#logSysTab');
+    if (sysTab) sysTab.style.display = window.IS_OWNER ? '' : 'none';
+  }
+  paintTabPills();
+}
+function setSec(sec, focusSel) {
+  // 老代码/深链如果还在传 net/tools/logs，统一落到高级设置入口
+  if (['net', 'tools', 'logs'].includes(sec)) sec = 'adv';
+  if (!['basic', 'media', 'acct', 'adv'].includes(sec)) return;
+  CUR_SEC = sec; applySetSec();
+  const groups = [...document.querySelectorAll('.dbody > .dgroup[data-sec]')].filter((g) => g.style.display !== 'none');
+  replayPaneSwap(groups[0]);
+  const body = document.querySelector('.dbody'); if (body) body.scrollTop = 0;
+  if (sec === 'adv') { loadTools(); loadLogs(); }
+  if (focusSel) setTimeout(() => { const el = $(focusSel); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
+}
+$('#setNav').onclick = (e) => { const b = e.target.closest('button[data-sec]'); if (b) setSec(b.dataset.sec); };
+applySetSec();
+
+/* ---------------- 待审批账号：不用打开设置也能看到 ---------------- */
+let PENDING_N = 0, PENDING_SEEN = false;
+async function refreshPending(state, force) {
+  let s = state;
+  if (!s) { try { s = await getAuthState(force); } catch (e) { return; } }
+  const isOwner = !!(s && s.owner);
+  // 审批是超级管理员的事：普通管理员即使能看到账号日志，也不能看到待审批数量或审批入口。
+  const n = isOwner ? Number((s && s.pending) || 0) : 0;
+  window.IS_ADMIN = !!(s && s.admin);
+  window.IS_OWNER = isOwner;
+  window.ME_ID = (s && s.user && s.user.id) || '';
+  document.body.dataset.owner = window.IS_OWNER ? '1' : '0';
+  if (!window.IS_ADMIN && CUR_SEC === 'logs') CUR_SEC = 'basic';
+  if (!window.IS_OWNER && CUR_SEC === 'acct') CUR_SEC = window.IS_ADMIN ? 'logs' : 'basic';
+  const logNav = $('#navLogs');
+  if (logNav) logNav.style.display = window.IS_ADMIN ? '' : 'none';
+  // 非管理员一开始就不该看到审批区（不用等他打开设置才纠正）
+  const ug = $('#userGroup');
+  if (ug) ug.setAttribute('data-noAdmin', (s && s.admin) ? '' : '1');
+  applySetSec();
+  const btn = $('#setBtn'), bar = $('#apBar'), tab = $('#setNav button[data-sec="acct"]');
+  const badge = $('#vnAdmin'), tabBadge = $('#vnAcct'), cnt = $('#apCount'), cardCnt = $('#apCardCount'), card = $('#apCard');
+  if (btn) btn.classList.toggle('has', n > 0);
+  if (badge) badge.textContent = n > 99 ? '99+' : String(n);
+  if (tab) tab.classList.toggle('has', n > 0);
+  if (tabBadge) tabBadge.textContent = String(n);
+  if (bar) bar.classList.toggle('on', n > 0);
+  if (cnt) cnt.textContent = String(n);
+  if (cardCnt) cardCnt.textContent = String(n);
+  if (card) card.classList.toggle('has', n > 0);
+  const pb = $('#pendingBadge'); if (pb) pb.textContent = n ? `（${n} 个待审批）` : '';
+  if (PENDING_SEEN && n > PENDING_N) toast(`有新的账号申请，共 ${n} 个等你审批`);
+  PENDING_SEEN = true; PENDING_N = n;
+}
+function openApprovals() {
+  if (!window.IS_OWNER) return;
+  openSet();
+  setSec('acct', '#userGroup');
+}
+$('#apBar').onclick = openApprovals;
+$('#apBar').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openApprovals(); } };
+$('#apCopy').onclick = async () => {
+  if (!window.IS_OWNER) return;
+  const url = location.origin + '/register.html';
+  try { await navigator.clipboard.writeText(url); toast('已复制：' + url); }
+  catch (e) { window.prompt('把这个地址发给对方：', url); }
+};
+$('#apRefresh').onclick = async () => { if (window.IS_OWNER) { await loadUsers(); toast('已刷新申请列表'); } };
+// 审批提醒：只有超级管理员才需要轮询，1 分钟一次；页面在后台完全不请求
+setInterval(() => {
+  if (document.hidden || !window.IS_OWNER) return;
+  refreshPending(null, true);
+}, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshPending(null, true); });
+refreshPending();
+
+/* ---------------- 账号管理（管理员） ---------------- */
+let USERS_CACHE = [];
+let OWNER_UID = '';
+async function loadUsers() {
+  try {
+    const s = await getAuthState();
+    const group = $('#userGroup');
+    window.IS_ADMIN = !!s.admin;
+    window.IS_OWNER = !!s.owner;
+    window.ME_ID = (s.user && s.user.id) || '';
+    // 是否管理员交给分区逻辑统一判断，别直接改 display，否则会把分区筛选冲掉
+    group.setAttribute('data-noAdmin', s.admin ? '' : '1');
+    group.setAttribute('data-noOwner', s.owner ? '' : '1');
+    refreshPending(s);
+    applySetSec();
+    if (!s.owner) return;
+    // 账号列表含手机号、测试账号等敏感信息，只给超级管理员看。
+    const r = await api('GET', '/api/admin/users');
+    if (!r.ok) { $('#userList').innerHTML = `<div class="dtip">${esc(r.msg || '读取失败')}</div>`; return; }
+    USERS_CACHE = r.items || [];
+    OWNER_UID = String(r.ownerUid || '');
+    renderUsers();
+    loadMail();
+  } catch (e) { /* 忽略 */ }
+}
+$('#nuCreate').onclick = async () => {
+  const name = ($('#nuName').value || '').trim();
+  const phone = ($('#nuPhone').value || '').trim();
+  const password = ($('#nuPass').value || '').trim();
+  if (!name || !phone || !password) { toast('称呼、手机号、密码都要填'); return; }
+  const b = $('#nuCreate');
+  b.disabled = true;
+  const role = ($('#nuRole').value === 'admin') ? 'admin' : 'member';
+  const r = await api('POST', '/api/admin/user', { act: 'create', name, phone, password, role }).catch((e) => ({ ok: false, msg: e.message }));
+  b.disabled = false;
+  if (!r.ok) { toast(r.msg || '创建失败'); return; }
+  $('#nuName').value = ''; $('#nuPhone').value = ''; $('#nuPass').value = '';
+  if ($('#nuRole')) $('#nuRole').value = 'member';
+  toast(role === 'admin' ? '管理员账号已创建，可以直接登录了' : '普通成员账号已创建，可以直接登录了');
+  loadUsers(); loadSecurity();
+};
+
+function renderUsers() {
+  const box = $('#userList');
+  const order = { pending: 0, active: 1, blocked: 2 };
+  const list = USERS_CACHE.slice().sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || (b.createdAt || 0) - (a.createdAt || 0));
+  if (!list.length) { box.innerHTML = '<div class="dtip">还没有人申请。把网址发给他们，让他们点「申请账号」。</div>'; return; }
+  const stName = { pending: '待审批', active: '正常', blocked: '已停用' };
+  box.innerHTML = list.map((u) => {
+    const acts = [];
+    const isOwner = OWNER_UID && String(u.id) === String(OWNER_UID);
+    if (u.status === 'pending') acts.push(`<button class="sm" data-u="approve" data-id="${esc(u.id)}" data-name="${esc(u.name)}">通过</button>`, `<button class="sm danger" data-u="reject" data-id="${esc(u.id)}" data-name="${esc(u.name)}">拒绝</button>`);
+    else if (u.status === 'active' && u.role !== 'admin') acts.push(`<button class="sm ghost" data-u="block" data-id="${esc(u.id)}" data-name="${esc(u.name)}">停用</button>`);
+    else if (u.status === 'blocked') acts.push(`<button class="sm ghost" data-u="unblock" data-id="${esc(u.id)}" data-name="${esc(u.name)}">恢复</button>`);
+    if (u.role !== 'admin') acts.push(`<button class="sm ghost" data-u="admin" data-id="${esc(u.id)}" data-name="${esc(u.name)}">设为管理员</button>`);
+    else if (!isOwner) acts.push(`<button class="sm ghost" data-u="member" data-id="${esc(u.id)}" data-name="${esc(u.name)}">取消管理员</button>`);
+    if (u.status !== 'pending') acts.push(`<button class="sm ghost" data-u="reset" data-id="${esc(u.id)}" data-name="${esc(u.name)}">重置密码</button>`);
+    return `<div class="urow ${u.status === 'pending' ? 'pending' : ''}">
+      <span class="un">${esc(u.name)}</span>
+      <span class="up">${esc(u.phone)}${u.note ? ' · ' + esc(u.note) : ''}</span>
+      <span class="ust ${esc(u.status)}">${stName[u.status] || u.status}${u.role === 'admin' ? (isOwner ? ' · 超级管理员' : ' · 管理员') : ''}</span>
+      <span class="uacts">${acts.join('')}</span>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('button[data-u]').forEach((b) => {
+    b.onclick = async () => {
+      const act = b.dataset.u;
+      const nm = b.dataset.name || '这个账号';
+      if (act === 'reject' && !confirm('确定拒绝并删除这个申请？')) return;
+      if (act === 'member' && !confirm(`取消「${nm}」的管理员权限？取消后他不能改设置、不能管理账号。`)) return;
+      const body = { act, id: b.dataset.id };
+      if (act === 'reset') {
+        const np = prompt(`给「${nm}」设置新密码：至少 8 位，必须同时有字母和数字。\n\n重置后，这个账号之前登录的所有设备都会掉线。`);
+        if (np === null) return;
+        if (!np.trim()) { toast('密码不能为空'); return; }
+        body.password = np.trim();
+      }
+      b.disabled = true;
+      const r = await api('POST', '/api/admin/user', body);
+      b.disabled = false;
+      toast(r.ok ? (r.msg || '已处理') : (r.msg || '操作失败'));
+      await loadUsers();
+    };
+  });
+}
+let LOG_KIND = 'account';
+let LOG_LIMIT = 160;
+const LOG_ACTIONS = {
+  login: '登录', 'login:admin': '管理员登录', logout: '退出登录', register: '注册申请',
+  'admin:create': '创建账号', 'admin:approve': '通过申请', 'admin:reject': '拒绝申请',
+  'admin:block': '停用账号', 'admin:unblock': '恢复账号', 'admin:admin': '设为管理员',
+  'admin:member': '取消管理员', 'admin:reset': '重置密码',
+  security: '安全操作', play: '播放', cast: '投屏', edge: '边缘加速',
+  search: '搜索', download: '下载', 'download:best': '自动下载', playnow: '点开就播',
+  'playnow:pan': '转存播放', 'queue:switch': '换源', 'queue:remove': '移除队列',
+  'star:add': '收藏', 'star:remove': '取消收藏',
+  trash: '移入回收站', restore: '找回', purge: '彻底删除', settings: '修改设置',
+};
+function logActionName(a) {
+  const s = String(a || '');
+  if (LOG_ACTIONS[s]) return LOG_ACTIONS[s];
+  if (s.startsWith('admin:')) return '账号操作';
+  return s || '—';
+}
+function logKind(a) {
+  const s = String(a || '');
+  if (s.startsWith('login') || s === 'logout' || s === 'register') return 'login';
+  if (s.startsWith('admin:') || s === 'security') return 'admin';
+  if (s === 'search') return 'search';
+  if (s === 'play' || s === 'cast' || s === 'edge') return 'play';
+  if (s.startsWith('download') || s.startsWith('playnow') || s.startsWith('queue:')) return 'download';
+  if (s.startsWith('star')) return 'star';
+  if (s === 'trash' || s === 'restore' || s === 'purge') return 'trash';
+  if (s === 'settings') return 'settings';
+  return 'other';
+}
+function logTimeShort(v) {
+  const raw = String(v || '');
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw.replace('T', ' ').replace('Z', '').slice(5, 16) || '—';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function logTime(v) {
+  const raw = String(v || '');
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw.replace('T', ' ').replace('Z', '').slice(0, 19) || '—';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function localizeLogLine(line) {
+  if (typeof line !== 'string') return String(line || '');
+  return line.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, (m) => logTime(m));
+}
+function logRowNode(x, allAccounts) {
+  const row = document.createElement('div');
+  row.className = 'logrow';
+  const time = document.createElement('span');
+  time.className = 'logtime';
+  time.textContent = logTimeShort(x.at);
+  time.title = logTime(x.at);
+  const act = document.createElement('span');
+  act.className = 'logact act-' + logKind(x.action);
+  act.textContent = logActionName(x.action);
+  const body = document.createElement('div');
+  body.className = 'logbody';
+  const main = document.createElement('div');
+  main.className = 'logmain';
+  const detail = (() => {
+    if (!String(x.action || '').startsWith('login')) return x.detail || logActionName(x.action);
+    if (!x.detail || x.detail === '登录成功' || x.detail === x.name) return '登录成功';
+    // 旧日志只有「时间 IP 登录 账号名」四列，detail 其实是账号名
+    if (!x.name && !x.uid) return '登录成功';
+    return x.detail;
+  })();
+  main.textContent = detail;
+  const meta = document.createElement('div');
+  meta.className = 'logsub';
+  const roleName = x.role === 'owner' ? '超级管理员' : (x.role === 'admin' ? '管理员' : (x.role === 'member' ? '普通账号' : ''));
+  const oldLoginWho = String(x.action || '').startsWith('login') && x.detail && x.detail !== '登录成功' ? x.detail : '';
+  const who = (x.name || x.uid || oldLoginWho) ? (x.name || x.uid || oldLoginWho) + (roleName ? '（' + roleName + '）' : '') : '未知账号';
+  meta.textContent = who + ' · ' + (x.device || '设备未记录');
+  const place = document.createElement('div');
+  place.className = 'logsub';
+  const bits = [];
+  if (x.geo) bits.push('IP 归属地（参考）：' + x.geo);
+  if (x.ip) bits.push(x.ip);
+  place.textContent = bits.join(' · ') || '位置未记录';
+  body.appendChild(main);
+  body.appendChild(meta);
+  body.appendChild(place);
+  row.appendChild(time);
+  row.appendChild(act);
+  row.appendChild(body);
+  return row;
+}
+function logSummaryText(rows) {
+  const counts = {};
+  (rows || []).forEach((x) => {
+    const k = logKind(x.action);
+    counts[k] = (counts[k] || 0) + 1;
+  });
+  const labels = [
+    ['login', '登录'], ['search', '搜索'], ['play', '播放'], ['download', '下载'],
+    ['star', '收藏'], ['trash', '删除'], ['settings', '改设置'], ['admin', '账号操作'],
+  ];
+  const parts = labels.filter(([k]) => counts[k]).map(([k, n]) => n + ' ' + counts[k]);
+  return '共 ' + (rows || []).length + ' 条' + (parts.length ? ' · ' + parts.join(' · ') : '');
+}
+function renderAccountLogs(rows) {
+  const list = $('#logList');
+  const sum = $('#logSummary');
+  if (!list) return;
+  list.innerHTML = '';
+  const all = !($('#logUser') && $('#logUser').value);
+  if (!rows.length) {
+    const empty = document.createElement('div');
+    empty.className = 'logempty';
+    empty.textContent = '这个范围还没有账号动作。新的搜索、播放、下载、收藏、删除、改设置会记在这里。';
+    list.appendChild(empty);
+  } else {
+    rows.forEach((x) => list.appendChild(logRowNode(x, all)));
+  }
+  if (sum) sum.textContent = logSummaryText(rows);
+}
+function updateLogUsers() {
+  const sel = $('#logUser');
+  if (!sel) return;
+  const cur = sel.value;
+  const opts = ['<option value="">全部账号</option>'];
+  for (const u of (USERS_CACHE || [])) {
+    opts.push(`<option value="${esc(u.id)}">${esc(u.name || u.phone || u.id)}${u.role === 'admin' ? '（管理员）' : ''}</option>`);
+  }
+  sel.innerHTML = opts.join('');
+  if (cur && (USERS_CACHE || []).some((u) => String(u.id) === String(cur))) sel.value = cur;
+}
+function setLogKind(kind) {
+  LOG_KIND = (kind === 'system' && window.IS_OWNER) ? 'system' : 'account';
+  document.querySelectorAll('#logKinds button').forEach((b) => b.classList.toggle('on', b.dataset.log === LOG_KIND));
+  const userRow = $('#logUserRow');
+  if (userRow) userRow.style.display = LOG_KIND === 'account' ? '' : 'none';
+  const tip = $('#logTip');
+  if (tip) tip.textContent = LOG_KIND === 'system'
+    ? '系统日志只有超级管理员能看到；账号日志仍在上一个标签。'
+    : (window.IS_OWNER
+      ? '超级管理员：可看全部账号日志；切到「系统日志」看运行、错误、访问和隧道。IP 归属地只作参考，运营商出口可能显示成别的城市，街道门牌无法从 IP 得到。'
+      : '普通管理员只能看账号日志，不能看系统日志；普通账号看不到这个入口。IP 归属地只作参考，街道门牌无法从 IP 得到。');
+}
+async function syncLogCapQuick() {
+  if (!window.IS_OWNER) return;
+  const el = $('#logCapQuick');
+  if (!el) return;
+  try {
+    const s = await api('GET', '/api/storage');
+    if (s && s.ok && s.settings) {
+      el.value = s.settings.logCapMB || 50;
+      const old = $('#logCapMB');
+      if (old) old.value = s.settings.logCapMB || 50;
+    }
+  } catch (e) { /* 读不到就保留当前值 */ }
+}
+async function saveLogCapQuick() {
+  const el = $('#logCapQuick');
+  if (!el) return;
+  const v = Number(el.value);
+  if (!Number.isFinite(v) || v < 2 || v > 200) return toast('日志上限填 2–200 MB');
+  try {
+    const s = await api('GET', '/api/storage');
+    if (!s || !s.ok || !s.settings) return toast((s && s.msg) || '读取设置失败');
+    const r = await api('POST', '/api/storage', {
+      action: 'save',
+      cacheCapMB: s.settings.cacheCapMB,
+      logCapMB: v,
+      autoTrim: !!s.settings.autoTrim,
+    });
+    if (!r || !r.ok) return toast((r && r.msg) || '保存失败');
+    toast('日志缓存上限已保存');
+    await syncLogCapQuick();
+    loadLogs();
+  } catch (e) {
+    toast('保存失败：' + e.message);
+  }
+}
+async function loadLogs() {
+  const box = $('#logBox');
+  const list = $('#logList');
+  const sum = $('#logSummary');
+  if (!box || !window.IS_ADMIN) return;
+  if (!(USERS_CACHE || []).length) await loadUsers().catch(() => {});
+  updateLogUsers();
+  setLogKind(LOG_KIND);
+  syncLogCapQuick();
+  const roleHint = $('#logRoleHint');
+  if (roleHint) roleHint.textContent = window.IS_OWNER ? '超级管理员' : '管理员';
+  box.textContent = '读取中…';
+  box.hidden = false;
+  if (list) { list.hidden = true; list.innerHTML = ''; }
+  if (sum) sum.textContent = '';
+  try {
+    if (LOG_KIND === 'account') {
+      const uid = ($('#logUser') && $('#logUser').value) || '';
+      const r = await api('GET', '/api/logs/account?uid=' + encodeURIComponent(uid) + '&limit=' + LOG_LIMIT);
+      if (!r.ok) { box.textContent = r.msg || '读取失败'; return; }
+      const rows = r.items || [];
+      box.hidden = true;
+      if (sum) sum.hidden = false;
+      if (list) list.hidden = false;
+      renderAccountLogs(rows);
+    } else {
+      if (!window.IS_OWNER) { box.textContent = '只有超级管理员能看系统日志'; return; }
+      const r = await api('GET', '/api/logs/system?lines=' + LOG_LIMIT);
+      if (!r.ok) { box.textContent = r.msg || '读取失败'; return; }
+      const groups = r.groups || [];
+      const out = [];
+      for (const g of groups) {
+        out.push('=== ' + g.name + '（' + (g.lines || []).length + ' 条）===');
+        out.push((g.lines || []).length ? (g.lines || []).map(localizeLogLine).join('\n') : '（暂无）');
+        out.push('');
+      }
+      box.textContent = out.join('\n') || '（还没有系统日志）';
+      box.hidden = false;
+      if (list) list.hidden = true;
+      if (sum) sum.hidden = true;
+    }
+  } catch (e) {
+    box.hidden = false;
+    if (list) list.hidden = true;
+    if (sum) sum.hidden = true;
+    box.textContent = '读取失败：' + e.message;
+  }
+}
+$('#logKinds').onclick = (e) => {
+  const b = e.target.closest('button[data-log]');
+  if (!b) return;
+  if (b.dataset.log === 'system' && !window.IS_OWNER) return;
+  setLogKind(b.dataset.log);
+  loadLogs();
+};
+if ($('#logUser')) $('#logUser').onchange = () => loadLogs();
+if ($('#logReload')) $('#logReload').onclick = () => loadLogs();
+if ($('#logLines')) $('#logLines').onchange = () => {
+  LOG_LIMIT = Math.max(20, Math.min(300, Number($('#logLines').value) || 160));
+  loadLogs();
+};
+if ($('#logCapQuickSave')) $('#logCapQuickSave').onclick = () => saveLogCapQuick();
+
+let MAIL_CFG = null;
+async function loadMail() {
+  try {
+    const m = await api('GET', '/api/mail');
+    if (!m.ok) return;
+    MAIL_CFG = m;
+    $('#mailHost').value = m.host || '';
+    $('#mailUser').value = m.user || '';
+    $('#mailTo').value = m.to || '';
+    $('#mailPass').placeholder = m.passSet ? '已保存（要改就填新的）' : '授权码';
+    $('#mailState').textContent = m.host ? (m.passSet ? '已配置：' + m.user + ' → ' + m.to : '缺授权码') : '未配置（只在站内提醒）';
+  } catch (e) { /* 忽略 */ }
+}
+$('#mailSave').onclick = async () => {
+  const host = $('#mailHost').value.trim();
+  const user = $('#mailUser').value.trim();
+  const to = $('#mailTo').value.trim();
+  const pass = $('#mailPass').value;
+  if (!host || !user || !to) { toast('服务器 / 发信邮箱 / 收件邮箱 都要填'); return; }
+  const r = await api('POST', '/api/mail', { host, user, to, pass, port: 465, secure: true });
+  if (r.ok) { toast('已保存'); loadMail(); } else toast(r.msg || '保存失败');
+};
+$('#mailTest').onclick = async () => {
+  const b = $('#mailTest');
+  b.disabled = true; b.textContent = '发送中…';
+  const r = await api('POST', '/api/mail/test', {});
+  b.disabled = false; b.textContent = '发测试';
+  toast(r.ok ? '已发送，去邮箱看' : (r.msg || '发送失败'));
+};
+
+async function loadSources() {
+  if (!window.IS_OWNER) return;
+  try {
+    const r = await api('GET', '/api/sources');
+    const list = $('#srcList');
+    if (!list) return;
+    if (!r.items.length) { list.innerHTML = '<div class="dtip">还没有配置站源。下面添加一个，搜不到时多一条出路。</div>'; return; }
+    list.innerHTML = r.items.map((s) => `<div class="src-row" data-id="${esc(s.id)}">
+      <span class="src-name">${esc(s.name)}</span>
+      <span class="src-url">${esc(s.url)}</span>
+      <span class="src-parser">${s.parser === 'json' ? 'JSON' : '磁力'}</span>
+      <button class="ghost sm src-toggle" data-id="${esc(s.id)}" data-en="${s.enabled !== false}">${s.enabled !== false ? '已启用' : '已停用'}</button>
+      <button class="ghost sm src-del" data-id="${esc(s.id)}">删除</button>
+    </div>`).join('');
+    list.querySelectorAll('.src-del').forEach((b) => { b.onclick = async () => { await api('POST', '/api/sources/remove', { id: b.dataset.id }); loadSources(); }; });
+    list.querySelectorAll('.src-toggle').forEach((b) => { b.onclick = async () => { const en = b.dataset.en !== 'true'; await api('POST', '/api/sources', { id: b.dataset.id, enabled: en }); loadSources(); }; });
+  } catch (e) {}
+}
+// 名称框里写 root=data.list;title=name;hash=info_hash;size=size_gb 时，作为 JSON 字段映射
+function parseJsonFields(str) {
+  const keys = ['root', 'title', 'hash', 'magnet', 'size'];
+  if (!/(^|;)\s*(root|title|hash|magnet|size)\s*=/i.test(str)) return null;
+  const out = {};
+  str.split(';').forEach((seg) => {
+    const eq = seg.indexOf('=');
+    if (eq < 0) return;
+    const k = seg.slice(0, eq).trim().toLowerCase();
+    const v = seg.slice(eq + 1).trim();
+    if (keys.includes(k)) out[k] = v;
+  });
+  return Object.keys(out).length ? out : null;
+}
+$('#srcAdd').onclick = async () => {
+  let name = $('#srcName').value.trim();
+  const url = $('#srcUrl').value.trim(), cookie = $('#srcCookie').value.trim(), parser = $('#srcParser').value;
+  if (!url) { toast('先填搜索地址'); return; }
+  if (/\s/.test(url)) { toast('搜索地址里不能有空格'); return; }
+  let jsonFields = null;
+  if (parser === 'json') { jsonFields = parseJsonFields(name); if (jsonFields) name = ''; }
+  const body = { name: name || (url.split('/')[2] || '源'), url, cookie, parser };
+  if (jsonFields) body.jsonFields = jsonFields;
+  const r = await api('POST', '/api/sources', body);
+  if (r.ok) { $('#srcName').value = ''; $('#srcUrl').value = ''; $('#srcCookie').value = ''; toast('已添加：' + r.item.name); loadSources(); }
+  else toast(r.msg || '添加失败');
+};
+$('#srcParser').onchange = () => { $('#srcJsonTip').style.display = $('#srcParser').value === 'json' ? 'block' : 'none'; };
+
+/* ---------------- 分区导航：影视库（首页）/ 找片 / 追更 / 我的 ---------------- */
+const VIEW_KEY = 'wb-view';
+const VIEW_LOADED = {};
+const FIND_TABS = ['search', 'queue', 'daily'];
+const FT_KEY = 'wb-find-tab';
+function findTabNow() {
+  const t = document.body.dataset.ft;
+  return FIND_TABS.includes(t) ? t : 'search';
+}
+// 轻量内容切换：只给一个容器做 opacity/位移，不逐卡片或逐行动画。
+function replayPaneSwap(el) {
+  if (!el) return;
+  if (el.__paneSwapT) clearTimeout(el.__paneSwapT);
+  el.classList.remove('pane-swap-in');
+  void el.offsetWidth;
+  el.classList.add('pane-swap-in');
+  el.__paneSwapT = setTimeout(() => {
+    el.classList.remove('pane-swap-in');
+    el.__paneSwapT = null;
+  }, 260);
+}
+function setFindTab(tab, opts) {
+  if (!FIND_TABS.includes(tab)) tab = 'search';
+  const o = opts || {};
+  const prev = document.body.dataset.ft;
+  document.body.dataset.ft = tab;
+  const bar = $('#findTabs');
+  if (bar) bar.querySelectorAll('button[data-ft]').forEach((b) => b.classList.toggle('on', b.dataset.ft === tab));
+  paintTabPills();
+  try { localStorage.setItem(FT_KEY, tab); } catch (e) { /* 忽略 */ }
+  if (document.body.dataset.v === 'find') {
+    try { ensureViewData('find'); } catch (e) { /* 忽略 */ }
+    if (tab === 'queue' && typeof loadQueue === 'function') { loadQueue(); if (typeof markQuickRead === 'function') markQuickRead(); }
+    if (tab === 'daily' && typeof loadDaily === 'function') loadDaily();
+    if (tab === 'search' && typeof renderSearchIdle === 'function') renderSearchIdle();
+    if (prev !== tab) {
+      const cardId = tab === 'queue' ? 'card-queue' : tab === 'daily' ? 'card-daily' : 'card-res';
+      replayPaneSwap($('#' + cardId));
+    }
+  }
+  // 地址栏带上 ft，刷新/返回还能回到同一个二级分区；二级切换只替换当前历史，不额外堆返回栈
+  if (!o.noHash && document.body.dataset.v === 'find') {
+    try {
+      const q = new URLSearchParams(location.hash.slice(1));
+      q.set('view', 'find');
+      q.set('ft', tab);
+      const h = '#' + q.toString();
+      if (location.hash !== h) history.replaceState(history.state, '', h);
+    } catch (e) { /* 忽略 */ }
+  }
+  if (!o.noScroll && document.body.dataset.v === 'find') window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+(function bindFindTabs() {
+  const bar = $('#findTabs');
+  if (!bar) return;
+  bar.querySelectorAll('button[data-ft]').forEach((b) => {
+    b.onclick = () => {
+      setFindTab(b.dataset.ft);
+      if (b.dataset.ft === 'daily') setDailySub('list');
+    };
+  });
+})();
+function setDailySub(tab) {
+  if (!['list', 'rules'].includes(tab)) tab = 'list';
+  const bar = $('#dailyTabs');
+  if (bar) bar.querySelectorAll('button[data-dt]').forEach((b) => b.classList.toggle('on', b.dataset.dt === tab));
+  paintTabPills();
+  const list = $('#dailyListPane'), rules = $('#dailyRulesPane');
+  if (list) list.classList.toggle('on', tab === 'list');
+  if (rules) rules.classList.toggle('on', tab === 'rules');
+  replayPaneSwap(tab === 'list' ? list : rules);
+  if (document.body.dataset.v === 'find' && document.body.dataset.ft === 'daily') {
+    try {
+      const q = new URLSearchParams(location.hash.slice(1));
+      q.set('view', 'find'); q.set('ft', 'daily'); q.set('dt', tab);
+      const h = '#' + q.toString();
+      if (location.hash !== h) history.replaceState(history.state, '', h);
+    } catch (e) { /* 忽略 */ }
+  }
+}
+(function bindDailyTabs() {
+  const bar = $('#dailyTabs');
+  if (!bar) return;
+  bar.querySelectorAll('button[data-dt]').forEach((b) => { b.onclick = () => setDailySub(b.dataset.dt); });
+})();
+// 各分区的数据按需加载：打开网页时只取「看片」要用的，别的一律等点到那一块再拉
+function ensureViewData(v) {
+  if (v === 'me') {
+    loadStatus(); loadProgress(); loadScrapeSettings(); pollScrape();
+    return;
+  }
+  if (VIEW_LOADED[v]) return;
+  VIEW_LOADED[v] = true;
+  if (v === 'find') { loadQueue(); loadDaily(); loadScrapeSettings(); }
+  else if (v === 'sub') { setSubTab(SUB_TAB); loadSubs(); }
+}
+// ---------------- 顶部/底部主菜单：一块玻璃胶囊滑到当前项 ----------------
+// 只动 transform/left/width，胶囊里没有文字，重绘范围很小；横向快速连点也能跟上。
+let vnavPillAnim = null;
+function paintVnavPill(instant) {
+  const nav = $('#vnav'), pill = $('#vnavPill');
+  if (!nav || !pill) return;
+  const active = nav.querySelector('button.on') || nav.querySelector('button[data-v]');
+  if (!active) { pill.style.opacity = '0'; return; }
+  const x = active.offsetLeft, y = active.offsetTop, w = active.offsetWidth, h = active.offsetHeight;
+  if (!w || !h) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const lite = liteGlassUI();
+  const first = !pill.dataset.ready;
+  const prevX = Number(pill.dataset.x || x);
+  const dx = x - prevX;
+  const apply = () => {
+    pill.style.left = x + 'px';
+    pill.style.top = y + 'px';
+    pill.style.width = w + 'px';
+    pill.style.height = h + 'px';
+    pill.dataset.x = String(x);
+    pill.dataset.ready = '1';
+  };
+  if (instant === true || first || reduce || lite) {
+    if (vnavPillAnim) { try { vnavPillAnim.cancel(); } catch (e) { /* 忽略 */ } vnavPillAnim = null; }
+    pill.style.transition = 'none';
+    pill.style.transform = 'none';
+    pill.style.transformOrigin = 'center';
+    apply();
+    pill.style.opacity = '1';
+    return;
+  }
+  const dur = Math.min(520, Math.max(300, 250 + Math.abs(dx) * 1.4));
+  pill.style.transition = `left ${dur}ms cubic-bezier(.22,.9,.28,1.08), top .24s ease, width ${dur}ms cubic-bezier(.22,.9,.28,1.08), height .24s ease, opacity .18s ease`;
+  if (vnavPillAnim) { try { vnavPillAnim.cancel(); } catch (e) { /* 忽略 */ } vnavPillAnim = null; }
+  // 移动方向决定拉伸的锚点：往右走拉左端，往左走拉右端；到位后回弹成原宽。
+  const stretch = Math.min(.14, .025 + Math.abs(dx) / Math.max(140, w) * .08);
+  pill.style.transformOrigin = dx >= 0 ? 'left center' : 'right center';
+  if (Math.abs(dx) > 6 && stretch > .02) {
+    vnavPillAnim = pill.animate([
+      { transform: 'scaleX(1)' },
+      { transform: `scaleX(${1 + stretch})`, offset: .48 },
+      { transform: 'scaleX(1)' }
+    ], { duration: dur + 40, easing: 'cubic-bezier(.18,.82,.24,1.1)' });
+    vnavPillAnim.onfinish = () => {
+      vnavPillAnim = null;
+      pill.style.transformOrigin = 'center';
+    };
+  }
+  apply();
+  pill.style.opacity = '1';
+}
+function initVnavPill() {
+  const nav = $('#vnav'), pill = $('#vnavPill');
+  if (!nav || !pill) return;
+  paintVnavPill(true);
+  requestAnimationFrame(() => paintVnavPill(true));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => paintVnavPill(true)).catch(() => {});
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(() => {
+      // 字体加粗/徽标变化会让按钮宽高变一点，ResizeObserver 如果这时立刻
+      // 重定位，会把正在滑的胶囊「啪」地按到终点；动画期间只让动画自己跑完。
+      if (vnavPillAnim || (pill.getAnimations && pill.getAnimations().some((a) => a.playState === 'running'))) return;
+      paintVnavPill(true);
+    });
+    ro.observe(nav);
+    nav.querySelectorAll('button[data-v]').forEach((b) => ro.observe(b));
+  }
+}
+// ---------------- 其它分区标签：同一颗玻璃胶囊，同一套滑动/拉伸/回弹 ----------------
+// 主菜单之外还有找片、追更、每日热门、影视库筛选、设置分区和下载队列几排标签。
+// 只改这几排当前项的底色，胶囊统一由这里定位；动画逻辑和主菜单保持一致。
+function ensureTabPill(nav) {
+  let pill = nav.querySelector(':scope > .vpill');
+  if (!pill) {
+    pill = document.createElement('span');
+    pill.className = 'vpill';
+    pill.setAttribute('aria-hidden', 'true');
+    nav.insertBefore(pill, nav.firstChild);
+  }
+  return pill;
+}
+function paintTabPill(nav, instant) {
+  if (!nav) return;
+  const pill = ensureTabPill(nav);
+  const active = nav.querySelector('button.on, .tab.on, .chip.on');
+  if (!active) { pill.style.opacity = '0'; return; }
+  const x = active.offsetLeft, y = active.offsetTop, w = active.offsetWidth, h = active.offsetHeight;
+  if (!w || !h) { pill.style.opacity = '0'; return; }
+  let st = nav.__tabPill;
+  if (!st) st = nav.__tabPill = { pill, anim: null, x: x, y: y, w: w, h: h, ready: false };
+  else if (st.pill !== pill) {
+    // 队列标签每轮会重建按钮，胶囊跟着换节点；先按旧位置铺好，再滑到新位置。
+    if (st.anim) { try { st.anim.cancel(); } catch (e) { /* 忽略 */ } st.anim = null; }
+    const oldPill = st.pill;
+    st.pill = pill;
+    if (st.ready && oldPill) {
+      pill.style.transition = 'none';
+      pill.style.left = (st.x != null ? st.x : x) + 'px';
+      pill.style.top = (st.y != null ? st.y : y) + 'px';
+      pill.style.width = (st.w != null ? st.w : w) + 'px';
+      pill.style.height = (st.h != null ? st.h : h) + 'px';
+      pill.style.opacity = '1';
+      void pill.offsetWidth;
+    }
+  }
+  const first = !st.ready;
+  const prevX = Number(st.x != null ? st.x : x);
+  const dx = x - prevX;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const lite = liteGlassUI();
+  const apply = () => {
+    pill.style.left = x + 'px';
+    pill.style.top = y + 'px';
+    pill.style.width = w + 'px';
+    pill.style.height = h + 'px';
+    st.x = x;
+    st.y = y;
+    st.w = w;
+    st.h = h;
+    st.ready = true;
+  };
+  if (instant === true || first || reduce || lite) {
+    if (st.anim) { try { st.anim.cancel(); } catch (e) { /* 忽略 */ } st.anim = null; }
+    pill.style.transition = 'none';
+    pill.style.transform = 'none';
+    pill.style.transformOrigin = 'center';
+    apply();
+    pill.style.opacity = '1';
+    return;
+  }
+  const dur = Math.min(520, Math.max(300, 250 + Math.abs(dx) * 1.4));
+  pill.style.transition = `left ${dur}ms cubic-bezier(.22,.9,.28,1.08), top .24s ease, width ${dur}ms cubic-bezier(.22,.9,.28,1.08), height .24s ease, opacity .18s ease`;
+  if (st.anim) { try { st.anim.cancel(); } catch (e) { /* 忽略 */ } st.anim = null; }
+  const stretch = Math.min(.14, .025 + Math.abs(dx) / Math.max(140, w) * .08);
+  pill.style.transformOrigin = dx >= 0 ? 'left center' : 'right center';
+  if (Math.abs(dx) > 6 && stretch > .02) {
+    st.anim = pill.animate([
+      { transform: 'scaleX(1)' },
+      { transform: `scaleX(${1 + stretch})`, offset: .48 },
+      { transform: 'scaleX(1)' }
+    ], { duration: dur + 40, easing: 'cubic-bezier(.18,.82,.24,1.1)' });
+    st.anim.onfinish = () => {
+      st.anim = null;
+      pill.style.transformOrigin = 'center';
+    };
+  }
+  apply();
+  pill.style.opacity = '1';
+}
+function paintTabPills(instant) {
+  document.querySelectorAll('#findTabs,#subTabs,#dailyTabs,#tabs,#setNav,#qTabs,#toolbar,.dpfilter').forEach((nav) => {
+    nav.classList.add('pillbar');
+    paintTabPill(nav, instant);
+  });
+}
+function initTabPills() {
+  paintTabPills(true);
+  requestAnimationFrame(() => paintTabPills(true));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => paintTabPills(true)).catch(() => {});
+  if (!window.ResizeObserver) return;
+  document.querySelectorAll('#findTabs,#subTabs,#dailyTabs,#tabs,#setNav,#qTabs,#toolbar,.dpfilter').forEach((nav) => {
+    const ro = new ResizeObserver(() => {
+      const st = nav.__tabPill;
+      if (st && (st.anim || (st.pill.getAnimations && st.pill.getAnimations().some((a) => a.playState === 'running')))) return;
+      paintTabPill(nav, true);
+    });
+    ro.observe(nav);
+    nav.querySelectorAll('button,.tab,.chip').forEach((b) => ro.observe(b));
+  });
+}
+function switchView(v, scroll, opts) {
+  if (!['lib', 'find', 'sub', 'me'].includes(v)) v = 'lib';
+  // 切页时把设置抽屉/详情/通知这类浮层一起收掉；手机上级别高的抽屉
+  // 不能“跟着页面走”，否则切到影视库还全屏盖着。
+  try { dismissForNavigation(); } catch (e) { /* 忽略 */ }
+  const prev = document.body.dataset.v;
+  const noPush = !!(opts && opts.noPush);
+  document.body.dataset.v = v;
+  // 方向感：按导航顺序判断是「往后翻」还是「往前翻」，切页动画跟着方向走
+  const ORD = { lib: 0, find: 1, sub: 2, me: 3 };
+  document.body.dataset.vdir = (ORD[v] >= ORD[prev]) ? 'fwd' : 'back';
+  $('#vnav').querySelectorAll('button').forEach((b) => {
+    const on = b.dataset.v === v;
+    b.classList.toggle('on', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  paintVnavPill();
+  paintTabPills();
+  try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* 无痕模式就算了 */ }
+  // 地址栏始终跟着当前页走：以前点刷新会掉回影视库，因为找片/追更时地址栏还停在根路径。
+  // 现在手动切页会「压一条历史」，电脑鼠标侧键 / 手机返回键按一下就能回上一页；
+  // 初次进入、从地址栏恢复、程序内部跳转则只替换当前这条，不制造多余历史。
+  try {
+    const q = new URLSearchParams(location.hash.slice(1));
+    q.set('view', v);
+    q.delete('set');                          // set=1 只是从控制台一次性的深链，切页后作废
+    const h = '#' + q.toString();
+    if (location.hash !== h) {
+      if (!noPush && prev && prev !== v) history.pushState({ hubView: v }, '', h);
+      else history.replaceState(history.state, '', h);
+    }
+  } catch (e) { /* 忽略 */ }
+  if (typeof syncSearchBar === 'function') syncSearchBar();
+  ensureViewData(v);
+  // 切回影视库时，如果手里的列表已经放了一分钟以上，就安静地拉一次缓存
+  // （服务端在归档成功时会直接把新片塞进缓存，这里能立刻看到，不用手动点刷新）
+  if (v === 'lib' && typeof LIB !== 'undefined' && LIB && Date.now() - (Number(LIB.at) || 0) > 60000) {
+    try { loadLibrary(false, true); } catch (e) { /* 忽略 */ }
+  }
+  if (scroll !== false) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+$('#vnav').querySelectorAll('button').forEach((b) => {
+  b.onclick = () => {
+    switchView(b.dataset.v);
+    // 从别的页点回「找片」默认落在搜索，不要停在上次的下载列表
+    if (b.dataset.v === 'find') setFindTab('search');
+  };
+});
+initVnavPill();
+initTabPills();
+// 顶栏快捷入口：收藏夹 = 影视库 + ★收藏夹分类；观看历史 = 我的页滚到「最近观看」
+if ($('#hdrFav')) $('#hdrFav').onclick = () => {
+  switchView('lib', false);
+  const t = document.querySelector('#tabs .tab[data-f="__fav"]');
+  if (t) t.click();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+if ($('#hdrHistory')) $('#hdrHistory').onclick = () => {
+  switchView('me', false);
+  const c = $('#meRecentCount') && $('#meRecentCount').closest('.card');
+  if (c) setTimeout(() => c.scrollIntoView({ behavior: 'smooth', block: 'start' }), 320);
+};
+// 容量守则 / 重复检测属于「维护」，搬进设置抽屉的「库维护」里，
+// 影视库页面只留列表本身（不然看片要滚过两屏设置）
+(() => {
+  const slot = $('#maintSlot');
+  if (!slot) return;
+  ['#card-dup'].forEach((sel) => {
+    const el = $(sel);
+    if (!el) return;
+    el.classList.add('in-drawer');
+    slot.appendChild(el);
+  });
+})();
+(() => {
+  let v = null, set = null, ft = null, dt = null;
+  try {
+    const q = new URLSearchParams(location.hash.slice(1));
+    v = q.get('view');
+    set = q.get('set');
+    ft = q.get('ft');
+    dt = q.get('dt');
+  } catch (e) {}
+  // 地址栏里的 view 可能过期（比如返回键关浮层时留下旧 hash）：刷新要回到「你眼前那一页」
+  let navType = 'navigate';
+  try { navType = (performance.getEntriesByType('navigation')[0] || {}).type || 'navigate'; } catch (e) {}
+  if (navType === 'reload') {
+    let ls = null;
+    try { ls = localStorage.getItem(VIEW_KEY); } catch (e) {}
+    if (['lib', 'find', 'sub', 'me'].includes(ls)) v = ls;
+    if (!FIND_TABS.includes(ft)) {
+      try { const f = localStorage.getItem(FT_KEY); if (FIND_TABS.includes(f)) ft = f; } catch (e) { /* 忽略 */ }
+    }
+  }
+  if (!['lib', 'find', 'sub', 'me'].includes(v)) v = 'lib';
+  switchView(v, false);
+  // 刷新时恢复找片内部的二级分区：默认搜索，保留上次的下载列表/每日推荐
+  setFindTab(FIND_TABS.includes(ft) ? ft : 'search', { noHash: true, noScroll: true });
+  if ((FIND_TABS.includes(ft) ? ft : 'search') === 'daily' && ['list', 'rules'].includes(dt)) {
+    setDailySub(dt);
+  }
+  // 桌面控制台点「115 账号 / 站点密码」，直接把这页的设置抽屉拉开，少点两下
+  if (set === '1') { try { switchView('me', false); openSet(); } catch (e) {} }
+})();
+
+// 刷新后把原来开着的那一层接回来：播放器接着放、详情/设置/通知不会一刷新就没了。
+// history.state 会跟着这条历史活过刷新，BOOT_LAYER 在脚本最前面就已经存下来了。
+// 必须等整个脚本跑完再恢复：openSet 里用到的几个 load 函数是后面才赋值的常量，
+// 现在立刻调用会撞上「初始化前访问」，抽屉就静默打不开了。
+(() => {
+  const b = BOOT_LAYER;
+  if (!b) return;
+  setTimeout(() => {
+    const data = b.data || {};
+    BOOT_RESTORING = true;
+    const openPlayerByData = () => {
+      if (data.kind === 'pc' && data.pc) { playPc(String(data.pc), data.title); return true; }
+      if (data.id) { playItem(String(data.id), String(data.dir || ''), String(data.title || '')); return true; }
+      return false;
+    };
+    try {
+      if (b.tag === 'player') openPlayerByData();
+      else if (b.tag === 'eps') {
+        openPlayerByData();
+        setTimeout(() => {
+          try { if (pEpsList && pEpsList.length && $('#pEpsBtn') && !pEpsOpen) $('#pEpsBtn').click(); } catch (e) { /* 忽略 */ }
+        }, 1500);
+      } else if (b.tag === 'detail' && data.id) {
+        openDetail(String(data.id), String(data.dir || ''), String(data.name || ''));
+      } else if (b.tag === 'set') {
+        openSet();
+      } else if (b.tag === 'notif') {
+        const p = $('#notifPanel'), m = $('#notifMask');
+        if (p && m) { p.classList.add('on'); m.classList.add('on'); loadNotifications(); }
+      }
+    } catch (e) { /* 忽略 */ }
+    setTimeout(() => { BOOT_RESTORING = false; }, 800);
+  }, 350);
+})();
+
+$('#qrRefresh').onclick = refreshQr;
+$('#qrClose').onclick = closeQrLogin;
+$('#qrFromSet').onclick = () => { closeSet(); openQrLogin(); };
+
+/* 设置抽屉右上角常驻「115 登录状态」：一眼能看到，掉线点一下直接扫码。
+   以前只在「账号与权限」里有一行小字，得切分区才看得到。 */
+let D115_BAD = false;
+let d115WatchT = null;
+// 「115 检测中…」是 index.html 里的初始文案：谁也没给它兜底，状态一直没回来它就永远挂着，
+// 看着像卡死。10 秒还没结果就先写「状态未知」，别让用户等一句永远不变的话。
+function armD115Watch(ms) {
+  clearTimeout(d115WatchT);
+  d115WatchT = setTimeout(() => {
+    const t = $('#d115txt');
+    if (t && /检测中/.test(t.textContent || '')) paintD115(undefined);
+  }, ms || 10000);
+}
+function paintD115(ok) {
+  clearTimeout(d115WatchT);
+  const btn = $('#d115'), dot = $('#d115dot'), txt = $('#d115txt');
+  if (!btn || !dot || !txt) return;
+  D115_BAD = ok === false;
+  if (ok === true) {
+    dot.style.background = 'var(--ok)';
+    txt.textContent = '115 已登录';
+    btn.style.color = 'var(--sub)';
+    btn.title = '115 网盘登录正常，点一下看账号详情';
+  } else if (ok === false) {
+    dot.style.background = 'var(--danger)';
+    txt.textContent = '115 已掉线 · 点此扫码';
+    btn.style.color = 'var(--danger)';
+    btn.title = '115 网盘登录已失效，点一下扫码重新登录';
+  } else {
+    dot.style.background = 'var(--sub)';
+    txt.textContent = '115 状态未知';
+    btn.style.color = 'var(--sub)';
+    btn.title = '暂时读不到 115 状态，点一下看账号详情';
+  }
+}
+// 已登录 → 去账号分区看详情；已掉线 → 直接扫码；还没结果 → 点一下当场重查（不再点了没反应）
+$('#d115').onclick = () => {
+  if (D115_BAD) { openQrLogin(); return; }
+  const t = $('#d115txt');
+  const txt = t ? t.textContent || '' : '';
+  if (/检测中|状态未知/.test(txt)) {
+    if (t) t.textContent = '115 检测中…';
+    armD115Watch(10000);
+    loadStatus();
+    return;
+  }
+  setSec('acct', '#acc115');
+};
+armD115Watch(10000);
+// 首屏不读状态（怕拖慢看片），这里只补一次：让顶上那颗胶囊自己落地，不用等用户点开设置
+setTimeout(() => {
+  if ($('#d115txt') && /检测中/.test($('#d115txt').textContent || '')) loadStatus();
+}, 2500);
+
+/* ---------------- 状态：静默，不占首屏 ----------------
+   以前一进页面就打「正在连接服务…」，刷新一次读一次，看片的人根本不关心这些数字。
+   现在只在切到「我的」或真的出故障时读，结果写进个人中心，异常才浮一条细横幅。 */
+async function loadStatus() {
+  const bar = $('#status'), mine = $('#meStatus');
+  try {
+    let s = await api('GET', '/api/status');
+    // 首次请求先回本地快照，云状态在后台补；稍后再拉一次拿真实数据。
+    for (let i = 0; i < 4 && s && s.pending; i++) {
+      await new Promise((r) => setTimeout(r, 1200));
+      s = await api('GET', '/api/status');
+    }
+    if (s.n115 && s.n115.ok === false) {
+      bar.innerHTML = `<button class="pill" style="color:var(--danger);border-color:var(--danger);cursor:pointer" id="qrOpen">⚠ 115 登录已失效 · 点这里扫码重新登录</button>`;
+      bar.classList.add('has-alert');
+      $('#qrOpen').onclick = openQrLogin;
+      if ($('#acc115')) $('#acc115').innerHTML = '<span style="color:var(--danger)">已掉线</span>';
+      if (mine) mine.textContent = '115 登录已失效，扫码后恢复';
+      paintD115(false);
+      return;
+    }
+    bar.classList.remove('has-alert');
+    bar.innerHTML = '';
+    if ($('#acc115')) $('#acc115').innerHTML = '<span style="color:var(--ok)">已登录</span>';
+    paintD115(true);
+    const bits = [];
+    if (s.space) bits.push(`网盘 <b>${fmt(s.space.total)}</b> · 已用 ${fmt(s.space.used)} · 剩余 <b>${fmt(s.space.remain)}</b>`);
+    if (s.offline) bits.push(`离线额度 <b>${s.offline.quota}</b>/${s.offline.quotaTotal} · 单文件上限 ${fmt(s.offline.singleLimit)}`);
+    if (s.spaceError) bits.push(`<span style="color:var(--danger)">${esc(s.spaceError)}</span>`);
+    if (mine) mine.innerHTML = bits.length ? bits.join('<br>') : '状态正常';
+  } catch (e) {
+    bar.innerHTML = `<span class="pill" style="color:var(--danger)">连不上本地服务，请确认「115 影视库助手」还在运行</span>`;
+    bar.classList.add('has-alert');
+    if (mine) mine.textContent = '暂时读不到';
+    paintD115(undefined);
+  }
+}
+
+/* ---------------- 115 扫码登录 ---------------- */
+let qrTimer = null;
+async function openQrLogin() {
+  $('#qrModal').classList.add('on');
+  await refreshQr();
+}
+function closeQrLogin() {
+  $('#qrModal').classList.remove('on');
+  if (qrTimer) { clearTimeout(qrTimer); qrTimer = null; }
+}
+async function refreshQr() {
+  $('#qrMsg').textContent = '二维码获取中…';
+  $('#qrImg').src = '';
+  try {
+    const r = await api('GET', '/api/115/qr');
+    if (!r.ok) throw new Error(r.msg || '获取失败');
+    $('#qrImg').src = r.img;
+    $('#qrMsg').textContent = '打开手机 115 App 扫这个码';
+    if (qrTimer) clearTimeout(qrTimer);
+    const poll = async () => {
+      try {
+        const s = await api('GET', '/api/115/qr/poll');
+        if (s.status === 2) {
+          $('#qrMsg').textContent = '登录成功，正在恢复…';
+          toast('115 重新登录成功');
+          closeQrLogin();
+          loadStatus(); loadQueue(); loadLibrary(false);
+          return;
+        }
+        if (s.status === -1) { $('#qrMsg').textContent = '二维码过期了，点下面的按钮换一个'; return; }
+        if (s.status === 1) $('#qrMsg').textContent = '已扫码，请在手机上点「确认登录」';
+        else if (s.msg) $('#qrMsg').textContent = s.msg;
+      } catch (e) { /* 轮询失败下一轮再试 */ }
+      qrTimer = setTimeout(poll, 2000);
+    };
+    qrTimer = setTimeout(poll, 1500);
+  } catch (e) {
+    $('#qrMsg').textContent = '获取二维码失败：' + e.message;
+  }
+}
+
+/* ---------------- 搜索 ---------------- */
+var lastResults = [], curZy = '', curZyList = [], lastQuery = '', lastSuggest = [], lastCorrected = null, lastNoFix = false;
+var SEARCH_PROG_TIMER = null, SEARCH_SEQ = 0;   // 每次搜索只让最新那个进度轮询改页面
+var SEARCH_ACTIVE = false, SEARCH_ES = null, SEARCH_FALLBACK = null; // 搜索生命周期与停止句柄
+const SEARCH_LOCAL_CACHE = new Map();          // 当前页面里搜过的结果，下一次相近查询先垫一刀
+var lastFacets = null, curType = '', curYear = '', yearExpanded = false, openGrp = new Set(), facetOpen = null;
+// 置顶作品卡（资源站 type=8）：卡片本身 + 该作品的季数列表；切季时只换下面的资源，不重新整页搜索
+var lastWorkCard = null, lastSeasons = [], workCardSeason = null, seasonLoading = false, workKind = '', workLabel = '季';
+var SEASON_RERENDER_PENDING = false;   // 季数下拉打开时别重建结果，否则原生下拉会被 DOM 替换直接关掉
+var SEASON_SELECT_HOLD = false;        // pointer/click 打开下拉时立标记；不能只靠 focus，原生弹层不一定把焦点留在 select
+
+// 资源站组默认展开，磁力组默认收起：用户搜到片名时先看到能直接用的资源站条目。
+// 只在新搜索/首批结果到达时自动加一次，用户手动收起后不会被下一次渲染强行打开。
+function autoOpenResourceGroups() {
+  const groups = (lastFacets && (lastFacets.groups || [])) || [];
+  const resKeys = new Set((lastResults || [])
+    .filter((x) => x && x.source === '资源站' && x.groupKey)
+    .map((x) => x.groupKey));
+  groups.forEach((g) => { if (g && resKeys.has(g.key)) openGrp.add(g.key); });
+  // 搜《妈妈的朋友》时，最贴合的那组可能全是磁力、资源站那组只是
+  // “善良妈妈的朋友2”。默认展开贴合度最高的那一组，用户不用手动去点。
+  const nq = metaNorm(lastQuery);
+  if (!nq || !groups.length) return;
+  const rankOf = (g) => {
+    const nl = metaNorm((g && g.label) || '');
+    if (!nl) return 0;
+    if (nl === nq) return 5;
+    if (nl.startsWith(nq)) return 4;
+    return nl.includes(nq) ? 2 : 0;
+  };
+  // 同名不同版本（…11、…17）经常被拆成两三个组。只展开“最贴近的那一个”，
+  // 用户搜的另一个版本就会一直缩着；相关组不超过 4 个时全展开，超过才只开最贴近的。
+  const hits = [];
+  groups.forEach((g) => {
+    const r = rankOf(g);
+    if (r > 0) hits.push({ g, r });
+  });
+  if (!hits.length) return;
+  hits.sort((a, b) => b.r - a.r);
+  if (hits.length <= 4) hits.forEach((x) => openGrp.add(x.g.key));
+  else openGrp.add(hits[0].g.key);
+}
+
+// 作品资料（豆瓣评分/海报/导演/主演）：按片名+年份缓存，渐进式补到分组上方
+let META_MAP = {}, META_LOADING = new Set();
+const metaNorm = (s) => String(s || '').toLowerCase().replace(/[\s._\-·:：,，()（）\[\]【】]/g, '');
+const metaKey = (title, year) => metaNorm(title) + '|' + (year || '');
+
+function subjectCard(m) {
+  const tags = [];
+  if (m.year) tags.push(`<span class="tag n">${esc(m.year)}</span>`);
+  if (m.region) tags.push(`<span class="tag n">${esc(m.region)}</span>`);
+  (m.types || []).slice(0, 4).forEach((t) => tags.push(`<span class="tag n">${esc(t)}</span>`));
+  if (m.isTv && m.episodes) tags.push(`<span class="tag n">${esc(m.episodes)} 集</span>`);
+  else if (!m.isTv && m.duration) tags.push(`<span class="tag n">${esc(m.duration)}</span>`);
+  const rate = rateOk(m.rate) ? `<span class="rate"><span class="rate-k">豆瓣</span> <b>${esc(m.rate)}</b></span>` : '';
+  const dir = (m.directors || []).length ? `<div class="ln">导演：${esc(m.directors.join(' / '))}</div>` : '';
+  const act = (m.actors || []).length ? `<div class="ln">主演：${esc(m.actors.slice(0, 6).join(' / '))}</div>` : '';
+  const cmt = m.comment ? `<div class="cmt">“${esc(m.comment)}”</div>` : '';
+  return `<div class="scard">
+    ${m.img ? `<img class="poster" src="/api/poster?u=${encodeURIComponent(m.img)}" loading="lazy" alt="">` : ''}
+    <div class="si">
+      <div class="st"><span>${esc(m.title || '')}</span>${rate}</div>
+      <div class="tags">${tags.join('')}</div>
+      ${dir}${act}${cmt}
+    </div>
+  </div>`;
+}
+
+// 搜索结果的「作品卡」：先让用户看到这是哪部片、哪一年、什么类型、评分和资源量，
+// 再往下看具体资源。没有豆瓣资料的条目用磁力源自带的海报兜底，不能只剩一行文件名。
+function workCardHtml(g, arr, shut) {
+  // 分组没写年份时，用这批资源自己的年份补，别拿「凡人修仙传」2025 的电视剧资料
+  // 去套 2020 的动画分组，海报和主演都对不上。
+  const groupYear = g.year || (arr.find((x) => x && x.year) || {}).year || '';
+  let m = groupYear ? (META_MAP[metaKey(g.label, groupYear)] || null) : null;
+  if (m && groupYear && m.year && String(m.year) !== String(groupYear)) m = null;
+  const title = g.label || '未命名';
+  const year = groupYear || '';
+  const type = g.typeName || '其他';
+  const tags = [];
+  if (m && m.region) tags.push(`<span class="tag n">${esc(m.region)}</span>`);
+  if (m && m.episodes) tags.push(`<span class="tag n">${esc(m.episodes)} 集</span>`);
+  else if (m && m.duration) tags.push(`<span class="tag n">${esc(m.duration)}</span>`);
+  (m && m.types || []).slice(0, 3).forEach((t) => tags.push(`<span class="tag n">${esc(t)}</span>`));
+  const rate = m && rateOk(m.rate) ? `<span class="wrate"><span>豆瓣</span><b>${esc(m.rate)}</b></span>` : '';
+  const directors = m && (m.directors || []).length ? `导演：${personListHtml(m.directors, 4)}` : '';
+  const actors = m && (m.actors || []).length ? `主演：${personListHtml(m.actors, 6)}` : '';
+  const quals = [...new Set(arr.map((x) => String((x && x.quality) || '').trim()).filter(Boolean))].slice(0, 4);
+  const poster = (m && m.img)
+    ? ('/api/poster?u=' + encodeURIComponent(m.img))
+    : ((arr.find((x) => x && x.poster) || {}).poster || '');
+  // 这类同名合集/多季资源本身不带海报，借同名前缀的作品海报当封面，实在没有才用渐变占位。
+  // 优先借同类型（动画/剧集）且年份最接近的，别拿 2025 的真人版去当 2020 动画的封面。
+  let fallbackPoster = '';
+  if (!poster) {
+    const base = metaNorm(g.label);
+    const candidates = Object.entries(META_MAP)
+      .filter(([, v]) => v && v.img && base && metaNorm(v.title).startsWith(base))
+      .sort(([, a], [, b]) => {
+        const score = (v) => {
+          const ty = (v.types || []).includes(g.type === 'ac' ? '动画' : '剧集') ? 0 : 2;
+          const yy = groupYear && v.year ? Math.abs(Number(v.year) - Number(groupYear)) : 0;
+          return ty + yy;
+        };
+        return score(a) - score(b);
+      });
+    if (candidates.length) fallbackPoster = '/api/poster?u=' + encodeURIComponent(candidates[0][1].img);
+  }
+  const finalPoster = poster || fallbackPoster;
+  const hue = hashHue(g.label || '影');
+  const subAble = g.type === 'tv' || g.type === 'ac';
+  return `<div class="wcard">
+    <div class="wposter${finalPoster ? '' : ' ph'}"${finalPoster ? '' : ` style="background:linear-gradient(150deg,hsl(${hue} 30% 34%),hsl(${(hue + 40) % 360} 32% 20%))"`}>${finalPoster
+      ? `<img src="${esc(finalPoster)}" referrerpolicy="no-referrer" loading="lazy" alt="">`
+      : `<span>${esc(String(g.label || '影').slice(0, 2))}</span>`}</div>
+    <div class="wmain">
+      <div class="wline">
+        <span class="wtype ${esc(g.type || 'na')}">${esc(type)}</span>
+        <h3 title="${esc(g.label || '')}">${esc(title)}</h3>
+        ${year ? `<span class="wyear">${esc(year)}</span>` : ''}
+        ${rate}
+      </div>
+      <div class="wtags">${tags.join('')}</div>
+      ${(directors || actors) ? `<div class="wcrew">${directors}${directors && actors ? ' · ' : ''}${actors}</div>` : ''}
+      ${(m && m.intro) ? `<div class="wsum">${esc(String(m.intro).slice(0, 110))}</div>` : ''}
+      <div class="wfoot"><span class="wcount">${arr.length} 条资源</span>${quals.map((q) => `<span class="tag n">${esc(q)}</span>`).join('')}</div>
+    </div>
+    <div class="wacts">
+      ${subAble ? `<button class="ghost sm gsub" data-gsub="${esc(g.label || '')}" data-gyear="${groupYear || ''}" data-gdir="${esc(g.type === 'ac' ? '动画' : '剧集')}">订阅追更</button>` : ''}
+      <button class="ghost sm gt" data-gt="${esc(g.key)}">${shut ? '展开资源' : '收起资源'}</button>
+    </div>
+  </div>`;
+}
+
+async function loadMetaFor(groups) {
+  const want = [];
+  const seen = new Set();
+  (groups || []).forEach((g) => {
+    const k = metaKey(g.label, g.year);
+    if (!k || seen.has(k) || META_MAP[k] || META_LOADING.has(k)) return;
+    seen.add(k);
+    want.push({ key: k, title: g.label, year: g.year || '' });
+  });
+  if (!want.length) return;
+  want.forEach((w) => META_LOADING.add(w.key));
+  try {
+    const r = await api('POST', '/api/meta', { items: want.map((w) => ({ title: w.title, year: w.year })) });
+    if (r && r.ok && r.map) {
+      let gotMeta = false;
+      want.forEach((w) => {
+        const m = r.map[w.key] || null;
+        META_MAP[w.key] = m;
+        if (m && (m.title || m.img || m.intro || m.rate || (m.types || []).length)) gotMeta = true;
+        META_LOADING.delete(w.key);
+      });
+      // 只有真的补到资料才重画；没资料就保持原样，避免整块重建导致图片闪一下
+      if (gotMeta) renderResults(true);
+    } else want.forEach((w) => META_LOADING.delete(w.key));
+  } catch (e) { want.forEach((w) => META_LOADING.delete(w.key)); }
+}
+
+// ---------------- 分面工具条已移除：类型 / 年份 / 资源不再筛选结果 ----------------
+function chipHtml(kind, val, label, n, on) {
+  return `<span class="chip${on ? ' on' : ''}" data-fk="${kind}" data-fv="${esc(val)}">${esc(label)}`
+    + (n != null ? `<em class="cn">${n}</em>` : '') + '</span>';
+}
+
+function renderFacets() {
+  // 筛选条不再渲染，任何结果都不按类型 / 年份隐藏
+  const box = $('#fbar');
+  if (box) { box.innerHTML = ''; box.classList.remove('open'); }
+}
+
+async function doSearch(q, opts) {
+  q = (q || $('#q').value).trim();
+  if (!q) return;
+  // 同一个词正在搜时，再点「停止/回车」= 停止并保留已找到的结果；
+  // 换词则作废旧搜索，重新起一轮。
+  if (SEARCH_ACTIVE && q === lastQuery) { cancelSearch(); return; }
+  const keep = !!(opts && opts.keep);
+  lastQuery = q;
+  const mySeq = ++SEARCH_SEQ;
+  const alive = () => mySeq === SEARCH_SEQ && lastQuery === q;
+  const nofix = !!(opts && opts.nofix);
+  lastNoFix = nofix;
+  if (!keep) { curType = ''; curYear = ''; yearExpanded = false; openGrp = new Set(); }
+  if (!keep) { lastWorkCard = null; lastSeasons = []; workCardSeason = null; workKind = ''; workLabel = '季'; SEASON_RERENDER_PENDING = false; SEASON_SELECT_HOLD = false; }
+  if (!keep) {
+    PREFETCH_SEQ++;
+    lastResults = [];
+    SEARCH_PAGES = [];
+    searchPage = 1;
+    searchNoMore = false;
+    searchTotalPages = 0;
+    lastSuggest = [];
+    lastCorrected = null;
+  }
+  seasonLoading = false;
+
+  // 旧连接/旧定时器先关掉；按钮不 disabled，用户随时能停。
+  if (SEARCH_ES) { try { SEARCH_ES.close(); } catch (e) { /* 忽略 */ } SEARCH_ES = null; }
+  if (SEARCH_PROG_TIMER) { clearTimeout(SEARCH_PROG_TIMER); SEARCH_PROG_TIMER = null; }
+  SEARCH_ACTIVE = true;
+  $('#go').disabled = false;
+  $('#go').textContent = '停止';
+  $('#notes').textContent = '先显示已有结果，正在搜更多…';
+  $('#fixbar').style.display = 'none';
+  $('#resCount').textContent = '';
+  if (!keep) { $('#fbar').innerHTML = ''; lastFacets = null; }
+  $('#results').innerHTML = '<div class="empty">正在搜…</div>';
+
+  // 增量追加：本地库 / 快线 / SSE 拿到的条目先画，完整结果回来只补没有的，绝不覆盖。
+  const addEarly = (items, tag) => {
+    if (!Array.isArray(items) || !items.length || !alive()) return 0;
+    const seen = new Set(lastResults.map((x) => x && (x.hash || x.magnet || x.title)));
+    let added = 0;
+    for (const x of items) {
+      const k = x && (x.hash || x.magnet || x.title);
+      if (!k || seen.has(k)) continue;
+      seen.add(k); lastResults.push(x); added++;
+    }
+    if (added) {
+      lastFacets = null;
+      renderFacets();
+      renderResults(true);
+      // 计数先写「已找到 X 条」：磁力源还在补，数字只会往上加，
+      // 别写成「42 条」让人以为收尾变 64 条是结果丢了。
+      $('#resCount').textContent = `已找到 ${lastResults.length} 条，还在补…`;
+    }
+    return added;
+  };
+
+  // 作品卡和搜索并行；拿到就先画，不等完整结果。
+  const paintCard = (w) => {
+    if (!alive() || !w || !w.ok || !w.card) return;
+    lastWorkCard = w.card;
+    lastSeasons = w.seasons || [];
+    workKind = w.kind || '';
+    workLabel = w.label || '季';
+    if (!workCardSeason) {
+      const cur = lastSeasons.find((s) => s.current);
+      workCardSeason = (cur && cur.id) || (lastSeasons[0] && lastSeasons[0].id) || w.card.id;
+    }
+    if (lastResults.length) { renderResults(true); workCardTopBind(); }
+    else {
+      const box = $('#results');
+      if (box) { box.innerHTML = workCardTopHtml() + '<div class="empty">正在找这个作品的资源…</div>'; workCardTopBind(); }
+    }
+  };
+  const SOFT = { timeoutMs: 8000, noRetry: true, quiet: true };
+  api('GET', '/api/workcard?q=' + encodeURIComponent(q), null, SOFT)
+    .then(paintCard)
+    .catch(() => { /* 作品卡失败不影响搜索 */ });
+
+  const finishSearch = (keepEs) => {
+    if (!alive()) return;
+    SEARCH_ACTIVE = false;
+    // done 事件先到、facets 后到：先把连接留着，等分面回来再让服务端关；
+    // 否则这里一关，后面的 facets 永远收不到。
+    if (!keepEs && SEARCH_ES) { try { SEARCH_ES.close(); } catch (e) { /* 忽略 */ } SEARCH_ES = null; }
+    if (SEARCH_PROG_TIMER) { clearTimeout(SEARCH_PROG_TIMER); SEARCH_PROG_TIMER = null; }
+    $('#go').disabled = false;
+    $('#go').textContent = '搜索';
+    // 首屏完成时结果已经画过一遍，但那时 SEARCH_ACTIVE 还是 true，分页条被画成禁用。
+    // 这里只重画分页条，不整页闪一次。
+    const pager = document.querySelector('#results .pager');
+    if (pager && lastResults.length) pager.outerHTML = pagerHtml();
+  };
+
+  const applyFinal = (r) => {
+    if (!alive() || !r) return;
+    const items = Array.isArray(r.items) ? r.items : [];
+    addEarly(items, '完整结果');
+    lastSuggest = r.suggest || [];
+    if (!nofix) lastCorrected = r.corrected || null;
+    if (r.zy && r.zy.length) curZyList = r.zy;
+    if (r.facets) lastFacets = r.facets;
+    SEARCH_PAGES = [lastResults.slice()];
+    searchPage = 1;
+    searchNoMore = false;
+    SEARCH_BATCH = 1;
+    searchTotalPages = Number(r.totalPages) || 0;
+    renderFacets();
+    renderFixBar(r, q, nofix);
+    $('#notes').textContent = [...new Set(r.notes || [])].join(' · ')
+      || (lastResults.length ? `已找到 ${lastResults.length} 条` : '搜完了，没找到相关资源');
+    $('#resCount').textContent = lastResults.length ? `${lastResults.length} 条` : '';
+    if (lastResults.length) pushRecent(r.corrected ? r.corrected.to : q);
+    renderResults();
+    finishSearch(true);
+    // 首屏刚收齐就预热第 2 页起；以前这个函数写好了却没真正调用，点下一页只能现等源站。
+    if (lastResults.length) prefetchSearchPages(q);
+  };
+
+  const fallbackSearch = async () => {
+    if (!alive()) return;
+    SEARCH_FALLBACK = { seq: mySeq };
+    const url = '/api/search?q=' + encodeURIComponent(q)
+      + (curZy ? '&zy=' + encodeURIComponent(curZy) : '')
+      + (nofix ? '&nofix=1' : '');
+    let pendingRounds = 0;
+    try {
+      for (;;) {
+        const r = await api('GET', url, null, { timeoutMs: 90000, noRetry: true, quiet: true });
+        if (!alive()) return;
+        // 冷查询先回资源站快线，完整结果在后台补：先画一部分，稍后再拉完整结果。
+        if (r && r.pending && pendingRounds < 4) {
+          addEarly(r.items || [], '快线先到');
+          $('#notes').textContent = r.note || '资源站已回这些，正在补磁力…';
+          pendingRounds++;
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          continue;
+        }
+        applyFinal(r);
+        return;
+      }
+    } catch (e) {
+      if (!alive()) return;
+      if (lastResults.length) {
+        SEARCH_PAGES = [lastResults.slice()];
+        searchPage = 1; searchNoMore = false; SEARCH_BATCH = 1;
+        $('#notes').textContent = `只收齐了一部分（${e.message}），先显示已找到的 ${lastResults.length} 条`;
+        $('#resCount').textContent = `${lastResults.length} 条（部分结果）`;
+        renderFacets(); renderResults();
+      } else {
+        $('#results').innerHTML = '<div class="empty">搜索失败：' + esc(e.message) + '</div>';
+      }
+      finishSearch();
+    }
+  };
+
+  // 快线兜底：即使 SSE 被代理/浏览器挡掉，也在 ~1.4 秒内先拿到本地或磁力/资源站的第一条。
+  api('GET', '/api/search/fast?q=' + encodeURIComponent(q), null,
+    { timeoutMs: 4000, noRetry: true, quiet: true })
+    .then((f) => { if (alive() && f && f.ok) addEarly(f.items || [], f.source === 'library' ? '影视库已有' : '快线先到'); })
+    .catch(() => { /* 快线失败不影响 SSE/完整搜索 */ });
+
+  // SSE：本地库命中先推，资源站/磁力源谁先回推谁，完整结果最后 done。
+  if (window.EventSource) {
+    const sURL = '/api/search/stream?q=' + encodeURIComponent(q)
+      + (curZy ? '&zy=' + encodeURIComponent(curZy) : '')
+      + (nofix ? '&nofix=1' : '');
+    let es;
+    try { es = new window.EventSource(sURL); } catch (e) { es = null; }
+    if (es) {
+      SEARCH_ES = es;
+      es.addEventListener('partial', (ev) => {
+        if (!alive()) return;
+        try {
+          const d = JSON.parse(ev.data || '{}');
+          addEarly(d.items || [], d.source === 'library' ? '影视库已有' : (d.note || '先到先看'));
+          if (d.note) $('#notes').textContent = d.note + (lastResults.length ? ` · 已先显示 ${lastResults.length} 条` : '');
+        } catch (e) { /* 忽略坏事件 */ }
+      });
+      es.addEventListener('status', (ev) => {
+        if (!alive()) return;
+        try {
+          const d = JSON.parse(ev.data || '{}');
+          const head = d.note || '正在搜索';
+          if (!lastResults.length) $('#results').innerHTML = '<div class="empty">' + esc(head) + '</div>';
+          $('#notes').textContent = head + (lastResults.length ? ` · 已先显示 ${lastResults.length} 条` : '');
+        } catch (e) { /* 忽略 */ }
+      });
+      es.addEventListener('done', (ev) => {
+        if (!alive()) return;
+        let r = null;
+        try { r = JSON.parse(ev.data || '{}'); } catch (e) { r = null; }
+        // 不在这里 close：服务端紧接着还会补一条 facets，先关会把分面丢掉。
+        if (r) applyFinal(r); else finishSearch();
+      });
+      es.addEventListener('facets', (ev) => {
+        if (!alive()) return;
+        try {
+          const d = JSON.parse(ev.data || '{}');
+          if (d.facets) { lastFacets = d.facets; renderFacets(); renderResults(true); }
+        } catch (e) { /* 忽略 */ }
+        if (SEARCH_ES === es) { try { es.close(); } catch (e) { /* 忽略 */ } SEARCH_ES = null; }
+      });
+      es.onerror = () => {
+        if (!alive() || !SEARCH_ACTIVE) return;
+        try { es.close(); } catch (e) { /* 忽略 */ }
+        if (SEARCH_ES === es) SEARCH_ES = null;
+        // SSE 断开才走旧接口兜底；正常 done 会先关连接，不会触发这里。
+        fallbackSearch();
+      };
+      return;
+    }
+  }
+  // 浏览器不支持 EventSource：退回原来的完整搜索接口。
+  fallbackSearch();
+}
+
+// 用户主动停止：只结束这一轮工作，不把已经拿到的结果清掉。
+function cancelSearch() {
+  SEARCH_SEQ++;
+  SEARCH_ACTIVE = false;
+  SEARCH_FALLBACK = null;
+  if (SEARCH_ES) { try { SEARCH_ES.close(); } catch (e) { /* 忽略 */ } SEARCH_ES = null; }
+  if (SEARCH_PROG_TIMER) { clearTimeout(SEARCH_PROG_TIMER); SEARCH_PROG_TIMER = null; }
+  $('#go').disabled = false;
+  $('#go').textContent = '搜索';
+  if (lastResults.length) {
+    SEARCH_PAGES = [lastResults.slice()];
+    searchPage = 1;
+    searchNoMore = false;
+    $('#resCount').textContent = `${lastResults.length} 条（已停止，先保留这些）`;
+    $('#notes').textContent = `已停止搜索，保留已经找到的 ${lastResults.length} 条`;
+    renderResults(true);
+  } else {
+    $('#notes').textContent = '已停止搜索';
+    $('#results').innerHTML = '<div class="empty">已停止搜索，换个片名再试</div>';
+  }
+}
+
+/* ---------------- 纠错提示条 ---------------- */
+function renderFixBar(r, q, nofix) {
+  const bar = $('#fixbar');
+  if (!bar) return;
+
+  // 资源站掉线：给个明确出路，别让人对着「未登录」三个字发呆
+  if ((r.notes || []).some((n) => /资源站未登录/.test(n))) {
+    bar.style.display = 'flex';
+    bar.innerHTML = `<span class="fb-i">!</span>
+      <span class="grow">资源站的登录过期了，先去重新登录一下，回来再搜就有结果了</span>
+      <button class="ghost sm" id="siteLogin">打开登录页</button>`;
+    const b = $('#siteLogin');
+    if (b) b.onclick = () => { window.open('/setup.html', '_blank'); };
+    return;
+  }
+
+  // 「按原词再搜」：告诉用户原词确实没结果，并给一条退回去的路
+  if (nofix) {
+    if (!lastResults.length) {
+      const prev = lastCorrected;
+      bar.style.display = 'flex';
+      bar.innerHTML = `<span class="fb-i">✎</span>
+        <span class="grow">按原词「<b>${esc(q)}</b>」搜了，确实没有结果${prev ? `；改回「<b>${esc(prev.to)}</b>」能搜到` : ''}</span>
+        ${prev ? `<button class="ghost sm" id="fixBack">用「${esc(prev.to)}」搜</button>` : ''}`;
+      const bk = $('#fixBack');
+      if (bk) bk.onclick = () => { $('#q').value = prev.to; doSearch(prev.to); };
+      return;
+    }
+    bar.style.display = 'none';
+    return;
+  }
+
+  const alt = (r.suggest || []).filter((x) => !r.corrected || x.name !== r.corrected.to).slice(0, 4);
+  if (!r.corrected && !alt.length) { bar.style.display = 'none'; return; }
+
+  let html = '';
+  if (r.corrected) {
+    const c = r.corrected;
+    html += `<span class="fb-i">✎</span>
+      <span class="grow">没搜到「<b>${esc(q)}</b>」，已按「<b>${esc(c.to)}</b>」${c.year ? '(' + c.year + ')' : ''} 找到 ${(r.items || []).length} 条
+      <span style="color:var(--sub)">· ${esc(c.why || '')}</span></span>
+      <button class="ghost sm" id="fixOrig">按原词再搜</button>`;
+  } else {
+    html += `<span class="fb-i">?</span>
+      <span class="grow">没直接命中，你可能在找下面这几个</span>`;
+  }
+  bar.style.display = 'flex';
+  bar.innerHTML = html;
+
+  if (alt.length) {
+    const sug = document.createElement('div');
+    sug.className = 'sug';
+    sug.style.flexBasis = '100%';
+    sug.innerHTML = `<span style="opacity:.8">${r.corrected ? '也可能在找：' : ''}</span>`
+      + alt.map((s) => `<span class="chip" data-alt="${esc(s.name)}">${esc(s.name)}${s.year ? '<em>' + s.year + '</em>' : ''}</span>`).join('');
+    bar.appendChild(sug);
+    sug.querySelectorAll('.chip[data-alt]').forEach((c2) => {
+      c2.onclick = () => { $('#q').value = c2.dataset.alt; curZy = ''; doSearch(c2.dataset.alt); };
+    });
+  }
+  const o = $('#fixOrig');
+  if (o) o.onclick = () => doSearch(q, { nofix: true });
+}
+
+/* ---------------- 最近搜索（按账号） ---------------- */
+// 搜索词是个人痕迹：同一台电脑换账号登录，不能把上一个人搜过的片名留在下面。
+// 老版本是全家共用一把 wb-recent-q，升级后第一个登录的账号认领一次，其他人从空的开始。
+var REC_KEY_BASE = 'wb-recent-q';
+function recQKey() { return ME_UID ? REC_KEY_BASE + '-' + ME_UID : REC_KEY_BASE + '-local'; }
+function getRecent() {
+  const k = recQKey();
+  try {
+    const a = JSON.parse(localStorage.getItem(k) || '[]');
+    if (Array.isArray(a) && a.length) return a;
+    if (ME_UID) {
+      const old = JSON.parse(localStorage.getItem(REC_KEY_BASE) || '[]');
+      if (Array.isArray(old) && old.length) {
+        const cut = old.slice(0, 8);
+        localStorage.setItem(k, JSON.stringify(cut));
+        return cut;
+      }
+    }
+    return Array.isArray(a) ? a : [];
+  } catch (e) { return []; }
+}
+function pushRecent(q) {
+  const a = getRecent().filter((x) => x !== q);
+  a.unshift(q);
+  try { localStorage.setItem(recQKey(), JSON.stringify(a.slice(0, 8))); } catch (e) { /* 忽略 */ }
+  renderRecent();
+}
+
+// 搜索空态：不要一张空白卡片配两千像素黑地。
+// 给出三个真能搜到的示例词，并把最近搜索一起摆出来，点一下就搜。
+function searchIdleHtml() {
+  const hot = ['流浪地球', '沙丘', '奥本海默'];
+  return `<div class="search-idle">
+    <div class="sidle-t">输入片名开始搜索</div>
+    <div class="sidle-sub">支持中文名、英文名、带上年份更准</div>
+    <div class="sidle-row"><span class="sidle-l">试试</span>${hot.map((x) => `<button class="chip" data-hq="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <div class="sidle-row sidle-recent"><span class="sidle-l">最近</span><span id="sidleRecent"></span></div>
+  </div>`;
+}
+function bindSearchIdle() {
+  const box = $('#results');
+  if (!box) return;
+  box.querySelectorAll('[data-hq]').forEach((b) => {
+    b.onclick = () => { $('#q').value = b.dataset.hq; doSearch(b.dataset.hq); };
+  });
+  const rec = $('#sidleRecent');
+  if (!rec) return;
+  const a = getRecent().slice(0, 5);
+  const row = rec.closest('.sidle-recent');
+  if (row) row.style.display = a.length ? '' : 'none';
+  rec.innerHTML = a.length
+    ? a.map((q) => `<button class="chip" data-hq="${esc(q)}">${esc(q)}</button>`).join('')
+    : '';
+  rec.querySelectorAll('[data-hq]').forEach((b) => {
+    b.onclick = () => { $('#q').value = b.dataset.hq; doSearch(b.dataset.hq); };
+  });
+}
+function renderSearchIdle() {
+  const res = $('#results');
+  const go = $('#go');
+  if (!res || lastQuery || (go && go.disabled)) return;
+  res.innerHTML = searchIdleHtml();
+  bindSearchIdle();
+}
+function searchSkeletonHtml() {
+  return '<div class="sklist">' + Array.from({ length: 4 }, () => '<div class="skrow"><i></i><span><b></b><em></em></span></div>').join('') + '</div>';
+}
+function renderRecent() {
+  const a = getRecent();
+  if (!a.length) { $('#recent').innerHTML = ''; return; }
+  $('#recent').innerHTML = `<span class="rl">最近</span>`
+    + a.map((q) => `<span class="chip" data-q="${esc(q)}">${esc(q)}</span>`).join('')
+    + `<span class="chip" data-clear="1" style="opacity:.65">清空</span>`;
+  $('#recent').querySelectorAll('.chip').forEach((c) => {
+    c.onclick = () => {
+      if (c.dataset.clear) { try { localStorage.removeItem(recQKey()); } catch (e) { /* 忽略 */ } renderRecent(); return; }
+      $('#q').value = c.dataset.q; curZy = ''; doSearch(c.dataset.q);
+    };
+  });
+}
+
+function rowHtml(x, i) {
+  const isPan = x.kind === 'pan';
+  const dup = x.dup || null;
+  const tags = [];
+  if (x.source && x.source !== '资源站') tags.push(`<span class="tag src">${esc(x.source)}</span>`);
+  tags.push(`<span class="tag">${esc(x.quality || '其他')}</span>`);
+  if (x.sub) tags.push(`<span class="tag g">${esc(x.sub)}</span>`);
+  if (x.timeText) tags.push(`<span class="tag n">${esc(x.timeText)}</span>`);
+  if (dup && dup.level === 'same') {
+    const h = (dup.hits || [])[0] || {};
+    const sz = Number(h.size) || 0;
+    tags.push(`<span class="tag r" title="库里已有：${esc(h.name || '')}${sz ? ' · ' + fmt(sz) : ''}">库里已有${h.res ? ' ' + esc(h.res) : ''}${sz ? ' · ' + fmt(sz) : ''}</span>`);
+  } else if (dup && dup.level === 'version') {
+    const h = (dup.hits || [])[0] || {};
+    const sz = Number(h.size) || 0;
+    tags.push(`<span class="tag w" title="库里已有：${esc(h.name || '')}${sz ? ' · ' + fmt(sz) : ''}">库里已有${dup.exactYear ? (h.res ? ' ' + esc(h.res) : '') : (h.year ? ' ' + esc(h.year) + ' 版' : '别的版本')}${sz ? ' · ' + fmt(sz) : ''}</span>`);
+  }
+  const seedTxt = Number.isFinite(Number(x.seeders)) ? ` · 做种 ${x.seeders}` : '';
+  const meta = isPan
+    ? `${esc(x.panPlatform || x.source)} · 网盘直链${x.canSave === false ? '（需自行打开）' : ''}`
+    : `${x.sizeText || fmt(x.size)}${seedTxt} · ${esc(x.source)}`;
+  // 只按「同一部作品」给播放：同片同年（画质不同也行）才直接播库里那份；
+  // 年份对不上（比如库里有 2025 版、这行是 2021 版）或只是同名，就老老实实给「入库」。
+  const hit = dup ? ((dup.hits || [])[0] || null) : null;
+  const playable = !!(hit && hit.id && (dup.level === 'same' || (dup.level === 'version' && dup.exactYear)));
+  const qpBtn = `<button class="ghost sm" data-qp="${i}" title="${isPan ? '转存后自动起播，不用管队列' : '入库后自动起播，不用管队列'}">⚡ ${isPan ? '转存并播' : '入库并播'}</button>`;
+  // 夸克/百度/迅雷/天翼这类网盘只能展示，系统没法代转存：给「打开链接」，别给会失败的转存钮
+  const panReadOnly = isPan && x.canSave === false;
+  const openBtn = `<a class="ghost sm" href="${esc(x.panUrl || '#')}" target="_blank" rel="noopener">打开链接</a>`;
+  const btn = panReadOnly ? openBtn
+    : playable
+      ? `<button class="sm" data-lib="${i}" title="库里已有：${esc(hit.name || '')}${Number(hit.size) ? ' · ' + fmt(hit.size) : ''}；点播放的是库里这份，不是这条磁力">▶ 播库里已有${hit.res ? ' ' + esc(hit.res) : ''}</button>`
+        + `<button class="ghost sm" data-i="${i}">仍要下</button>`
+      : `<button class="sm" data-i="${i}">${isPan ? '转存' : '入库'}</button>` + qpBtn;
+  return `<div class="row">
+    ${x.poster ? `<img class="poster" src="${esc(x.poster)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.style.display='none'">` : ''}
+    <div class="grow">
+      <div class="t" title="${esc(x.title)}">${esc(x.title)}</div>
+      <div class="m">${tags.join('')}${meta}</div>
+    </div>
+    <div class="racts">${btn}</div>
+  </div>`;
+}
+
+// ---------------- 置顶作品卡（资源站 type=8）：海报 / 评分 / 季数切换 ----------------
+function workCardTopHtml() {
+  const c = lastWorkCard;
+  if (!c || !c.id) return '';
+  const dirLabel = { mv: '电影', tv: '剧集', ac: '动画', na: '作品' }[c.dir] || '作品';
+  const rates = [];
+  // 评分只接受 0~10 的合法数字，异常值（比如数组被拼成 "7.26.96.7"）直接不显示
+  const rateOf = (v) => { const n = Number(v); return v && Number.isFinite(n) && n > 0 && n <= 10 ? esc(v) : ''; };
+  const rateDb = rateOf(c.rateDb), rateIm = rateOf(c.rateIm), rateMy = rateOf(c.rateMy);
+  if (rateDb) rates.push(`<span class="wrate"><span>豆瓣</span><b>${rateDb}</b></span>`);
+  if (rateIm) rates.push(`<span class="wrate"><span>IMDb</span><b>${rateIm}</b></span>`);
+  if (rateMy) rates.push(`<span class="wrate"><span>猫眼</span><b>${rateMy}</b></span>`);
+  const info = String(c.info || '').split('/').map((x) => x.trim()).filter(Boolean).slice(0, 4)
+    .map((t) => `<span class="tag n">${esc(t)}</span>`).join('');
+  const poster = c.poster ? `/api/poster?u=${encodeURIComponent(c.poster)}` : '';
+  const seasons = lastSeasons || [];
+  const curName = (seasons.find((s) => s.id === workCardSeason) || {}).name || '';
+  let seasonHtml = '';
+  if (seasons.length > 1) {
+    const label = workLabel || '季';
+    const opts = seasons.map((s) => `<option value="${esc(s.id)}"${s.id === workCardSeason ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
+    seasonHtml = `<div class="wseason"><span class="wslabel">${esc(label)}</span>
+      <select id="seasonSel" class="wsel">${opts}</select>
+      <span class="wscount">共 ${seasons.length} ${esc(label)}</span></div>`;
+  }
+  return `<div class="wtop" data-wid="${esc(c.id)}" data-wdir="${esc(c.dir)}">
+    <div class="wtoposter" style="background:linear-gradient(150deg,hsl(210 30% 34%),hsl(250 32% 20%))">
+      <span class="wtop-ph">${esc(String(c.title || '影').slice(0, 2))}</span>
+      ${poster ? `<img src="${esc(poster)}" referrerpolicy="no-referrer" loading="lazy" alt="" onerror="this.style.display='none'">` : ''}
+    </div>
+    <div class="wtmain">
+      <div class="wtline"><span class="wtype ${esc(c.dir || 'na')}">${esc(dirLabel)}</span>
+        <h3 class="wtop-title" title="点开作品详情">${esc(c.title)}</h3>
+        ${c.year ? `<span class="wyear">${esc(c.year)}</span>` : ''}${rates.join('')}</div>
+      <div class="wtags">${info}</div>
+      ${c.zhuyan ? `<div class="wcrew">主演：${esc(String(c.zhuyan).slice(0, 60))}</div>` : ''}
+      ${seasonHtml}
+      ${curName ? `<div class="wscur">当前：${esc(curName.replace(/^\[[^\]]+\]\s*/, ''))}</div>` : ''}
+    </div>
+    <div class="wtacts"><button class="ghost sm wtop-detail" title="打开这个作品的详情页">查看详情 ›</button></div>
+  </div>`;
+}
+
+// 点某一季/某一部：按季名取该季资源 + 用 dir/id 取该季自己的作品卡信息，
+// 当前页局部替换（标题/海报/评分/详情按钮一起换），不跳走、不重跑整页搜索。
+async function switchSeason(id) {
+  const s = (lastSeasons || []).find((x) => x.id === id && x.id);
+  if (!s || seasonLoading) return;
+  SEASON_SELECT_HOLD = false;   // 用户已经选定，后续由本次切季的强重绘接管
+  seasonLoading = true;
+  // 令牌快照：切季请求在途期间若用户换了词（SEARCH_SEQ 递增），结果一律丢弃，
+  // 否则这一季的旧词条目会被写回新搜索的 lastResults 造成串台。
+  const mySeq = SEARCH_SEQ, myQuery = lastQuery;
+  const seasonAlive = () => mySeq === SEARCH_SEQ && myQuery === lastQuery;
+  const oldSeason = workCardSeason, oldCard = lastWorkCard;
+  workCardSeason = id;
+  const name = s.name.replace(/^\[[^\]]+\]\s*/, '').trim();
+  const dir = s.workDir || (lastWorkCard && lastWorkCard.dir) || '';
+  const box = $('#results');
+  if (box) box.classList.add('noanim');
+  const oldItems = lastResults, oldPages = SEARCH_PAGES, oldPage = searchPage, oldNoMore = searchNoMore, oldTotal = searchTotalPages;
+  // 先把卡片标题/当前项切过去，给出即时反馈，资源慢慢补
+  lastSeasons.forEach((x) => { x.current = x.id === id; });
+  if (r_card(name, dir, id)) lastWorkCard = r_card(name, dir, id);
+  // 用户已经选完（原生下拉此时已收起），这次重画要强制，不能因为 select 仍持有焦点就挂起。
+  renderResults(true, true); workCardTopBind();
+  $('#notes').textContent = `正在取「${name}」的资源…`;
+  try {
+    const url = '/api/season-resources?name=' + encodeURIComponent(name)
+      + '&dir=' + encodeURIComponent(dir) + '&id=' + encodeURIComponent(id);
+    const r = await api('GET', url);
+    if (!seasonAlive()) return;   // 换词了：这一季的结果作废，别污染新搜索
+    const items = (r && r.items) || [];
+    // 切到一部没有资源的季，不要把当前已有结果清成 0 条。
+    // 之前这里直接把 lastResults 换成空数组，用户看到的就是“点一下变空页”。
+    if (!items.length) {
+      workCardSeason = oldSeason;
+      lastWorkCard = oldCard;
+      lastSeasons.forEach((x) => { x.current = x.id === oldSeason; });
+      $('#notes').textContent = `「${name}」这一部暂时没有资源，先保留刚才的结果`;
+      toast(`「${name}」这一部暂时没有资源，已保留刚才的结果`);
+      renderResults(true, true);
+      workCardTopBind();
+      return;
+    }
+    // 后端返回了这一季自己的作品卡就用它，标题/海报/评分/主演全跟着切
+    if (r && r.card && r.card.id) lastWorkCard = r.card;
+    lastResults = items;
+    SEARCH_PAGES = [items.slice()];
+    searchPage = 1;
+    searchNoMore = true;
+    searchTotalPages = 1;
+    $('#resCount').textContent = `${name} · ${items.length} 条`;
+    $('#notes').textContent = `已切到「${name}」 · ${items.length} 条资源`;
+    renderResults(true, true);
+    workCardTopBind();
+  } catch (e) {
+    if (!seasonAlive()) return;   // 换词了：连回滚都不要做，否则把旧词结果写回新搜索
+    workCardSeason = oldSeason; lastWorkCard = oldCard;
+    lastSeasons.forEach((x) => { x.current = x.id === oldSeason; });
+    lastResults = oldItems; SEARCH_PAGES = oldPages; searchPage = oldPage;
+    searchNoMore = oldNoMore; searchTotalPages = oldTotal;
+    toast('这一季的资源没取到：' + e.message);
+    renderResults(true, true);
+    workCardTopBind();
+  } finally {
+    seasonLoading = false;
+    const selNow = $('#seasonSel');
+    if (selNow) selNow.disabled = false;   // 请求期间锁住下拉，避免请求回来时把用户刚打开的下拉顶掉
+    if (box) box.classList.remove('noanim');
+  }
+}
+
+// 切季即时反馈：先按季名造一张临时卡，等后端返回真实卡再替换（海报/评分以真实卡为准）
+function r_card(name, dir, id) {
+  const clean = String(name || '').replace(/^\[[^\]]+\]\s*/, '').trim();
+  return {
+    title: clean,
+    year: Number((clean.match(/(19|20)\d{2}/) || [])[0]) || 0,
+    dir: dir || (lastWorkCard && lastWorkCard.dir) || 'tv',
+    id: id || '',
+    info: '', ename: '', daoyan: '', bianju: '', zhuyan: '',
+    rateDb: '', rateIm: '', rateMy: '',
+    poster: (dir && id) ? `https://s.tutu.pm/img/${dir}/${id}/256.webp` : '',
+  };
+}
+
+// 绑定作品卡：点标题/海报/详情按钮 → 打开详情；季数下拉 → 切季
+function workCardTopBind() {
+  const sel = $('#seasonSel');
+  if (sel) {
+    // 切季请求在途时锁住下拉：否则用户再打开下拉，请求回来重绘会把它关掉。
+    sel.disabled = seasonLoading;
+    sel.onchange = () => switchSeason(sel.value);
+  }
+  const top = $('#results .wtop');
+  if (!top) return;
+  const id = top.dataset.wid, dir = top.dataset.wdir;
+  const open = () => openDetailFrom(top, id, dir, (lastWorkCard && lastWorkCard.title) || '');
+  const title = top.querySelector('.wtop-title');
+  const poster = top.querySelector('.wtoposter');
+  const detail = top.querySelector('.wtop-detail');
+  if (title) title.onclick = open;
+  if (poster) poster.onclick = open;
+  if (detail) detail.onclick = open;
+}
+
+// 季数下拉关掉/失焦后，把刚才挂起的资料或分面重绘补上。
+// 不能只监听 focus：原生 select 弹层打开时，某些浏览器/自动化环境会把焦点交给 BODY。
+function flushSeasonRerenderSoon() {
+  setTimeout(() => {
+    if (!SEASON_RERENDER_PENDING || seasonSelectBusy()) return;
+    SEASON_RERENDER_PENDING = false;
+    renderResults(true);
+  }, 160);
+}
+document.addEventListener('pointerdown', (ev) => {
+  const t = ev.target;
+  if (t && t.closest && t.closest('#seasonSel')) { SEASON_SELECT_HOLD = true; return; }
+  if (!SEASON_SELECT_HOLD) return;
+  // 点外面临近关闭下拉：先释放锁，再补画晚到的资料。
+  SEASON_SELECT_HOLD = false;
+  flushSeasonRerenderSoon();
+}, true);
+document.addEventListener('click', (ev) => {
+  const t = ev.target;
+  if (!seasonLoading && t && t.closest && t.closest('#seasonSel')) SEASON_SELECT_HOLD = true;
+}, true);
+document.addEventListener('change', (ev) => {
+  if (ev.target && ev.target.id === 'seasonSel') SEASON_SELECT_HOLD = false;
+}, true);
+document.addEventListener('focusout', (ev) => {
+  const t = ev.target;
+  if (!t || t.id !== 'seasonSel') return;
+  SEASON_SELECT_HOLD = false;
+  flushSeasonRerenderSoon();
+}, true);
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape' || !SEASON_SELECT_HOLD) return;
+  SEASON_SELECT_HOLD = false;
+  flushSeasonRerenderSoon();
+}, true);
+
+function visibleResults() {
+  // 不再按类型 / 年份筛选；网盘分享页 115 离线不认，任何来源残留的 pan 条目一律不显示。
+  return (lastResults || []).filter((x) => !x || x.kind !== 'pan');
+}
+
+function bindResultBtns() {
+  const box = $('#results');
+  bindPersonLinks(box);
+  box.querySelectorAll('button[data-i]').forEach((b) => {
+    b.onclick = () => grab(lastResults[+b.dataset.i], b);
+  });
+  box.querySelectorAll('button[data-lib]').forEach((b) => {
+    const x = lastResults[+b.dataset.lib] || {};
+    const h = ((x.dup || {}).hits || [])[0] || {};
+    b.onclick = () => { if (h.id) playItem(String(h.id), String(h.dir || ''), String(h.name || x.title)); };
+  });
+  box.querySelectorAll('button[data-qp]').forEach((b) => {
+    b.onclick = () => quickPlay(lastResults[+b.dataset.qp], b);
+  });
+  box.querySelectorAll('button[data-gt]').forEach((b) => {
+    b.onclick = () => {
+      const k = b.dataset.gt;
+      if (openGrp.has(k)) openGrp.delete(k); else openGrp.add(k);
+      renderResults();
+    };
+  });
+  box.querySelectorAll('button[data-gsub]').forEach((b) => {
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = '订阅中';
+      try {
+        const r = await api('POST', '/api/subs', {
+          title: b.dataset.gsub,
+          year: Number(b.dataset.gyear) || undefined,
+          dir: b.dataset.gdir || undefined,
+        });
+        if (r.ok) {
+          toast(`已订阅「${b.dataset.gsub}」，有新集自动进库（在「追更」分区里看）`);
+          b.textContent = '已订阅';
+          loadSubs();
+        } else {
+          toast(r.msg || '订阅失败');
+          b.disabled = false; b.textContent = '订阅追更';
+        }
+      } catch (e) {
+        toast('订阅失败：' + e.message);
+        b.disabled = false; b.textContent = '订阅追更';
+      }
+    };
+  });
+  const rst = $('#fReset');
+  if (rst) rst.onclick = () => { curType = ''; curYear = ''; renderFacets(); renderResults(); };
+}
+
+/* ---------------- 傻瓜式看片：入库即播，不用再回队列里找 ---------------- */
+let QP_ID = null;
+let qpEl = null;
+
+// 把一长串片名洗干净：去掉年份括号、画质/编码/原盘这些词，只留能搜的片名
+function cleanQuery(s) {
+  return String(s || '')
+    .replace(/\.(iso|mkv|mp4|m2ts|ts)$/i, '')
+    .replace(/\s*[\(（]\d{4}[\)）]\s*/g, ' ')
+    .replace(/(4k|2160p|1080p|720p|原盘|remux|uhd|hdr|dv|dovi|杜比视界|蓝光|h265|hevc|x265|10bit|60fps|blu-ray|bluray|web-dl|webdl|atmos|truehd|dts|ddp|aac|flac|eac3|imax|v2|v3|国语配音|中文字幕|简繁英|简繁|简体|繁体)/gi, ' ')
+    .replace(/[\[\]【】]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function qpBox() {
+  if (qpEl) return qpEl;
+  qpEl = document.createElement('div');
+  qpEl.id = 'qpBox';
+  qpEl.style.cssText = 'position:fixed;left:50%;bottom:7%;transform:translateX(-50%);z-index:9000;display:none;'
+    + 'min-width:280px;max-width:78vw;padding:.9rem 1.1rem;border-radius:14px;'
+    + 'background:rgba(22,24,30,.95);border:1px solid rgba(255,255,255,.12);'
+    + 'box-shadow:0 12px 40px rgba(0,0,0,.45);color:#e9ecf3;font-size:.9rem;line-height:1.5';
+  qpEl.innerHTML = '<div class="qpt" style="font-weight:600;margin-bottom:.3rem"></div>'
+    + '<div class="qpm" style="color:#9aa3b2"></div>'
+    + '<div class="qpb" style="height:3px;border-radius:3px;background:rgba(255,255,255,.12);margin-top:.55rem;overflow:hidden">'
+    + '<i style="display:block;height:100%;width:0;background:#5b8cff;transition:width .3s"></i></div>';
+  document.body.appendChild(qpEl);
+  return qpEl;
+}
+function qpShow(title, pct, msg) {
+  const el = qpBox();
+  el.style.display = 'block';
+  el.querySelector('.qpt').textContent = title || '';
+  el.querySelector('.qpm').textContent = msg || '';
+  const bar = el.querySelector('.qpb');
+  bar.style.display = pct > 0 ? 'block' : 'none';
+  el.querySelector('.qpb i').style.width = Math.max(0, Math.min(100, pct)) + '%';
+}
+function qpHide() { if (qpEl) qpEl.style.display = 'none'; }
+
+async function quickPlay(item, btn) {
+  if (!item || !item.title) return;
+  const label = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '准备中'; }
+  QP_ID = 'submitting';
+  qpShow(item.title, 0, '正在提交给 115…');
+  let r = null;
+  const payload = {
+    q: item.q || item.title,
+    magnet: item.noIso ? '' : (item.magnet || ''),
+    siteId: item.noIso ? '' : (item.siteId || ''),
+    panUrl: item.noIso ? '' : (item.panUrl || ''),
+    title: item.noIso ? (item.q || item.title) : item.title,
+    quality: item.quality, size: item.size, hash: item.hash,
+    files: item.files, pText: item.pText,
+    noIso: item.noIso !== false,
+  };
+  try {
+    r = await api('POST', '/api/play-now', payload);
+  } catch (e) {
+    QP_ID = null; qpHide(); toast('准备失败：' + e.message);
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    return;
+  }
+  // 没完全同名时先让用户确认，避免点开就播一个不相干的片子
+  if (!r.ok && r.needConfirm) {
+    const p = r.pick || {};
+    const yes = await confirmBox({
+      title: '没有完全同名的资源',
+      rows: [['你要找', item.q || item.title], ['最接近', p.title || '未知'], ['画质', p.quality || '未知']],
+      note: '这不是完全同名。确认后仍会按这个最接近的结果去播放；不确定就取消，换个准确片名再搜。',
+      okText: '仍要播放',
+    });
+    if (!yes) {
+      QP_ID = null; qpHide();
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      return;
+    }
+    payload.allowApprox = true;
+    try { r = await api('POST', '/api/play-now', payload); } catch (e) {
+      QP_ID = null; qpHide(); toast('准备失败：' + e.message);
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      return;
+    }
+  }
+  if (!r.ok) {
+    QP_ID = null; qpHide();
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    if (r.onlyIso || /原盘|ISO|BDMV/.test(r.msg || '')) {
+      await confirmBox({
+        title: '这个版本浏览器播不了',
+        rows: [['文件', r.pick || item.title], ['原因', '原盘镜像（ISO / BDMV）浏览器没有对应解码']],
+        note: '这类片请到「网易爆米花」里看；普通的 4K / 1080P 版本仍然可以在这里播。',
+        okText: '知道了',
+      });
+    } else {
+      toast(r.msg || '没找到能播的版本');
+    }
+    return;
+  }
+
+  const id = r.id;
+  QP_ID = id;
+  const t0 = Date.now();
+  const LIMIT = 9000;           // 9 秒还没起播就转后台
+  const tick = async () => {
+    if (QP_ID !== id) return;
+    let p = null;
+    try { p = await api('GET', '/api/play-now/poll?id=' + encodeURIComponent(id)); } catch (e) { p = null; }
+    if (p && p.stage === 'ready') {
+      QP_ID = null; qpHide();
+      toast('已就绪，开始播放');
+      playItem(String(p.itemId), String(p.dir || ''), String(p.title || item.title));
+      loadQueue(); startWatch();
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      return;
+    }
+    if (p && p.stage === 'gone') {
+      QP_ID = null; qpHide();
+      toast(p.msg || '这条已经不在队列里了');
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      return;
+    }
+    if (p && p.stage === 'unsupported') {
+      QP_ID = null; qpHide();
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      const yes = await confirmBox({
+        title: '这个版本浏览器播不了',
+        rows: [['文件', p.title || item.title], ['原因', p.msg || '原盘 / 杜比视界没有可转码的流']],
+        note: '这类片请到「网易爆米花」里看；普通的 4K / 1080P 版本仍然可以在这里播。',
+        okText: '知道了',
+      });
+      if (yes) { /* 只是告知，不做「换个版本」的自动重搜 */ }
+      return;
+    }
+    const pct = (p && p.percent) || 0;
+    const msg = p && p.stage === 'download' ? `115 正在下载 · ${Math.round(pct)}%`
+      : p && p.stage === 'queue' ? '115 正在接单…'
+      : '115 已下完，正在归档进影视库…';
+    qpShow(item.title, pct, msg);
+    if (Date.now() - t0 >= LIMIT) {
+      QP_ID = null; qpHide();
+      toast('已转后台继续跑，好了我在这儿提示你，不用去队列里查');
+      loadQueue(); startWatch();
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      return;
+    }
+    setTimeout(tick, 700);
+  };
+  setTimeout(tick, 400);
+}
+
+let WATCH_T = null;
+function startWatch() {
+  const run = async () => {
+    let r = null;
+    try { r = await api('GET', '/api/play-now/watch'); } catch (e) { return; }
+    let seen = [];
+    try { seen = JSON.parse(localStorage.getItem('qpSeen') || '[]'); } catch (e) { seen = []; }
+    if (!(seen instanceof Array)) seen = [];
+    // 只推「已经真正入库」的片；还在下载/归档的不要提前喊「可以看了」
+    const fresh = ((r && r.items) || []).filter((x) => {
+      if (!x.itemId || x.iso) return false;
+      if (x.state && x.state !== 'done') return false;
+      const key = String(x.id || x.title || '');
+      return key && !seen.includes(key);
+    });
+    if (!fresh.length) return;
+    const x = fresh[0];
+    const key = String(x.id || x.title || '');
+    seen.push(key);
+    try { localStorage.setItem('qpSeen', JSON.stringify(seen.slice(-100))); } catch (e) { /* 忽略 */ }
+    qpBanner(x);
+    // 有新片落地就顺手把影视库重算一遍：不然「本工具入库」「电影」这些计数还是昨天的旧快照
+    loadLibrary(true);
+  };
+  run();
+  if (!WATCH_T) WATCH_T = setInterval(run, 20000);
+}
+
+// 进下载列表就算已读：把当前所有「可看」项一次记进 qpSeen，之后轮询不再反复弹。
+async function markQuickRead() {
+  try {
+    const r = await api('GET', '/api/play-now/watch');
+    let seen = [];
+    try { seen = JSON.parse(localStorage.getItem('qpSeen') || '[]'); } catch (e) { seen = []; }
+    if (!(seen instanceof Array)) seen = [];
+    ((r && r.items) || []).forEach((x) => {
+      const key = String((x && (x.id || x.title)) || '');
+      if (key && !seen.includes(key)) seen.push(key);
+    });
+    try { localStorage.setItem('qpSeen', JSON.stringify(seen.slice(-120))); } catch (e) { /* 忽略 */ }
+    const stack = document.getElementById('qpStack');
+    if (stack) stack.remove();
+  } catch (e) { /* 忽略 */ }
+}
+
+function qpBanner(x) {
+  // 以前每条都是 position:fixed 钉在同一个位置，两条一起来就叠成一坨、还盖住搜索框。
+  // 现在统一塞进底部一个竖排容器：一条一行，最多留 3 条，旧的自动让位。
+  let stack = document.getElementById('qpStack');
+  if (!stack) {
+    stack = document.createElement('div');
+    stack.id = 'qpStack';
+    stack.className = 'qp-stack';
+    document.body.appendChild(stack);
+  }
+  if (stack.querySelector('[data-qp="' + String(x.id || x.title) + '"]')) return;   // 同一部别重复弹
+  while (stack.children.length >= 3) stack.removeChild(stack.firstChild);
+
+  const el = document.createElement('div');
+  el.className = 'qp-item';
+  el.dataset.qp = String(x.id || x.title || '');
+  const t = document.createElement('span');
+  t.textContent = `《${x.title}》可以看了`;
+  const b = document.createElement('button');
+  b.className = 'sm'; b.textContent = '▶ 播放';
+  b.onclick = () => { playItem(String(x.itemId), String(x.dir || ''), String(x.title || '')); el.remove(); };
+  const c = document.createElement('button');
+  c.className = 'ghost sm'; c.textContent = '稍后';
+  c.onclick = () => el.remove();
+  el.appendChild(t); el.appendChild(b); el.appendChild(c);
+  stack.appendChild(el);
+  setTimeout(() => { if (el.parentNode) el.remove(); }, 10000);
+}
+setTimeout(startWatch, 2500);
+
+function seasonSelectBusy() {
+  const sel = document.querySelector('#results #seasonSel');
+  return !!(sel && (SEASON_SELECT_HOLD || document.activeElement === sel || sel.matches(':focus')));
+}
+
+function renderResults(soft, hard) {
+  // 季数下拉是浏览器原生 select：它开着的时候一旦重建 #results，
+  // 原生弹层会立刻消失，用户得点第二次。资料/分面晚到、切季请求回来都会触发重绘，
+  // 所以这里先挂起，等下拉失焦或用户真的选完再补画。
+  if (!hard && seasonSelectBusy()) {
+    SEASON_RERENDER_PENDING = true;
+    return;
+  }
+  if (hard) SEASON_RERENDER_PENDING = false;
+  const box = $('#results');
+  if (box) box.classList.toggle('noanim', !!soft);
+  if (!lastResults.length) {
+    if (lastNoFix) {
+      $('#results').innerHTML = '<div class="empty">原词确实没有结果。<br><span style="color:var(--sub);font-size:.85rem">上面可以退回纠错后的片名，或者换个说法再试</span></div>';
+      return;
+    }
+    // 相近片名由上面的纠错条负责显示，这里只给提示，别重复
+    $('#results').innerHTML = '<div class="empty">没搜到'
+      + (lastSuggest.length ? '，上面列了几个最接近的片名，点一下就能搜' : '，作品库里也没找到相近的片名')
+      + '。<br><span style="color:var(--sub);font-size:.85rem">试试英文名、带上年份，或者换个说法</span></div>';
+    return;
+  }
+
+  const list = visibleResults();
+  $('#resCount').textContent = list.length === lastResults.length
+    ? `${list.length} 条`
+    : `${lastResults.length} 条中 ${list.length} 条`;
+
+  if (!list.length) {
+    $('#results').innerHTML = `<div class="empty">这个筛选下没有结果。<br>
+      <button class="ghost sm" id="fReset" style="margin-top:.7rem">看全部 ${lastResults.length} 条</button></div>`;
+    bindResultBtns();
+    return;
+  }
+
+  const groups = (lastFacets && (lastFacets.groups || []).length) ? lastFacets.groups : null;
+  let html = '';
+
+  if (groups && groups.length >= 1) {
+    // 按「作品」分堆：每堆一个标题（类型 / 片名 / 年份 / 条数）
+    // 年份新的排前面，但先让有豆瓣资料、有海报的作品占首屏；
+    // 像「凡人修仙传 更至178集」这种 1 条资源的零散条目，不该压着完整作品。
+    const groupYearOf = (g) => {
+      const gy = Number(g.year) || 0;
+      if (gy) return gy;
+      const hit = list.find((x) => x && x.groupKey === g.key && (Number(x.year) || 0));
+      return hit ? Number(hit.year) : 0;
+    };
+    const hasMetaOf = (g) => {
+      const gy = groupYearOf(g);
+      if (!gy) return false;
+      const mm = META_MAP[metaKey(g.label, gy)];
+      return !!(mm && mm.img && (!mm.year || String(mm.year) === String(gy)));
+    };
+    // 资源站是主源：只要这一组里有资源站条目，这组就排在有海报的磁力组前面。
+    // 但「资源站优先」不能压过片名相关性：搜《妈妈的朋友》时，
+    // 「善良妈妈的朋友2」只是包含关键词，真正的《妈妈的朋友》应该排在它前面。
+    const relOf = (g) => {
+      const nq = metaNorm(lastQuery);
+      const nl = metaNorm((g && g.label) || '');
+      if (!nq || !nl) return 0;
+      if (nl === nq) return 5;
+      if (nl.startsWith(nq)) {
+        const rest = nl.slice(nq.length);
+        return /^\d{0,4}(集|话|季|部|年|$)/.test(rest) ? 4 : 3;
+      }
+      return nl.includes(nq) ? 2 : 0;
+    };
+    const titleRel = (x) => {
+      const nq = metaNorm(lastQuery);
+      const nt = metaNorm((x && (x.title || x.name)) || '');
+      if (!nq || !nt) return 0;
+      if (nt === nq) return 5;
+      if (nt.startsWith(nq)) {
+        const rest = nt.slice(nq.length);
+        return /^\d{0,4}(集|话|季|部|年|$)/.test(rest) ? 4 : 3;
+      }
+      return nt.includes(nq) ? 2 : 0;
+    };
+    const hasResourceOf = (g) => list.some((x) => x && x.groupKey === g.key && x.source === '资源站');
+    const orderedGroups = groups.slice().sort((a, b) => {
+      const ar = hasResourceOf(a) ? 1 : 0;
+      const br = hasResourceOf(b) ? 1 : 0;
+      const al = relOf(a);
+      const bl = relOf(b);
+      if (al !== bl) return bl - al;
+      if (ar !== br) return br - ar;
+      const am = hasMetaOf(a) ? 1 : 0;
+      const bm = hasMetaOf(b) ? 1 : 0;
+      if (am !== bm) return bm - am;
+      const ay = groupYearOf(a);
+      const by = groupYearOf(b);
+      if (ay !== by) return by - ay;
+      return (Number(b.n) || 0) - (Number(a.n) || 0);
+    });
+    const byKey = new Map();
+    list.forEach((x) => {
+      const k = x.groupKey || '';
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(x);
+    });
+    orderedGroups.forEach((g) => {
+      const arr = byKey.get(g.key);
+      if (!arr || !arr.length) return;
+      byKey.delete(g.key);
+      // 组内也按片名贴合度排，不能先出现“妈妈的朋友的性感告白”，
+      // 真正的《妈妈的朋友》反而要往下翻才看得到。
+      arr.sort((a, b) => (titleRel(b) - titleRel(a))
+        || ((a.source === '资源站' ? 1 : 0) - (b.source === '资源站' ? 1 : 0)));
+      // 分组默认全部展开，不再按 collapse 隐藏下面的条目
+      html += '<div class="grp">'
+        + workCardHtml(g, arr, false)
+        + `<div class="grows">` + arr.map((x) => rowHtml(x, lastResults.indexOf(x))).join('') + '</div>'
+        + '</div>';
+    });
+    byKey.forEach((arr) => { html += arr.map((x) => rowHtml(x, lastResults.indexOf(x))).join(''); });
+  } else {
+    html = list.map((x) => rowHtml(x, lastResults.indexOf(x))).join('');
+  }
+
+  html += pagerHtml();
+  // 置顶作品卡在最前面：海报和季数跟资源一起出，不再「先散装后冒卡片」
+  $('#results').innerHTML = workCardTopHtml() + html;
+  bindResultBtns();
+  workCardTopBind();
+  if (groups) loadMetaFor(groups);   // 异步补作品资料，不阻塞搜索
+}
+
+/* ---------------- 搜索结果分页：页码 + 上一页 / 下一页 + 跳页 ---------------- */
+let SEARCH_PAGES = [];      // 已取到的每一页结果，[0] 就是第 1 页
+const SEARCH_PAGE_JOBS = new Map(); // 正在取的页：预取和手点下一页共用同一个请求，不再各发一遍
+let SEARCH_BATCH = 1;       // 一个前端页 = 源站的一页（不再把两批塞进一页）
+let searchPage = 1;         // 当前正在看第几页
+let searchNoMore = false;   // 源站后面没有了
+let searchBusy = false;     // 正在取页，防止连点
+let searchTotalPages = 0;   // 后端告诉的真实总页数；0 表示暂时只知道已加载页数
+
+function pagerHtml() {
+  const loaded = Math.max(1, SEARCH_PAGES.length);
+  const cur = searchPage;
+  const known = Number(searchTotalPages) || 0;
+  const total = Math.max(loaded, known);
+  // 一页也不藏翻页入口：站点总页数解析不准时，让用户仍可点「下一页」去源头取。
+  let nums = '';
+  if (total > 1) {
+    const shown = [];
+    for (let i = 1; i <= total; i++) {
+      // 页数很多时只画当前页附近的窗口 + 首尾，避免生成上千个按钮
+      if (i > 2 && i < total - 1 && Math.abs(i - cur) > 3) continue;
+      if (shown.length && i - shown[shown.length - 1] > 1) nums += '<span class="hint">…</span>';
+      const has = i <= loaded;
+      nums += `<button class="pg${i === cur ? ' on' : ''}" data-pg="${i}" title="${has ? '第 ' + i + ' 页' : '点开会去源站取第 ' + i + ' 页'}">${i}</button>`;
+      shown.push(i);
+    }
+  }
+  const hint = `第 ${cur} 页 · 本页 ${lastResults.length} 条 · 已加载 ${loaded} 页`
+    + (searchNoMore ? ' · 没有更多新内容了' : (SEARCH_ACTIVE ? ' · 等首屏结果收齐再翻页' : (loaded < total ? ' · 后面还有，点下一页继续取' : '')));
+  // 首屏还在 SSE 补结果时，分页数据（SEARCH_PAGES）还没定稿；
+  // 这时允许点下一页会拿到“第 1 页”并把页码和结果搅在一起，所以先禁用，收齐后再开。
+  const nextOff = !!SEARCH_ACTIVE;
+  return `<div class="resmore pager">
+    <button class="ghost sm" id="pgPrev"${cur <= 1 ? ' disabled' : ''}>‹ 上一页</button>
+    ${nums ? `<div class="pgnums">${nums}</div>` : ''}
+    <button class="ghost sm" id="pgNext"${nextOff ? ' disabled' : ''} title="${nextOff ? '等首屏结果收齐后再翻页' : '取下一页'}">下一页 ›</button>
+    ${total > 1 ? `<label class="pgjump">跳到 <input id="pgGoInput" class="num" type="number" min="1" max="${total}" value="${cur}"> 页</label><button class="ghost sm" id="pgGo"${nextOff ? ' disabled' : ''}>跳转</button>` : ''}
+    <span class="hint">${hint}</span>
+  </div>`;}
+
+function showSearchPage(p) {
+  searchPage = p;
+  lastResults = (SEARCH_PAGES[p - 1] || []).slice();
+  renderFacets();
+  renderResults();
+  const top = $('#results');
+  if (top) top.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// 首屏回来后不阻塞地预取后面几页：用户点「下一页」时多半已经就绪，点得快也只会等这一页。
+// 取到空页就停（源站真的没更多了），换词会作废这一轮的预取。
+let PREFETCH_SEQ = 0;
+function searchPageKey(p, q) {
+  return q + '|' + (curZy || '') + '|' + p;
+}
+// 同一个词、同一页只允许一个请求在飞：预取还没回来时用户点下一页，直接等它，不重复打源站。
+function fetchSearchPage(p, q) {
+  const key = searchPageKey(p, q);
+  const inflight = SEARCH_PAGE_JOBS.get(key);
+  if (inflight) return inflight;
+  const start = 1 + (p - 1) * SEARCH_BATCH;
+  const url = '/api/search?q=' + encodeURIComponent(q)
+    + (curZy ? '&zy=' + encodeURIComponent(curZy) : '')
+    + '&page=' + start + '&pages=' + SEARCH_BATCH;
+  const job = api('GET', url, null, { timeoutMs: 90000, noRetry: true, quiet: true })
+    .finally(() => { if (SEARCH_PAGE_JOBS.get(key) === job) SEARCH_PAGE_JOBS.delete(key); });
+  SEARCH_PAGE_JOBS.set(key, job);
+  return job;
+}
+function putSearchPage(p, items) {
+  while (SEARCH_PAGES.length < p - 1) SEARCH_PAGES.push([]);
+  SEARCH_PAGES[p - 1] = items;
+}
+async function prefetchSearchPages(q) {
+  const seq = ++PREFETCH_SEQ;
+  let emptyRun = 0;
+  for (let p = 2; p <= 6; p++) {
+    if (seq !== PREFETCH_SEQ || lastQuery !== q || searchNoMore || (SEARCH_PAGES[p - 1] || []).length) continue;
+    try {
+      const r = await fetchSearchPage(p, q);
+      if (seq !== PREFETCH_SEQ || lastQuery !== q) return;
+      if (r.totalPages) searchTotalPages = Math.max(searchTotalPages, Number(r.totalPages) || 0);
+      const seen = new Set();
+      SEARCH_PAGES.forEach((arr) => arr.forEach((x) => seen.add(x.magnet || x.hash || x.title)));
+      const items = (r.items || []).filter((x) => {
+        const k = x.magnet || x.hash || x.title;
+        if (!k || seen.has(k)) return false;
+        seen.add(k); return true;
+      });
+      // 空页不锁死翻页：磁力站假分页会整页重复，去重后为 0 很常见。
+      // 连续两页空才停这一轮预取，避免第 2 页恰好整页重复就放弃第 3 页。
+      if (!items.length) {
+        emptyRun++;
+        putSearchPage(p, []);
+        if (emptyRun >= 2) break;
+        continue;
+      }
+      emptyRun = 0;
+      putSearchPage(p, items);
+      // 只刷新分页条/计数，不把用户正在看的页换掉
+      if (searchPage === 1) renderResults(true);
+    } catch (e) { break; }
+  }
+}
+
+async function goSearchPage(p) {
+  if (searchBusy || !lastQuery) return;
+  if (SEARCH_ACTIVE) { toast('首屏还在补结果，等搜索完成再翻下一页'); return; }
+  const qAtStart = lastQuery;
+  const seqAtStart = SEARCH_SEQ;
+  // 一页 = 源站一页；能翻多少由源站实际结果决定，不再人为设上限。
+  p = Math.max(1, Number(p) || 1);
+  // 已经确认没有更多时，不要再把同一个空页反复请求一遍。
+  if (searchNoMore && p >= SEARCH_PAGES.length) {
+    toast('已经到最后一页了，没有更多新内容');
+    return;
+  }
+  // 已缓存的页里有内容就直接显示；空页占位要跳过，继续往后取。
+  if (SEARCH_PAGES[p - 1] && SEARCH_PAGES[p - 1].length) return showSearchPage(p);
+
+  searchBusy = true;
+  let emptyRun = 0;                 // 连续空页计数：磁力站假分页会整页重复，空一页很正常
+  const MAX_EMPTY = 5;              // 连着 5 页都没新内容才提示「暂时没有更多」
+  const hasContentFrom = (from) => (SEARCH_PAGES.slice(Math.max(1, from) - 1) || [])
+    .some((arr) => Array.isArray(arr) && arr.length > 0);
+  try {
+    // 目标页本身可能是空页（整页都是重复内容）。不能只取到目标页就停，
+    // 否则点「下一页」会只看到一句提示、按钮却一直停在「正在取第 N 页」。
+    // 一直取到目标页或它后面任意一页有内容为止，最多连续 5 页空页。
+    while (SEARCH_PAGES.length < p || !hasContentFrom(p)) {
+      const next = SEARCH_PAGES.length + 1;
+      const btn = $('#pgNext');
+      if (btn) { btn.disabled = true; btn.textContent = `正在取第 ${next} 页…`; }
+      // 预取可能已经在取这一页，直接等同一个请求；用户手点和后台预取不再打两遍源站。
+      const r = await fetchSearchPage(next, qAtStart);
+      if (seqAtStart !== SEARCH_SEQ || qAtStart !== lastQuery) return;
+      if (r.totalPages) searchTotalPages = Math.max(searchTotalPages, Number(r.totalPages) || 0);
+      const seen = new Set();
+      SEARCH_PAGES.forEach((arr) => arr.forEach((x) => seen.add(x.magnet || x.hash || x.title)));
+      const items = (r.items || []).filter((x) => {
+        const k = x.magnet || x.hash || x.title;
+        if (!k || seen.has(k)) return false;
+        seen.add(k); return true;
+      });
+      if (!items.length) {
+        emptyRun++;
+        SEARCH_PAGES.push([]);      // 空页占位，页码连续，继续往后翻
+        // 源站自己已经报「这是最后一页」时不用再傻等下一页；
+        // 但 totalPages 有时会解析错，所以只有连续空页或明确到底才停。
+        const atReportedEnd = Number(r.totalPages) > 0 && Number(r.page) >= Number(r.totalPages);
+        if (emptyRun >= MAX_EMPTY || (atReportedEnd && emptyRun >= 1)) {
+          searchNoMore = true;
+          break;
+        }
+        continue;
+      }
+      emptyRun = 0;
+      SEARCH_PAGES.push(items);
+    }
+    // 目标页是空页就往后找第一个有内容的页显示
+    let want = p;
+    while (want <= SEARCH_PAGES.length && !(SEARCH_PAGES[want - 1] || []).length) want++;
+    if (want > SEARCH_PAGES.length) want = Math.max(1, SEARCH_PAGES.length);
+    if (SEARCH_PAGES[want - 1] && SEARCH_PAGES[want - 1].length) showSearchPage(want);
+    else toast(searchNoMore ? '已经到最后一页了，没有更多新内容' : '这几页没取到新内容，可以再点下一页试试');
+  } catch (e) {
+    if (seqAtStart === SEARCH_SEQ && qAtStart === lastQuery) toast('翻页失败：' + e.message);
+  } finally {
+    if (seqAtStart === SEARCH_SEQ && qAtStart === lastQuery) {
+      searchBusy = false;
+      // 关键：空页路径也必须重绘分页条，否则按钮会一直停在「正在取第 N 页…」。
+      renderResults(true);
+    }
+  }
+}
+
+// 页码按钮都走事件委托：结果区会整块重绘，绑在容器上才不会丢
+$('#results').addEventListener('click', (e) => {
+  const t = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (!t) return;
+  if (t.id === 'pgPrev') { e.preventDefault(); goSearchPage(searchPage - 1); return; }
+  if (t.id === 'pgNext') { e.preventDefault(); goSearchPage(searchPage + 1); return; }
+  if (t.id === 'pgGo') {
+    e.preventDefault();
+    const inp = $('#pgGoInput');
+    goSearchPage(Number(inp && inp.value) || 1);
+    return;
+  }
+  if (t.dataset && t.dataset.pg) { e.preventDefault(); goSearchPage(Number(t.dataset.pg)); }
+});
+// 跳页输入框里按回车也走跳转
+$('#results').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  if (e.target && e.target.id === 'pgGoInput') {
+    e.preventDefault();
+    goSearchPage(Number(e.target.value) || 1);
+  }
+});
+
+async function grab(item, btn) {
+  const isPan = item.kind === 'pan';
+  const label = isPan ? '转存' : '入库';
+  const dup = item.dup || null;
+
+  // 重复只提醒、不拦：行内已经写了「库里已有…」，这一步不再弹窗二次确认
+  const forced = !!dup;
+
+  btn.disabled = true;
+  btn.textContent = isPan ? '提交中' : '提交中';
+
+  btn.textContent = '提交中';
+  try {
+    const r = await api('POST', isPan ? '/api/grab-pan' : '/api/grab', {
+      magnet: item.magnet, title: item.title, hash: item.hash, siteId: item.siteId,
+      quality: item.quality, size: item.size, url: item.panUrl, numFiles: item.files || 0,
+      force: forced,
+    });
+    if (r.ok) {
+      const p = r.preview || {};
+      toast(isPan ? '已转存'
+        : `已提交：${p.name || ''}${p.mode === 'pack' ? `（${p.episodes} 集）` : ''} → ${p.dir || ''}`);
+      btn.textContent = isPan ? '已转存' : '已提交';
+      loadQueue(); loadStatus();
+    } else if (r.dup) {
+      // 服务端也拦了一道，说明确实重复
+      toast('已跳过：库里已有 ' + ((r.dup.hits || [])[0] || {}).name);
+      btn.disabled = false; btn.textContent = label;
+      loadDup();
+    } else {
+      toast('提交失败：' + (r.msg || '未知错误'));
+      btn.disabled = false; btn.textContent = label;
+    }
+  } catch (e) {
+    toast('提交失败：' + e.message);
+    btn.disabled = false; btn.textContent = label;
+  }
+}
+
+$('#best').onclick = async () => {
+  const q = $('#q').value.trim();
+  if (!q) { toast('先输入片名'); return; }
+  const b = $('#best');
+  b.disabled = true; b.textContent = '挑选中';
+  try {
+    let force = false;
+    let r = await api('POST', '/api/grab-best', { q });
+    // 服务端说库里已有 → 问一句再决定要不要重复下
+    if (!r.ok && r.dup) {
+      const h = (r.dup.hits || [])[0] || {};
+      const same = r.dup.level === 'same';
+      const yes = await confirmBox({
+        title: same ? '库里已经有这一版' : '库里已有别的版本',
+        rows: [['已有', h.name || ''], ['分类', h.dir || ''], ['本次', q]],
+        note: same ? '再下一遍只会白占空间。真的还要下吗？' : '会另存一份不同画质的版本，确定吗？',
+        okText: same ? '仍然下载' : '另存一份',
+      });
+      if (!yes) { b.disabled = false; b.textContent = '自动挑最佳版本'; return; }
+      force = true;
+      b.textContent = '挑选中';
+      r = await api('POST', '/api/grab-best', { q, force: true });
+    }
+    // 没有完全同名：先问一句，不能把相近片名直接当成目标片下载
+    if (!r.ok && r.needConfirm) {
+      const p = r.pick || {};
+      const yes = await confirmBox({
+        title: '没有完全同名的资源',
+        rows: [['你要找', q], ['最接近', p.title || '未知'], ['画质', p.quality || '未知'], ['大小', p.sizeText || '']],
+        note: '这不是完全同名。确认后仍会按这个最接近的结果下载；不确定就点取消，换个准确片名再搜。',
+        okText: '仍要下载',
+      });
+      if (!yes) { b.disabled = false; b.textContent = '自动挑最佳版本'; return; }
+      b.textContent = '挑选中';
+      r = await api('POST', '/api/grab-best', { q, force, allowApprox: true });
+    }
+    if (r.ok) {
+      const fx = r.corrected ? `（原词没搜到，按「${r.corrected.to}」选的）` : '';
+      toast(`已选 ${r.picked.quality} ${r.picked.sizeText}：${r.preview.name} → ${r.preview.dir}${fx}`);
+      loadQueue(); loadStatus();
+    } else toast('失败：' + (r.msg || ''));
+    loadDup();
+  } catch (e) { toast('失败：' + e.message); }
+  b.disabled = false; b.textContent = '自动挑最佳版本';
+};
+
+/* ---------------- 队列 ---------------- */
+const ST = { pending:['排队中','w'], downloading:['下载中','w'], settling:['归档中','w'], done:['已入库','g'], settle_failed:['入库失败','r'], dl_failed:['下载失败','r'], move_failed:['移动失败','r'], deleted:['已删除','n'], purged:['已清空','n'] };
+const RUNNING = ['pending', 'downloading', 'settling', 'settle_failed', 'dl_failed', 'move_failed'];
+let qFilter = 'all';     // 队列顶部状态筛选：all / downloading / pending / settling / failed / done
+let qDoneSig = '';       // 已入库记录的指纹：变了就顺手刷新影视库缓存
+
+function qClock(ts) {
+  const n = Number(ts);
+  if (!n) return '';
+  const d = new Date(n);
+  const p = (x) => String(x).padStart(2, '0');
+  // 队列和设置页统一成年-月-日，避免同一个软件里出现两种时间写法
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function qDur(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (s >= 3600) {
+    const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+    return `${h} 小时${m ? m + ' 分钟' : ''}`;
+  }
+  if (s >= 60) return `${Math.ceil(s / 60)} 分钟`;
+  return `${Math.max(1, s)} 秒`;
+}
+// 给队列每一行补一句「还差多少、什么时候下完、什么时候归档」。
+// 115 的离线任务有 rateDownload 和 left_time，服务端已经原样存进队列记录。
+function qDetail(x, pct) {
+  if (x.state === 'downloading') {
+    const total = Number(x.size) || 0;
+    const rawPct = Math.max(0, Math.min(100, Number(x.percent) || pct));
+    const leftB = total ? Math.max(0, total * (1 - rawPct / 100)) : 0;
+    const speed = Number(x.rate) || 0;
+    const leftSec = Number(x.leftTime) || (speed > 0 && leftB ? leftB / speed : 0);
+    // 行首已经有一个「0%」标签了，这里不再重复写「已下 0%」
+    const parts = [];
+    if (leftB) parts.push(`还差 ${fmt(leftB)}`);
+    if (leftSec > 0) {
+      parts.push(`约 ${qDur(leftSec)}后下完`);
+      parts.push(`预计 ${qClock(Date.now() + leftSec * 1000)}`);
+    } else if (speed > 0) {
+      parts.push(`当前 ${fmt(speed)}/s`);
+    } else {
+      parts.push('115 当前没速度，可能在等资源');
+    }
+    parts.push('下完自动归档');
+    return parts.join(' · ');
+  }
+  if (x.state === 'pending') {
+    const at = qClock(x.addedAt);
+    return `排队中${at ? ` · 提交于 ${at}` : ''} · 115 开始后会显示进度，下完自动归档`;
+  }
+  if (x.state === 'settling') {
+    const at = qClock(x.settlingAt);
+    return `115 已下完，正在搬进影视库${at ? ` · 开始于 ${at}` : ''} · 通常 1–3 分钟`;
+  }
+  if (x.state === 'done') {
+    const at = qClock(x.settledAt || x.addedAt);
+    return `已归档${at ? ` · ${at}` : ''}`;
+  }
+  if (['dl_failed', 'settle_failed', 'move_failed'].includes(x.state)) {
+    const at = qClock(x.failedAt || x.updatedAt);
+    return `失败${at ? ` · ${at}` : ''}`;
+  }
+  return '';
+}
+
+async function loadQueue() {
+  try {
+    const r = await api('GET', '/api/library');
+    const raw = (r.items || []).filter((x) => !['deleted', 'purged'].includes(x.state));
+    // 同一条内容可能留下两条记录（提交磁力一条 + 云下载整理一条），这里按名字合成一条：
+    // 有在跑的显示在跑的那条，否则显示一条已入库的
+    const keyOf = (x) => String(x.finalName || x.title || '').toLowerCase().replace(/\s+/g, '');
+    const map = new Map();
+    raw.forEach((x) => {
+      const k = keyOf(x);
+      if (!k) return;
+      const prev = map.get(k);
+      if (!prev) { map.set(k, x); return; }
+      const rank = (s) => (RUNNING.includes(s) ? 2 : 1);
+      if (rank(x.state) > rank(prev.state)) map.set(k, x);
+    });
+    const items = [...map.values()];
+    const nDown = items.filter((x) => x.state === 'downloading').length;
+    const nPend = items.filter((x) => x.state === 'pending').length;
+    const nSet = items.filter((x) => x.state === 'settling').length;
+    const nFail = items.filter((x) => ['dl_failed', 'settle_failed', 'move_failed'].includes(x.state)).length;
+    const nDone = items.filter((x) => !RUNNING.includes(x.state)).length;
+    const tabDefs = [
+      { key: 'all', label: '全部', n: items.length },
+      { key: 'downloading', label: '下载中', n: nDown },
+      { key: 'pending', label: '排队中', n: nPend },
+      { key: 'settling', label: '归档中', n: nSet },
+      { key: 'failed', label: '下载失败', n: nFail },
+      { key: 'done', label: '已入库', n: nDone }
+    ];
+    const tabs = tabDefs;
+    if (qFilter !== 'all' && !tabs.some((t) => t.key === qFilter)) qFilter = 'all';
+    const qTabs = $('#qTabs');
+    if (qTabs) {
+      qTabs.innerHTML = tabs.map((t) =>
+        `<button class="qtab ${qFilter === t.key ? 'on' : ''}" data-qf="${t.key}">${t.label}<b>${t.n}</b></button>`
+      ).join('');
+      qTabs.querySelectorAll('.qtab').forEach((b) => {
+        b.onclick = () => {
+          const changed = qFilter !== b.dataset.qf;
+          qFilter = b.dataset.qf;
+          const p = loadQueue();
+          if (changed && p && p.then) p.then(() => replayPaneSwap($('#queue'))).catch(() => {});
+        };
+      });
+      paintTabPill(qTabs);
+    }
+    // 失败记录不该一直堆着：给个一键清理，只清队列记录，不碰 115 里的任务和网盘文件
+    const failN = items.filter((x) => ['dl_failed', 'settle_failed', 'move_failed'].includes(x.state)).length;
+    const cbClean = $('#cleanFailQ');
+    if (cbClean) {
+      cbClean.style.display = failN ? '' : 'none';
+      cbClean.textContent = failN ? `清理 ${failN} 条失败` : '清理失败记录';
+      cbClean.disabled = false;
+      cbClean.onclick = async () => {
+        if (!confirm(`把 ${failN} 条失败记录从队列里清掉？\n（只清记录，115 里的任务和已经下到网盘的文件都不动）`)) return;
+        cbClean.disabled = true;
+        try {
+          const r2 = await api('POST', '/api/queue/clean-failed', {});
+          toast(r2.msg || '已清理');
+        } catch (e) { toast('失败：' + e.message); }
+        cbClean.disabled = false;
+        loadQueue();
+      };
+    }
+    if (!items.length) { $('#queue').innerHTML = '<div class="empty">暂无任务</div>'; return; }
+
+    // 未完成的排前面，失败的排在未完成之后、已入库之前
+    const QPRI = { downloading: 0, pending: 1, settling: 2, dl_failed: 3, settle_failed: 3, move_failed: 3 };
+    const running = items.filter((x) => RUNNING.includes(x.state)).sort((a, b) => {
+      const pa = QPRI[a.state] == null ? 9 : QPRI[a.state];
+      const pb = QPRI[b.state] == null ? 9 : QPRI[b.state];
+      return pa - pb || (Number(b.percent) || 0) - (Number(a.percent) || 0);
+    });
+    const done = items.filter((x) => !RUNNING.includes(x.state));
+    // 队列里刚有片子归档完 → 顺手把影视库缓存拉一遍，别让人切过去看到的是旧列表
+    const doneKey = done.map((x) => x.id + ':' + x.state).sort().join('|');
+    if (qDoneSig && qDoneSig !== doneKey) loadLibrary(true, true);
+    qDoneSig = doneKey;
+    const doneShown = done;
+
+    const allGroups = [
+      { key: 'downloading', name: '下载中', cls: '', list: running.filter((x) => x.state === 'downloading') },
+      { key: 'pending', name: '排队中', cls: '', list: running.filter((x) => x.state === 'pending') },
+      { key: 'settling', name: '归档中', cls: '', list: running.filter((x) => x.state === 'settling') },
+      { key: 'failed', name: '下载失败', cls: 'bad', list: running.filter((x) => ['dl_failed', 'settle_failed', 'move_failed'].includes(x.state)) },
+      { key: 'done', name: '已入库', cls: 'ok', list: doneShown }
+    ];
+    const groups = qFilter === 'all'
+      ? allGroups.filter((g) => g.list.length)
+      : allGroups.filter((g) => g.key === qFilter);
+
+    const rowHtml = (x) => {
+      const s = ST[x.state] || [x.state, ''];
+      const dl = x.state === 'downloading';
+      const live = RUNNING.includes(x.state);
+      const pct = dl ? Math.max(0, Math.min(100, Math.round(Number(x.percent) || 0))) : 0;
+      const failed = x.state === 'dl_failed' || x.state === 'settle_failed' || x.state === 'move_failed';
+      const detail = qDetail(x, pct);
+      // 卡住多久：服务端每次有进度都会刷新 progressAt；没有老记录时退回提交时间
+      const since = Number(x.progressAt || x.taskAt || x.addedAt) || 0;
+      const stuckMin = since ? Math.floor((Date.now() - since) / 60000) : 0;
+      const switchReady = x.state === 'dl_failed'
+        || (x.state === 'pending' && stuckMin >= 3)
+        || (x.state === 'downloading' && (
+          (pct >= 90 && stuckMin >= 30) ||
+          (pct > 0 && pct < 90 && stuckMin >= 15) ||
+          (pct <= 0 && stuckMin >= 3)
+        ));
+      const autoCount = Number(x.autoSwitchCount) || 0;
+      const autoMaxed = autoCount >= 2;
+      const stuckTip = live && switchReady && x.state !== 'dl_failed' && !x.switchNote
+        ? (x.state === 'pending'
+          ? `排队 ${stuckMin} 分钟还没开始；可以点「换源」手动试一个`
+          : (autoMaxed
+            ? `已卡住 ${stuckMin} 分钟，自动换源 ${autoCount} 次仍是 0%；点「换源」可以再手动试一个`
+            : `已卡住 ${stuckMin} 分钟，正在自动换源；也可以点「换源」手动试`))
+        : '';
+      const switchText = String(x.switchNote || '').replace(/^0%\s*卡住[，,]\s*/, '');
+      return `<div class="row">
+        <div class="grow">
+          <div class="t">${esc(x.finalName || x.title)}</div>
+          <div class="m">
+            <span class="tag ${s[1]}">${esc(s[0])}</span>
+            ${dl ? `<span class="tag w">${pct}%</span>` : ''}
+            ${x.episodes ? '<span class="tag g">' + x.episodes + ' 集</span>' : ''}
+            ${x.mode === 'loose' && x.fileCount ? '<span class="tag n">整包 ' + x.fileCount + ' 文件</span>' : ''}
+            ${x.dir ? '<span class="tag n">→ ' + esc(x.dir) + '</span>' : ''}
+          </div>
+          ${detail ? `<div class="qdetail">${esc(detail)}</div>` : ''}
+          ${live && switchText ? `<div class="qdetail" style="color:var(--ok)">${esc(switchText)}</div>` : ''}
+          ${live && x.switchError ? `<div class="qdetail" style="color:var(--warn)">换源没完成：${esc(x.switchError)}</div>` : ''}
+          ${stuckTip ? `<div class="qdetail" style="color:var(--warn)">${esc(stuckTip)}</div>` : ''}
+          ${failed && x.settleError ? `<div style="color:var(--sub);font-size:.78rem;line-height:1.5;margin-top:.3rem">${esc(x.settleError)}</div>` : ''}
+          ${dl ? `<div class="pbar"><i style="width:${pct}%"></i></div>` : ''}
+        </div>
+        ${RUNNING.includes(x.state)
+          ? `<span class="qacts">
+               ${x.state === 'dl_failed' ? '' : `<button class="ghost sm" data-s="${esc(x.id)}" title="正常会自动归档；只有失败时才需要点这里重试">重试归档</button>`}
+               ${switchReady ? `<button class="ghost sm" data-sw="${esc(x.id)}" title="取消当前任务，并删掉 115 云下载里没下完的文件，再换一个种子">换源</button>` : ''}
+               <button class="ghost sm danger" data-x="${esc(x.id)}" title="从队列移除，并删除 115 里的离线任务（已下到网盘的文件不会删）">删除</button>
+             </span>` : ''}
+      </div>`;
+    };
+    const singleGroup = groups.length === 1;
+    const html = groups.length ? groups.map((g) => {
+      const count = g.key === 'done' ? done.length : g.list.length;
+      // 「全部」视图顶部已经有 全部/下载中/失败/已入库 的计数胶囊；
+      // 只剩一组时，分组标题也是同一句话，直接省略，少一层视觉噪音。
+      const showCount = qFilter !== 'all';
+      const head = singleGroup ? '' : `<div class="qgroup ${g.cls}"><b>${g.name}</b>${showCount ? `<span>${count} 条</span>` : ''}<i></i></div>`;
+      return head + g.list.map(rowHtml).join('');
+    }).join('') : `<div class="empty">当前没有「${(tabs.find((t) => t.key === qFilter) || {}).label || ''}」任务</div>`;
+
+    $('#queue').innerHTML = html;
+
+    $('#queue').querySelectorAll('button[data-s]').forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true; b.textContent = '处理中';
+        try {
+          const r2 = await api('POST', '/api/settle', { id: b.dataset.s });
+          toast(r2.ok ? '已入库 → ' + r2.item.dir : '失败：' + r2.msg);
+        } catch (e) { toast('失败：' + e.message); }
+        b.disabled = false; b.textContent = '重试归档';
+        loadQueue(); loadLibrary(false);
+      };
+    });
+
+    // 换源：取消当前任务，并把 115 云下载里的半成品一起清掉，不是只删队列记录
+    $('#queue').querySelectorAll('button[data-sw]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm('换一个种子下载？\n会取消当前 115 任务，并把云下载里已经下到一半的文件一起删掉（不是只删队列记录）。\n如果配了回收站密钥，会直接彻底删除释放空间。')) return;
+        b.disabled = true; b.textContent = '换源中';
+        try {
+          const r2 = await api('POST', '/api/queue/switch', { id: b.dataset.sw });
+          toast(r2.ok ? (r2.msg || '已换源') : '换源失败：' + (r2.msg || '没有可用备选'), { kind: r2.ok ? 'ok' : 'warn', duration: r2.ok ? 4000 : 6000 });
+        } catch (e) { toast('换源失败：' + e.message, { kind: 'warn', duration: 6000 }); }
+        b.disabled = false; b.textContent = '换源';
+        loadQueue(); loadStatus();
+      };
+    });
+
+    // 删除这条：连 115 里的离线任务一起取消（已经下到网盘的文件不动）
+    $('#queue').querySelectorAll('button[data-x]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm('从下载队列删除这条？\n会同时取消 115 里的离线任务（已经下到网盘的文件不会删）。')) return;
+        b.disabled = true; b.textContent = '删除中';
+        try {
+          let r2 = await api('POST', '/api/queue/remove', { id: b.dataset.x });
+          if (!r2.ok && r2.kept) {
+            const force = await confirmBox({
+              title: '115 任务没删掉',
+              rows: [['队列', '记录先保留着'], ['115', '任务状态没确认，可能还在下载']],
+              note: '可以回到队列再点一次删除。如果确定只要把本地记录收走，115 那边仍可能继续跑，点下面按钮只移除本地记录。',
+              okText: '只移除本地记录',
+            });
+            if (!force) {
+              toast(r2.msg || '队列记录已保留', { kind: 'warn', duration: 6000 });
+              loadQueue(); b.disabled = false; b.textContent = '删除';
+              return;
+            }
+            r2 = await api('POST', '/api/queue/remove', { id: b.dataset.x, force: true });
+          }
+          toast(r2.ok
+            ? (r2.taskDeleted === true ? '已删除，115 任务也已取消'
+              : (r2.taskDeleted === false ? '已移除本地记录；115 任务可能还在跑，请到 115 确认'
+                : (r2.taskCompleted ? '已移除，115 任务早已完成' : '已从队列移除')))
+            : '失败：' + (r2.msg || ''), { kind: r2.ok ? 'ok' : 'warn', duration: r2.ok ? 4000 : 6000 });
+        } catch (e) { toast('失败：' + e.message, { kind: 'warn', duration: 6000 }); }
+        loadQueue(); loadStatus();
+      };
+    });
+  } catch (e) { $('#queue').innerHTML = '<div class="empty">读取失败</div>'; }
+}
+
+/* ---------------- 容量守则 ---------------- */
+let SET = null;
+const TB = 1024 ** 4;
+const GB = 1024 ** 3;
+
+// 时长显示：秒 → 「30 分钟 / 1 小时 / 1 天 3 小时」
+function durTxt(sec) {
+  sec = Math.max(0, Math.round(Number(sec) || 0));
+  if (sec < 60) return sec + ' 秒';
+  const m = Math.round(sec / 60);
+  if (m < 60) return m + ' 分钟';
+  const h = Math.floor(m / 60), rm = m % 60;
+  if (h < 24) return h + ' 小时' + (rm ? ' ' + rm + ' 分' : '');
+  const d = Math.floor(h / 24), rh = h % 24;
+  return d + ' 天' + (rh ? ' ' + rh + ' 小时' : '');
+}
+// 把分钟值填进下拉；旧数据不在预设里时临时补一个选项
+function setKeepSel(sel, min) {
+  if (!sel) return;
+  const v = String(Number(min) || 1440);
+  if (![...sel.options].some((o) => o.value === v)) {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = durTxt(Number(v) * 60);
+    sel.appendChild(o);
+  }
+  sel.value = v;
+}
+
+async function loadSettings() {
+  try { SET = await api('GET', '/api/settings'); } catch (e) { return; }
+  syncQuotaInput();
+  setKeepSel($('#trashKeepSel'), SET.trashKeepMin);
+  $('#autoClean').checked = !!SET.autoClean;
+  $('#autoTrash').checked = !!SET.autoTrash;
+  if ($('#dupAuto')) $('#dupAuto').checked = SET.autoDupClean !== false;
+  $('#favHint').textContent = `收藏夹 ${SET.favCount || 0} 项（不会被自动清理）`;
+  renderUsage();
+  if (LIB) renderLibrary();   // 让标题里的「保留 X」同步成最新设置
+}
+
+// 上限直接用 TB 填（单位跟行业口径一致），内部同样是 quotaTB 字段
+function quotaTBVal() { return Number((SET && SET.quotaTB) || 20); }
+function quotaGB() { return Math.round(quotaTBVal() * 1024); }
+function gbText(gb) {
+  const g = Math.max(1, Math.round(Number(gb) || 0));
+  return g >= 1024 ? (g / 1024).toFixed(g % 1024 ? 1 : 0) + ' TB' : g + ' GB';
+}
+function syncQuotaInput() {
+  const inp = $('#quotaTB'), eq = $('#quotaEq');
+  if (inp) inp.value = quotaTBVal();
+  if (eq) eq.textContent = '= ' + quotaGB() + ' GB';
+}
+
+function renderUsage() {
+  if (!SET) return;
+  const snap = SET.snap || {};
+  const limit = (SET.quotaTB || 20) * TB;
+  // 只按「手动保留」的体积算，每日推荐那批不计入上限
+  const total = snap.manualTotal != null ? snap.manualTotal : (snap.total || 0);
+  const autoTotal = snap.autoTotal || 0;
+  const pct = limit ? Math.min(100, (total / limit) * 100) : 0;
+  const bar = $('#meterBar');
+  bar.style.width = pct.toFixed(1) + '%';
+  bar.className = pct >= 100 ? 'over' : '';
+  const lim = gbText(quotaGB());
+  if (snap.building) {
+    $('#usageText').innerHTML = `影视库 <b>${fmt(total)}</b> / 上限 ${lim} · <span style="color:var(--warn)">正在统计体积…</span>`;
+    $('#ruleHint').textContent = snap.progress || '首次统计需要几分钟（115 限速，慢慢来）';
+    setTimeout(async () => { if (SET) { const s = await api('GET', '/api/settings'); SET.snap = s.snap; renderUsage(); } }, 6000);
+    return;
+  }
+  if (snap.bad && snap.bad.length) {
+    $('#usageText').innerHTML = `已统计 <b>${fmt(total)}</b>（${esc(snap.bad.join('、'))} 没统计完）`;
+    $('#ruleHint').textContent = '115 接口被限速，几分钟后自动重算';
+    bar.style.width = '0%';
+    return;
+  }
+  if (!snap.count) {
+    $('#usageText').textContent = '还没统计过体积';
+    return;
+  }
+  const over = total - limit;
+  const autoNote = autoTotal > 0 ? ` · <span style="color:var(--sub)">每日推荐 ${fmt(autoTotal)} 不计入</span>` : '';
+  $('#usageText').innerHTML = `已保留 <b>${fmt(total)}</b> / 上限 ${lim} · ${snap.count} 项${snap.more ? '（还在继续统计）' : ''}`
+    + autoNote
+    + (over > 0 ? ` · <span style="color:var(--danger)">超出 ${fmt(over)}</span>` : ' · <span style="color:var(--ok)">正常</span>');
+  $('#ruleHint').textContent = snap.more
+    ? '体积还在统计，稍等几分钟自动继续'
+    : (over > 0
+      ? (SET.autoClean ? '已超出上限，自动清理已开启' : '已超出上限，自动清理未开启')
+      : '最久没看的先删，收藏和追更跳过');
+}
+
+async function saveSettings(patch) {
+  const r = await api('POST', '/api/settings', patch);
+  if (r.ok) { SET.quotaTB = r.quotaTB; SET.autoClean = r.autoClean; SET.trashKeepMin = r.trashKeepMin; SET.autoTrash = r.autoTrash; syncQuotaInput(); renderUsage(); }
+  return r;
+}
+
+function setQuotaTB(tb) {
+  const t = Math.max(0.5, Math.min(200, Number(tb) || 0));
+  return saveSettings({ quotaTB: t }).then((r) => {
+    const inp = $('#quotaTB'); if (inp) inp.value = t;
+    if ($('#quotaEq')) $('#quotaEq').textContent = '= ' + Math.round(t * 1024) + ' GB';
+    if (r.ok) toast('影视库上限已设为 ' + t + ' TB');
+  });
+}
+$('#quotaTB').onchange = (e) => setQuotaTB(e.target.value).then(() => renderUsage());
+document.querySelectorAll('.qset').forEach((b) => { b.onclick = () => setQuotaTB(b.dataset.tb); });
+function saveKeep(min) {
+  const m = Math.max(1, Number(min) || 1440);
+  const prev = Number((SET && SET.trashKeepMin) || 1440);
+  return saveSettings({ trashKeepMin: m }).then(() => {
+    if (SET) SET.trashKeepMin = m;
+    setKeepSel($('#trashKeepSel'), m);
+    // 服务端的「还剩多久」是按旧保留时长算的，这里按差值就地修正，改完立刻能看到新倒计时
+    const delta = (m - prev) * 60;
+    if (LIB && Array.isArray(LIB.trash) && delta) {
+      LIB.trash.forEach((x) => {
+        const ls = x.leftSec != null ? x.leftSec : (Number(x.leftDays) || 0) * 86400;
+        x.leftSec = Math.max(0, ls + delta);
+        x.leftDays = Math.ceil(x.leftSec / 86400);
+      });
+    }
+    const tbox = $('#trashBox'); if (tbox) tbox.innerHTML = '';   // 到期预览按新规则重算
+    renderLibrary();
+    toast('回收站保留 ' + durTxt(m * 60));
+  });
+}
+$('#trashKeepSel').onchange = (e) => saveKeep(Number(e.target.value));
+$('#autoClean').onchange = (e) => saveSettings({ autoClean: e.target.checked }).then(() => toast(e.target.checked ? '已开启自动清理' : '已关闭自动清理'));
+$('#autoTrash').onchange = (e) => saveSettings({ autoTrash: e.target.checked }).then(() => toast(e.target.checked ? '已开启：到期自动移入 115 回收站' : '已关闭：到期也不再自动清'));
+if ($('#dupAuto')) $('#dupAuto').onchange = (e) => saveSettings({ autoDupClean: e.target.checked }).then(() => toast(e.target.checked ? '归档时会自动删掉同版本重复件' : '已关闭：重复件只提示，不自动删'));
+
+$('#rebuild').onclick = async () => {
+  toast('正在重新统计…');
+  await api('POST', '/api/stats/rebuild');
+  setTimeout(async () => { const s = await api('GET', '/api/settings'); SET.snap = s.snap; renderUsage(); }, 3000);
+};
+
+// 整理散落文件：把同一部剧散在各处的文件收进一个文件夹
+$('#repack').onclick = async () => {
+  const b = $('#repack');
+  b.disabled = true; b.textContent = '扫描中…';
+  try {
+    const r = await api('POST', '/api/repack', { dry: true });
+    if (!r.ok) throw new Error(r.msg || '扫描失败');
+    if (!r.groups) { toast('没有发现散落的分集文件，很干净'); return; }
+    const lines = r.items.filter((x) => !x.error).map((x) => `${x.dir} · ${x.folder}（${x.eps} 集）`);
+    const yes = await confirmBox({
+      title: `发现 ${r.groups} 组散落文件`,
+      rows: [['说明', '这些分集文件目前是一个个散在分类目录里的']],
+      samples: lines,
+      note: '点确认会把每一组收进它自己的文件夹，并统一改名成 SxxExx。',
+      okText: '整理',
+    });
+    if (!yes) return;
+    b.textContent = '整理中…';
+    const r2 = await api('POST', '/api/repack', { dry: false });
+    toast(`已整理 ${r2.groups} 组`);
+    loadLibrary(false);
+  } catch (e) {
+    toast('失败：' + e.message);
+  } finally {
+    b.disabled = false; b.textContent = '整理散落文件';
+  }
+};
+
+$('#planClean').onclick = async () => {
+  const btn = $('#planClean');
+  btn.disabled = true; btn.textContent = '统计中';
+  $('#planBox').innerHTML = '<div class="planbox">正在统计影视库体积（按分类扫全部视频文件，约 1 分钟）…</div>';
+  try {
+    let p = await api('GET', '/api/clean/plan');
+    for (let i = 0; i < 40 && p.building; i++) {
+      await new Promise((r) => setTimeout(r, 6000));
+      $('#planBox').innerHTML = `<div class="planbox">正在统计影视库体积… ${esc((p.snap && p.snap.progress) || '')}</div>`;
+      p = await api('GET', '/api/clean/plan');
+    }
+    if (p.building) { $('#planBox').innerHTML = '<div class="planbox">统计时间有点长，稍后再点一次。</div>'; return; }
+    if (!p.ok) { $('#planBox').innerHTML = `<div class="planbox">${esc(p.msg || '失败')}</div>`; return; }
+    if (!p.plan.length) {
+      $('#planBox').innerHTML = `<div class="planbox"><div class="okbar">当前 ${fmt(p.total)}，没超过 ${gbText(Math.round(p.limit / GB))} 上限，不需要清理。</div></div>`;
+      return;
+    }
+    const rows = p.plan.map((x, i) => `<div><span class="nm">${i + 1}. ${esc(x.name)}</span>`
+      + `<span class="sz" style="flex:0 0 auto;color:var(--sub);font-size:.8rem;margin-left:.5rem">${esc(x.why || '')} · ${fmt(x.size)}</span></div>`).join('');
+    const subG = (p.subGuard && p.subGuard.length)
+      ? `<div class="okbar" style="margin-top:.45rem">已自动跳过订阅追更中的 ${p.subGuard.length} 项（${p.subGuard.slice(0, 3).map((s) => esc(s.title)).join('、')}${p.subGuard.length > 3 ? ' 等' : ''}），删了它们追更会整部重下。</div>` : '';
+    const favG = p.favCount ? `<br>收藏的 ${p.favCount} 项一律不动${p.subGuard && p.subGuard.length ? '，追更中的整部也不动' : ''}。` : '';
+    $('#planBox').innerHTML = `<div class="planbox">
+      <div class="warnbar">当前 ${fmt(p.total)}，超上限 ${fmt(p.over)}。按「最久没看 → 最早入库」的顺序要清理下面 ${p.plan.length} 项（连同文件夹），清理后约 ${fmt(p.after)}。${favG}${p.noSize ? ` 另有 ${p.noSize} 项体积算不出来，已跳过。` : ''}${(p.incomplete && p.incomplete.length) ? `<br>注意：${p.incomplete.join('、')} 这次没统计全，数字偏小，建议刷新后再看。` : ''}</div>
+      ${subG}
+      <div class="planlist">${rows}</div>
+      <div style="display:flex;gap:.5rem;margin-top:.7rem">
+        <button class="danger solid sm" id="doClean">确认清理这 ${p.plan.length} 项</button>
+        <button class="ghost sm" id="cancelClean">取消</button>
+      </div></div>`;
+    $('#cancelClean').onclick = () => { $('#planBox').innerHTML = ''; };
+    $('#doClean').onclick = async () => {
+      if (!confirm(`确定清理 ${p.plan.length} 项？\n它们会进入「影视库/_回收站」，可随时找回。`)) return;
+      $('#doClean').disabled = true; $('#doClean').textContent = '清理中…';
+      toast('正在清理，最多约 1 分钟…');
+      try {
+        const r = await api('POST', '/api/clean/run', { dry: false, quotaTB: SET.quotaTB });
+        toast(r.ok ? `已清理 ${r.done} 项，释放 ${fmt(r.freed)}` : '失败：' + r.msg);
+        $('#planBox').innerHTML = '';
+      } catch (e) {
+        toast('失败：' + e.message);
+      } finally {
+        loadLibrary(false); loadSettings();
+      }
+    };
+  } catch (e) {
+    $('#planBox').innerHTML = `<div class="planbox">失败：${esc(e.message)}</div>`;
+  }
+  btn.disabled = false; btn.textContent = '预览要删什么';
+};
+
+$('#planTrash').onclick = async () => {
+  const btn = $('#planTrash');
+  btn.disabled = true; btn.textContent = '读取中';
+  try {
+    const p = await api('GET', '/api/trash/plan');
+    if (!p.ok || !p.items.length) { $('#trashBox').innerHTML = '<div class="planbox">回收站是空的。</div>'; btn.disabled = false; btn.textContent = '看谁到期了'; return; }
+    const rows = p.items.slice(0, 60).map((x) => `<div><span class="nm">${esc(x.name)}</span><span class="sz">${x.expire ? '<span style="color:var(--danger)">已到期</span>' : '还剩 ' + durTxt(x.leftSec) + '（约 ' + new Date((Date.now() + x.leftSec * 1000)).toLocaleString('zh-CN') + '清理）'}</span></div>`).join('');
+    $('#trashBox').innerHTML = `<div class="planbox">
+      <div class="${p.expireCount ? 'warnbar' : 'okbar'}">回收站共 ${p.items.length} 项，按「保留 ${durTxt((p.keepMin || p.keep) * 60)}」规则，${p.expireCount} 项已到期。</div>
+      <div class="planlist">${rows}</div>
+      <div style="display:flex;gap:.5rem;margin-top:.7rem">
+        <button class="danger sm" id="doTrash" ${p.expireCount ? '' : 'disabled'}>清空到期的 ${p.expireCount} 项</button>
+        <button class="ghost sm" id="cancelTrash">关闭</button>
+      </div></div>`;
+    $('#cancelTrash').onclick = () => { $('#trashBox').innerHTML = ''; };
+    if (p.expireCount) $('#doTrash').onclick = async () => {
+      if (!confirm(`清空 ${p.expireCount} 项？\n会进入 115 官方回收站（30 天后彻底消失）。`)) return;
+      $('#doTrash').disabled = true; $('#doTrash').textContent = '清理中…';
+      toast('正在清空，最多约 1 分钟…');
+      try {
+        const r = await api('POST', '/api/trash/run', { dry: false });
+        toast(`已清空 ${r.removed} 项`);
+        $('#trashBox').innerHTML = '';
+        loadLibrary(false);
+      } catch (e) {
+        toast('失败：' + e.message);
+        $('#doTrash').disabled = false; $('#doTrash').textContent = '清空到期的项';
+      }
+    };
+  } catch (e) {
+    $('#trashBox').innerHTML = `<div class="planbox">失败：${esc(e.message)}</div>`;
+  }
+  btn.disabled = false; btn.textContent = '看谁到期了';
+};
+
+/* ---------------- 刮削（海报 / 评分 / 简介） ---------------- */
+let SCRAPE_ST = null, scrapeTimer = null, SCRAPE_SET = null;
+
+// 服务端刮削缓存 → 前端海报缓存。刮削过一次，换浏览器/清缓存也还在
+async function mergeServerPosters() {
+  try {
+    const r = await api('GET', '/api/posters');
+    if (!r.ok) return 0;
+    let n = 0;
+    let mn = 0;
+    Object.entries(r.map || {}).forEach(([name, v]) => {
+      if (v.img && POSTERS[name] !== v.img) { POSTERS[name] = v.img; n++; }
+      if (rateOk(v.rate)) POSTERS['rate:' + name] = v.rate;
+      if (v.img || v.rate) delete POSTERS['ts:' + name];
+      // 地区 / 类型 / 年份：给筛选用的
+      if (v.region || (v.types && v.types.length) || v.year) {
+        const next = { year: v.year || '', region: v.region || '', types: v.types || [], rate: v.rate || '' };
+        const cur = META_OF[name] || {};
+        if (cur.year !== next.year || cur.region !== next.region || (cur.types || []).join(',') !== next.types.join(',')) {
+          META_OF[name] = next; mn++;
+        }
+      }
+    });
+    if (n) savePosters();
+    if (mn) saveMetaOf();
+    return n;
+  } catch (e) { return 0; }
+}
+
+function paintScrapeSet() {
+  if (!SCRAPE_SET) return;
+  document.querySelectorAll('#segScrapeOn button').forEach((b) => b.classList.toggle('on', String(SCRAPE_SET.on ? 1 : 0) === String(b.dataset.on)));
+  const h = $('#scrapeHour'); if (h && document.activeElement !== h) h.value = SCRAPE_SET.hour;
+  const t = $('#scrapeTmdb');
+  if (t) { t.value = ''; t.placeholder = SCRAPE_SET.tmdbKey ? '已设置（留空不改）' : '可选，不填就走豆瓣'; }
+}
+
+async function loadScrapeSettings() {
+  if (!window.IS_OWNER) return;
+  try {
+    const r = await api('GET', '/api/scrape/settings');
+    if (r.ok) { SCRAPE_SET = r.settings; paintScrapeSet(); }
+  } catch (e) { /* 忽略 */ }
+}
+async function saveScrapeSet(patch) {
+  const r = await api('POST', '/api/scrape/settings', patch).catch(() => null);
+  if (!r || !r.ok) { toast((r && r.msg) || '保存失败'); return; }
+  SCRAPE_SET = r.settings;
+  paintScrapeSet();
+}
+document.querySelectorAll('#segScrapeOn button').forEach((b) => {
+  b.onclick = () => saveScrapeSet({ on: b.dataset.on === '1' }).then(() => toast(b.dataset.on === '1' ? '已开启：后台会自动补齐缺的海报' : '已关闭后台自动刮削'));
+});
+$('#scrapeHour').onchange = (e) => saveScrapeSet({ hour: Number(e.target.value) }).then(() => toast('每天 ' + e.target.value + ' 点集中补一次'));
+$('#scrapeTmdbSave').onclick = async () => {
+  const v = ($('#scrapeTmdb').value || '').trim();
+  if (!v) { toast('要清空就直接留空，再点一次保存'); return; }
+  await saveScrapeSet({ tmdbKey: v });
+  $('#scrapeTmdb').value = '';
+  toast('TMDB Key 已保存，下次刮削会用上');
+};
+
+function paintScrapeBar(st) {
+  const bar = $('#scrapeBar');
+  if (!bar) return;
+  const btn = $('#scrapeBtn');
+  if (!st) { bar.style.display = 'none'; return; }
+  const libTotal = Number(st.libTotal) || 0;
+  const have = Number(st.libWithPoster) || 0;
+  const pct = st.running ? (st.total ? Math.round((st.done / st.total) * 100) : 0) : (libTotal ? Math.round((have / libTotal) * 100) : 0);
+  if (btn) {
+    btn.textContent = st.running ? `🖼 刮削中 ${pct}%` : '🖼 刮削';
+    btn.classList.toggle('on', !!st.running);
+  }
+  const sstat = $('#scrapeStat');
+  if (sstat) sstat.textContent = libTotal ? `${have} / ${libTotal} 部有海报` + (st.running ? ` · 正在刮 ${st.done}/${st.total}` : '') : '—';
+  if (!st.running && !st.total) { bar.style.display = 'none'; return; }
+  bar.style.display = '';
+  bar.classList.toggle('done', !st.running && st.done > 0);
+  const txt = st.running
+    ? `正在刮削 ${st.done}/${st.total} · 成功 ${st.success} · 没找到 ${st.miss}${st.skip ? ' · 跳过 ' + st.skip : ''}`
+    : `上次刮完：成功 ${st.success}，没找到 ${st.miss}，跳过 ${st.skip}（库里有海报 ${have}/${libTotal}）`;
+  $('#sbTxt').textContent = txt;
+  $('#sbBar').style.width = pct + '%';
+  const log = (st.log || []).slice(-8).join('\n');
+  const lb = $('#sbLog');
+  if (lb && lb.textContent !== log) { lb.textContent = log; lb.scrollTop = lb.scrollHeight; }
+}
+
+async function pollScrape() {
+  clearTimeout(scrapeTimer);
+  try {
+    const st = await api('GET', '/api/scrape/status');
+    const was = SCRAPE_ST && SCRAPE_ST.running;
+    SCRAPE_ST = st;
+    paintScrapeBar(st);
+    if (st.settings) { SCRAPE_SET = st.settings; paintScrapeSet(); }
+    if (st.running) { scrapeTimer = setTimeout(pollScrape, 2500); return; }
+    if (was) {
+      // 刚跑完：把新海报并进来重画
+      const n = await mergeServerPosters();
+      if (LIB) renderLibrary(true);
+      if (n) toast(`刮削完成，新增 ${n} 张海报`);
+      if ($('#detail').classList.contains('on') && dCur) openDetail(dCur.id, dCur.dir, dCur.name);
+    }
+  } catch (e) { /* 忽略 */ }
+}
+
+async function startScrape(mode) {
+  if (SCRAPE_ST && SCRAPE_ST.running) { toast('正在刮，别重复启动'); return; }
+  const r = await api('POST', '/api/scrape/run', { mode }).catch((e) => ({ ok: false, msg: e.message }));
+  if (!r.ok) { toast(r.msg || '启动失败'); return; }
+  toast(`开始刮削 ${r.total} 部（${mode === 'all' ? '全部重刮' : '只补缺的'}），后台跑，可以关页面`);
+  SCRAPE_ST = { running: true, total: r.total, done: 0, ok: 0, miss: 0, skip: 0, log: [] };
+  paintScrapeBar(SCRAPE_ST);
+  pollScrape();
+}
+$('#scrapeBtn').onclick = () => startScrape('missing');
+if ($('#scrapeMissing')) $('#scrapeMissing').onclick = () => startScrape('missing');
+if ($('#scrapeAll')) $('#scrapeAll').onclick = () => {
+  if (!confirm('全部重刮会把已经刮好的也重新查一遍，400 多部大概要十几分钟。继续？')) return;
+  startScrape('all');
+};
+const stopScrape = async () => {
+  await api('POST', '/api/scrape/stop').catch(() => {});
+  toast('已请求停止，正在收尾');
+  setTimeout(pollScrape, 1200);
+};
+if ($('#sbStop')) $('#sbStop').onclick = stopScrape;
+if ($('#scrapeStop2')) $('#scrapeStop2').onclick = stopScrape;
+
+/* ---------------- 影视库 ---------------- */
+let libFilter = 'all', timeFilter = 'all', libQ = '', libLimit = 100000;   // 不再分页折叠，一次全给
+// 刷新后回到你刚才看的那个分类（电影/剧集/动画/4K/收藏…），别一律跳回「全部」
+try { libFilter = localStorage.getItem('wb-libfilter') || 'all'; } catch (e) { /* 忽略 */ }
+let fRegion = 'all', fYear = 'all', fType = 'all', fRate = 'all', fSort = 'time';
+let META_OF = {};
+try { META_OF = JSON.parse(localStorage.getItem('wb-meta') || '{}') || {}; } catch (e) { META_OF = {}; }
+function saveMetaOf() {
+  try {
+    const ks = Object.keys(META_OF);
+    if (ks.length > 1500) ks.slice(0, ks.length - 1500).forEach((k) => delete META_OF[k]);
+    localStorage.setItem('wb-meta', JSON.stringify(META_OF));
+  } catch (e) { /* 忽略 */ }
+}
+// 一条影片的「可筛信息」：年份 / 地区 / 类型 / 评分（刮削有就用刮削的，没有就从片名猜年份）
+function metaOf(name) {
+  const m = META_OF[name] || {};
+  let year = Number(m.year) || 0;
+  if (!year) {
+    const hit = String(name || '').match(/(19|20)\d{2}/);
+    year = hit ? Number(hit[0]) : 0;
+  }
+  const rate = Number(m.rate) || Number(POSTERS['rate:' + name]) || 0;
+  return { year, region: m.region || '', types: Array.isArray(m.types) ? m.types : [], rate };
+}
+const REGION_GROUP = {
+  大陆: ['中国', '中国大陆', '内地'],
+  港台: ['香港', '台湾', '中国香港', '中国台湾'],
+  日韩: ['日本', '韩国'],
+  欧美: ['美国', '英国', '法国', '德国', '意大利', '西班牙', '加拿大', '澳大利亚', '新西兰', '俄罗斯', '瑞典', '丹麦', '挪威', '荷兰', '比利时', '波兰', '爱尔兰', '奥地利', '瑞士', '芬兰', '葡萄牙', '希腊', '以色列', '巴西', '阿根廷', '墨西哥'],
+};
+function regionGroupOf(r) {
+  if (!r) return '';
+  for (const [k, list] of Object.entries(REGION_GROUP)) if (list.some((x) => String(r).includes(x))) return k;
+  return '其他';
+}
+// 筛选条件是否不是默认（用来显示「清空筛选」和区分「筛没了」与「库里没有」）
+function hasExtraFilter() {
+  return fRegion !== 'all' || fYear !== 'all' || fType !== 'all' || fRate !== 'all';
+}
+function applyFilters(rows) {
+  let out = rows;
+  if (fRegion !== 'all') out = out.filter((x) => regionGroupOf(metaOf(x.name).region) === fRegion);
+  if (fYear !== 'all') {
+    out = out.filter((x) => {
+      const y = metaOf(x.name).year;
+      if (!y) return false;
+      if (fYear === '2020s') return y >= 2020;
+      if (fYear === '2010s') return y >= 2010 && y <= 2019;
+      if (fYear === '2000s') return y >= 2000 && y <= 2009;
+      if (fYear === '1990s') return y >= 1990 && y <= 1999;
+      return y < 1990;
+    });
+  }
+  if (fType !== 'all') out = out.filter((x) => metaOf(x.name).types.some((t) => String(t).includes(fType)));
+  if (fRate !== 'all') {
+    out = out.filter((x) => {
+      const r = metaOf(x.name).rate;
+      if (fRate === 'none') return !r;
+      return r >= Number(fRate);
+    });
+  }
+  if (fSort !== 'time') {
+    out = out.slice().sort((a, b) => {
+      if (fSort === 'rate') return (metaOf(b.name).rate || 0) - (metaOf(a.name).rate || 0);
+      if (fSort === 'year') return (metaOf(b.name).year || 0) - (metaOf(a.name).year || 0);
+      if (fSort === 'size') return (b.size || 0) - (a.size || 0);
+      if (fSort === 'name') return String(a.name).localeCompare(String(b.name), 'zh-CN');
+      return 0;
+    });
+  }
+  return out;
+}
+
+// 清空所有筛选条件（片名、时间、地区、年份、类型、评分、排序）
+function clearAllFilters() {
+  fRegion = 'all'; fYear = 'all'; fType = 'all'; fRate = 'all'; fSort = 'time'; timeFilter = 'all'; libQ = '';
+  const q = $('#q'); if (q) q.value = '';
+  document.querySelectorAll('#toolbar .chip').forEach((c) => c.classList.toggle('on', c.dataset.t === 'all'));
+  [['fRegion', 'all'], ['fYear', 'all'], ['fType', 'all'], ['fRate', 'all'], ['fSort', 'time']].forEach(([id, v]) => {
+    const el = $('#' + id); if (el) el.value = v;
+  });
+  renderLibraryAnimated();
+  paintTabPill($('#toolbar'));
+}
+
+// 库里没搜到 → 直接切到「找片」搜网上，搜到点一下就能入库
+function goFindOnline(q, autoBest) {
+  const kw = String(q || '').trim();
+  if (!kw) return;
+  libQ = '';
+  switchView('find', false);
+  const input = $('#q');
+  if (input) input.value = kw;
+  if (autoBest) {
+    $('#best').click();
+  } else {
+    submitSearch();
+    toast('正在网上的资源站找「' + kw + '」');
+  }
+}
+// 海报墙 / 列表 两种视图，默认海报墙（不传参数时沿用上次选择）
+try { window.libView = localStorage.getItem('wb-libview') || 'grid'; } catch (e) { window.libView = 'grid'; }
+var LIB = null;
+var LIB_SYNCED = false;   // 是否已经从服务端对过一轮；本地旧缓存里的已删卡片先别预取，避免启动瞬间的 404
+let libPendingDel = new Set();   // 已点了删除、后台还没确认的 id；渲染时先藏起来
+let libSyncT = null;
+let libRetry = 0;
+let lastLibRev = -1;      // 服务端影视库版本号；变了才拉全量
+let libRevT = null;
+
+// fresh=true 才真的去网盘读；平时先用服务端缓存秒开，后台自动对齐
+function libSig(x) {
+  if (!x) return '';
+  return [(x.items || []).length, (x.trash || []).length, (x.items || []).filter((i) => i.star).length, x.at || 0, x.rev || 0, x.stale ? 1 : 0].join('|');
+}
+async function loadLibrary(fresh, silentBg) {
+  // 跨境链路抖动时，先用上次存下的库把首页立刻铺满，不让访客盯着「加载中…」。
+  // 影视库是全站共享的（和按账号分开的观看记录不同），缓存一份不会串号。
+  let usedCache = false, cacheAt = 0;
+  if (!LIB) {
+    try {
+      const raw = JSON.parse(localStorage.getItem('wb-lib-cache') || 'null');
+      const cached = raw && raw.data ? raw.data : raw;      // 兼容旧格式
+      cacheAt = (raw && Number(raw.at)) || 0;
+      if (cached && Array.isArray(cached.items) && cached.items.length) {
+        LIB = cached; usedCache = true;
+        if (cached.rev != null) lastLibRev = Number(cached.rev) || 0;
+        renderLibrary();
+      }
+    } catch (e) { /* 缓存坏了就照常走网络 */ }
+  }
+  if (!LIB) $('#library').innerHTML = '<div class="empty">正在加载影视库…</div>';
+  else if (fresh && !silentBg) toast('正在和网盘同步…');
+  // 只要有快照就先铺满：不管它放了多久，都不让访客/成员对着「正在加载影视库…」等网络。
+  // 快照新的（10 分钟内）等 15 秒再后台核对；旧的就在 2 秒后核对一次，
+  // 页面这时已经能滚能点了，网慢也只是数据晚一点刷新，不会空白。
+  // 以前超过 10 分钟就整库重拉一遍，跨境链路上就是一次 8 秒的白等。
+  if (!fresh && !silentBg && usedCache) {
+    const fresh10 = cacheAt && Date.now() - cacheAt < 10 * 60 * 1000;
+    clearTimeout(libSyncT);
+    // 本地快照只负责“先有画面”。服务端可能刚删过东西，不能为了省一次请求
+    // 让已删除的卡片继续挂 15 秒；1 秒内就去核对一次。
+    libSyncT = setTimeout(() => { loadLibrary(false, true); }, fresh10 ? 1000 : 600);
+    return;
+  }
+  const prev = libSig(LIB);
+  try {
+    const next = await api('GET', '/api/library/live' + (fresh ? '?fresh=1' : ''));
+    const changed = usedCache || libSig(next) !== prev;
+    LIB = next;
+    LIB_SYNCED = true;
+    if (next.rev != null) lastLibRev = Number(next.rev) || 0;
+    if (changed) { await mergeServerPosters(); renderLibrary(); if (DUPS) loadDup(); }
+    else if (document.body.dataset.v === 'lib' && !SEARCH_ACTIVE && LIB.stale && LIB.msg) $('#notes').textContent = LIB.msg;
+    // 存一份给下次秒开；太大就跳过，别把 localStorage 占满
+    try {
+      const s = JSON.stringify({ at: Date.now(), rev: Number(next.rev) || 0, data: next });
+      if (s.length < 3 * 1024 * 1024) localStorage.setItem('wb-lib-cache', s);
+    } catch (e) { /* 配额满不影响看片 */ }
+    if (drawerEl.classList.contains('on')) drawSetInfo();
+  } catch (e) {
+    if (!LIB) $('#library').innerHTML = '<div class="empty">读取失败：' + esc(e.message) + '</div>';
+    // 已经有画面了就安静等下一次刷新，别弹错误打扰看片
+    return;
+  }
+  // 服务端说正在后台重新核对 → 过几秒再取一次（那会儿已经是新缓存，几乎瞬间返回）
+  clearTimeout(libSyncT);
+  if (LIB && LIB.refreshing && libRetry < 3) {
+    libRetry++;
+    libSyncT = setTimeout(() => loadLibrary(false), 4000);
+  } else if (!LIB || !LIB.refreshing) libRetry = 0;
+}
+
+// 下载完成归档后，服务端只改内存里的影视库列表；页面不能干等 60 秒的整库同步。
+// 每 5 秒问一个几十字节的版本号，真变了再拉一次列表。
+async function pollLibraryRev() {
+  if (document.hidden) return;
+  const v = document.body.dataset.v;
+  if (v && v !== 'lib') return;      // 找片页有自己的队列轮询，别重复拉
+  if (!LIB) return;
+  try {
+    const r = await api('GET', '/api/library/rev');
+    if (!r || !r.ok) return;
+    const rev = Number(r.rev) || 0;
+    if (lastLibRev < 0) { lastLibRev = rev; return; }
+    if (rev !== lastLibRev) {
+      lastLibRev = rev;
+      loadLibrary(false, true);
+    }
+  } catch (e) { /* 版本号接口失败不影响看片 */ }
+}
+setInterval(pollLibraryRev, 5000);
+
+// 删除/彻底删除先在本地把卡片和计数拿掉，接口成功后不用等服务端缓存回包。
+// 以前只隐藏卡片、LIB 里还留着那条，标题上的“全部 378”会一直不动。
+function dropLibraryItem(id) {
+  if (!LIB) return;
+  const k = String(id || '');
+  if (!k) return;
+  LIB.items = (LIB.items || []).filter((x) => String(x.id) !== k);
+  LIB.trash = (LIB.trash || []).filter((x) => String(x.id) !== k);
+  try { localStorage.removeItem('wb-lib-cache'); } catch (e) { /* 忽略 */ }
+  renderLibrary();
+}
+
+// 删除先乐观隐藏：点了就先把卡片从眼前拿走；接口失败再恢复。
+function optimisticHideCard(el, id) {
+  const k = String(id || '');
+  if (!k) return () => {};
+  libPendingDel.add(k);
+  const card = el && el.closest ? (el.closest('.pcard, .row') || el) : null;
+  const prev = card ? card.style.display : '';
+  if (card) card.style.display = 'none';
+  return () => {
+    libPendingDel.delete(k);
+    if (card && card.isConnected) card.style.display = prev;
+    else renderLibrary();
+  };
+}
+
+// 以前手机上长按海报，弹的是浏览器自己的「保存图片 / 分享图片」，
+// 想删一部片得先滚回页面顶部去批量删。这里把长按接管过来：
+// 压住 480ms 直接出菜单（播放 / 收藏 / 订阅 / 移回收站 / 彻底删），不用滚。
+function openCardSheet(el, pos) {
+  const id = el.dataset.detail;
+  const dir = el.dataset.d || '';
+  const name = el.dataset.n || '';
+  const isTrash = libFilter === '__trash';
+  const item = (isTrash ? (LIB.trash || []) : (LIB.items || [])).find((x) => String(x.id) === String(id)) || {};
+  const canSub = !isTrash && item.isDir && /^(剧集|动画)$/.test(String(item.dir || dir));
+
+  const wrap = document.createElement('div');
+  wrap.className = pos ? 'asheet asctx' : 'asheet';
+  const btns = [];
+  if (isTrash) {
+    btns.push(['找回（放回影视库）', '', 'restore']);
+    btns.push(['彻底删除，释放空间', 'danger', 'purge']);
+  } else {
+    btns.push(['播放', '', 'play']);
+    btns.push([item.star ? '★ 取消收藏' : '☆ 加入收藏', '', 'star']);
+    if (canSub) btns.push(['订阅追更', '', 'sub']);
+    btns.push(['移入回收站（可找回）', 'danger', 'del']);
+  }
+  wrap.innerHTML = `<div class="asbox">
+    <div class="ashd">${esc(name)}</div>
+    ${btns.map((b) => `<button data-k="${b[2]}" class="${b[1]}">${esc(b[0])}</button>`).join('')}
+    <button class="cancel" data-k="cancel">取消</button>
+  </div>`;
+  document.body.appendChild(wrap);
+  if (pos) {
+    const box = wrap.querySelector('.asbox');
+    const w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = Math.max(8, Math.min(pos.x, innerWidth - w - 8)) + 'px';
+    box.style.top = Math.max(8, Math.min(pos.y, innerHeight - h - 8)) + 'px';
+  }
+  const close = () => { wrap.remove(); };
+  wrap.onclick = (ev) => { if (ev.target === wrap) close(); };
+  wrap.querySelectorAll('button').forEach((b) => {
+    b.onclick = async () => {
+      const k = b.dataset.k;
+      if (k === 'cancel') { close(); return; }
+      if (k === 'play') { close(); playItem(id, dir, name); return; }
+      if (k === 'star') {
+        close();
+        const r = await api('POST', '/api/star', { id, name, dir, on: !item.star });
+        toast(r.msg || (r.ok ? '已更新收藏' : '失败'));
+        if (r.ok) loadLibrary(false);
+        return;
+      }
+      if (k === 'sub') {
+        close();
+        const r = await api('POST', '/api/subs', { folderCid: id, name, dir });
+        toast(r.msg || (r.ok ? '已订阅' : '订阅失败'));
+        if (r.ok) loadSubs();
+        return;
+      }
+      if (k === 'del') {
+        close();
+        if (!confirm(`把「${name}」移到回收站？\n之后可以随时找回。`)) return;
+        const restore = optimisticHideCard(el, id);
+        toast('正在移入回收站…', { sticky: true });
+        try {
+          const r = await api('POST', '/api/file/delete', { id, dir, name });
+          if (r.ok) {
+            toast(r.msg || '已移入回收站', { kind: 'ok' });
+            dropLibraryItem(id);
+            loadLibrary(false, true);
+          } else {
+            toast(r.msg || '删除失败', { kind: 'warn', duration: 5000 });
+            restore();
+          }
+        } catch (e) {
+          toast('删除失败：' + (e.message || '请重试'), { kind: 'warn', duration: 5000 });
+          restore();
+        }
+        return;
+      }
+      if (k === 'restore') {
+        close();
+        const r = await api('POST', '/api/file/restore', { id, dir, name });
+        toast(r.msg || '');
+        if (r.ok) loadLibrary(false);
+        return;
+      }
+      if (k === 'purge') {
+        close();
+        const tip = RBPASS_SET
+          ? '会直接物理删除、立刻释放空间，无法找回。'
+          : '会先进 115 回收站，30 天后才释放空间。都无法找回。';
+        if (!confirm(`彻底删除「${name}」？\n${tip}`)) return;
+        const r = await api('POST', '/api/file/purge', { id, name });
+        toast(r.msg || '');
+        if (r.ok) { dropLibraryItem(id); loadLibrary(false, true); }
+        return;
+      }
+    };
+  });
+}
+
+function bindLongPress(nodes) {
+  nodes.forEach((el) => {
+    let timer = null, sx = 0, sy = 0;
+    const clear = () => { clearTimeout(timer); timer = null; };
+    const start = (ev) => {
+      if (ev.target.closest('input') || ev.target.closest('.pcheck')) return;
+      const p = (ev.touches && ev.touches[0]) || ev;
+      sx = p.clientX; sy = p.clientY;
+      clear();
+      timer = setTimeout(() => {
+        timer = null;
+        el.__lp = true;
+        try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {}
+        openCardSheet(el);
+      }, 480);
+    };
+    const move = (ev) => {
+      if (!timer) return;
+      const p = (ev.touches && ev.touches[0]) || ev;
+      if (Math.abs(p.clientX - sx) > 14 || Math.abs(p.clientY - sy) > 14) clear();
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: true });
+    el.addEventListener('touchend', clear);
+    el.addEventListener('touchcancel', clear);
+    // 长按后紧跟着的那次 click 要吞掉，否则会顺手打开详情页
+    const orig = el.onclick;
+    el.onclick = (ev) => {
+      if (el.__lp) { el.__lp = false; ev.preventDefault(); ev.stopPropagation(); return; }
+      if (orig) orig.call(el, ev);
+    };
+    // 桌面端右键也给同一套菜单
+    el.addEventListener('contextmenu', (ev) => { ev.preventDefault(); openCardSheet(el, { x: ev.clientX, y: ev.clientY }); });
+  });
+}
+
+let libSwapTimer = null;
+function replayLibSwap() {
+  const box = $('#libSwap');
+  if (!box) return;
+  // 连续快速点标签时，先把上一轮动画摘掉再重放，避免旧动画停在半透明状态
+  box.classList.remove('lib-swap-in');
+  void box.offsetWidth;
+  box.classList.add('lib-swap-in');
+  if (libSwapTimer) clearTimeout(libSwapTimer);
+  libSwapTimer = setTimeout(() => {
+    libSwapTimer = null;
+    box.classList.remove('lib-swap-in');
+  }, 380);
+}
+// 筛选条件变化和分类切换一样，内容区走同一段过渡，不要一处动一处硬切
+function renderLibraryAnimated() {
+  renderLibrary();
+  replayLibSwap();
+}
+
+function renderLibrary(noPoster) {
+  if (!LIB) return;
+  const isTrash = libFilter === '__trash';
+  const isFav = libFilter === '__fav';
+  const isTool = libFilter === '__tool';
+  const isDaily = libFilter === '__daily';
+  // 回收站是独立场景：保留时长这类设置只在进「回收站」时才露出来
+  document.body.classList.toggle('trashing', isTrash);
+  const tb = $('#trashBar'); if (tb) tb.classList.toggle('on', isTrash);
+  const tlb = $('#toolbar'); if (tlb) tlb.classList.toggle('trash-mode', isTrash);
+  const lvBtn = $('#libView'); if (lvBtn) lvBtn.style.display = isTrash ? 'none' : '';
+  const fbar = $('#libFilters'); if (fbar) fbar.style.display = isTrash ? 'none' : '';
+  const fbox = $('#libFilterBox'); if (fbox) fbox.style.display = isTrash ? 'none' : '';
+  if (isTrash) collapseRecentRow();
+  let rows = isTrash ? (LIB.trash || []) : (LIB.items || []);
+  // 点过删除但后台还没确认的条目先不画；服务端确认已经不在库里后，再把 pending 清掉。
+  const presentIds = new Set((LIB.items || []).map((x) => String(x.id)));
+  libPendingDel.forEach((id) => { if (!presentIds.has(id)) libPendingDel.delete(id); });
+  if (!isTrash && libPendingDel.size) rows = rows.filter((x) => !libPendingDel.has(String(x.id)));
+  if (isFav) rows = rows.filter((x) => x.star);
+  else if (isTool) rows = rows.filter((x) => x.tracked);
+  else if (isDaily) rows = rows.filter((x) => x.auto && (!x.state || x.state === 'done'));
+  else if (!isTrash && libFilter !== 'all') rows = rows.filter((x) => x.dir === libFilter);
+  if (libQ) {
+    const k = libQ.toLowerCase();
+    rows = rows.filter((x) => String(x.name).toLowerCase().includes(k));
+  }
+  if (timeFilter !== 'all') {
+    const days = Number(timeFilter);
+    const cut = Date.now() / 1000 - days * 86400;
+    rows = rows.filter((x) => x.time >= cut);
+  }
+  rows = applyFilters(rows);
+  const filteredOut = hasExtraFilter() || !!libQ || timeFilter !== 'all';
+  // 筛选栏：选中项高亮、清空按钮、筛出多少
+  const fc = $('#fCount');
+  if (fc) fc.textContent = filteredOut ? `筛出 ${rows.length} 部` : '';
+  const fcl = $('#fClear');
+  if (fcl) fcl.style.display = filteredOut ? '' : 'none';
+  const fN = $('#libFilterN');
+  if (fN) {
+    const n = (timeFilter !== 'all' ? 1 : 0)
+      + ['fRegion', 'fYear', 'fType', 'fRate'].filter((id) => {
+        const v = { fRegion, fYear, fType, fRate }[id];
+        return v && v !== 'all';
+      }).length;
+    fN.textContent = n ? `· ${n}` : '';
+    const btn = $('#libFilterBtn');
+    if (btn) btn.classList.toggle('on', n > 0);
+  }
+  [['fRegion', fRegion], ['fYear', fYear], ['fType', fType], ['fRate', fRate], ['fSort', fSort]].forEach(([id, v]) => {
+    const el = $('#' + id);
+    if (el) el.classList.toggle('on', v !== 'all' && !(id === 'fSort' && v === 'time'));
+  });
+  syncSelWraps();
+
+  const totalSize = (LIB.items || []).reduce((a, x) => a + (x.size || 0), 0);
+  const byDir = {};
+  (LIB.items || []).forEach((x) => { byDir[x.dir] = (byDir[x.dir] || 0) + 1; });
+  const favCount = (LIB.items || []).filter((x) => x.star).length;
+  const toolCount = (LIB.items || []).filter((x) => x.tracked).length;
+  const dailyCount = (LIB.items || []).filter((x) => x.auto && (!x.state || x.state === 'done')).length;
+  // tab 上带数量，一眼看出每个分类有多少
+  const nOf = { all: (LIB.items || []).length, __fav: favCount, __trash: (LIB.trash || []).length, __tool: toolCount, __daily: dailyCount };
+  document.querySelectorAll('#tabs .tab').forEach((t) => {
+    const f = t.dataset.f;
+    const n = (f in nOf) ? nOf[f] : (byDir[f] || 0);
+    t.innerHTML = `${esc(t.dataset.base || f)} <span class="tnum">${n}</span>`;
+  });
+  const staleTag = LIB.stale ? '<span class="tag w">缓存</span> ' : '';
+  const toolSize = (LIB.items || []).filter((x) => x.tracked).reduce((a, x) => a + (x.size || 0), 0);
+  const dailySize = (LIB.items || []).filter((x) => x.auto && (!x.state || x.state === 'done')).reduce((a, x) => a + (x.size || 0), 0);
+  // 有筛选词时，先说「筛出几条」，别让人以为库里只剩这么多
+  const filterTag = libQ ? `<span class="tag g">筛出 ${rows.length}</span> ` : '';
+  const trashSize = (LIB.trash || []).reduce((a, x) => a + (x.size || 0), 0);
+  const rbSummary = $('#rbSummary');
+  if (rbSummary) rbSummary.textContent = isTrash
+    ? ((LIB.trash || []).length ? `${(LIB.trash || []).length} 项 · ${fmt(trashSize)}` : '空')
+    : '—';
+  $('#libStat').innerHTML = filterTag + staleTag + (isTrash
+    ? `回收站 ${(LIB.trash || []).length} 项${trashSize ? ' · ' + fmt(trashSize) : ''}`
+    : isTool ? `本工具入库 ${toolCount} 项 · ${fmt(toolSize)}`
+    : isDaily ? `每日推荐入库 ${dailyCount} 项 · ${fmt(dailySize)}`
+    : `${(LIB.items || []).length} 项 · ${fmt(totalSize)} · 电影${byDir['电影'] || 0} 剧集${byDir['剧集'] || 0} 动画${byDir['动画'] || 0} 原盘${byDir['4K原盘电影'] || 0} · ★${favCount}`);
+  $('#vnLib').textContent = (LIB.items || []).length ? String((LIB.items || []).length) : '';
+  if (document.body.dataset.v === 'lib' && !SEARCH_ACTIVE && LIB.stale && LIB.msg) $('#notes').textContent = LIB.msg;
+
+  if (!rows.length) {
+    let msg = '没有符合条件的条目';
+    let extra = '';
+    const kw = String(libQ || '').trim();
+    if (isTrash) msg = '回收站是空的';
+    else if (isFav) msg = '还没有星标条目，点条目右边的 ☆ 就能收藏';
+    else if (isTool) msg = '本工具还没有入库过东西';
+    else if (isDaily) msg = '每日推荐还没有入库条目（每天到点自动下，或在「每日热门」里点立即执行）';
+    else if (hasExtraFilter()) {
+      // 是筛选条件把结果筛没了，不是库里没有
+      msg = '当前筛选条件下没有影片';
+      extra = `<div style="margin-top:.8rem"><button class="ghost sm" id="emptyClear">清空筛选条件</button></div>`;
+    } else if (kw) {
+      // 库里真没有 → 直接给「去网上找这部」，搜到就能一键入库
+      msg = `库里没有「${esc(kw)}」`;
+      extra = `<div style="margin-top:.8rem;display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap">
+        <button class="sm" id="emptyFind">🔍 去网上找「${esc(kw)}」</button>
+        <button class="ghost sm" id="emptyBest" title="自动搜索并下载一个最佳版本">⚡ 自动下载最佳版本</button>
+      </div>
+      <div style="margin-top:.5rem;font-size:.78rem;color:var(--sub)">会在资源站搜片名，挑最好的一个下到 115，下完自动进影视库，回来就能看</div>`;
+    }
+    $('#library').innerHTML = `<div class="empty">${msg}${extra}</div>`;
+    const ec = $('#emptyClear');
+    if (ec) ec.onclick = () => clearAllFilters();
+    const ef = $('#emptyFind');
+    if (ef) ef.onclick = () => goFindOnline(kw, false);
+    const eb = $('#emptyBest');
+    if (eb) eb.onclick = () => goFindOnline(kw, true);
+    if (!isTrash) renderContinueRow();
+    libIsTrash = isTrash;
+    updateBulk();
+    return;
+  }
+
+  const show = rows;
+  const grid = window.libView === 'grid' && !isTrash ? ' pgrid' : '';
+  // 原盘分类顶部先说清楚：这类是镜像文件，浏览器放不了，别让用户一张张点开试。
+  const diskNotice = (libFilter === '4K原盘电影' && !isTrash)
+    ? '<div class="disk-notice">这一类是<b>原盘镜像</b>（ISO / BDMV / m2ts），浏览器无法在线播放。要看请下载到本地，或用「网易爆米花」打开；普通的 4K / 1080P 版本在「电影 / 剧集」里可以直接播。</div>'
+    : '';
+  $('#library').innerHTML = diskNotice + (grid ? '<div class="pgrid">' : '') + show.map((x) => {
+    const act = isTrash
+      ? `<button class="sm" data-act="restore" data-i="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}">找回</button>
+         <button class="sm danger" data-act="purge" data-i="${esc(x.id)}" data-n="${esc(x.name)}">彻底删</button>`
+      : `<button class="sm danger" data-act="del" data-i="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}">删除</button>`;
+    // 只有剧集/动画的文件夹才值得订阅追更
+    const canSub = !isTrash && x.isDir && /^(剧集|动画)$/.test(String(x.dir));
+    const subBtn = canSub
+      ? `<button class="sm ghost" data-sub="${esc(x.id)}" data-n="${esc(x.name)}" data-d="${esc(x.dir)}" title="订阅这部，以后有新集自动下载入库">订阅</button>`
+      : '';
+    const starMark = x.star ? '★' : '☆';
+    const starTip = x.star ? '取消星标' : '加入收藏夹（不会被自动清理）';
+    const starBtn = isTrash ? '' : `<button class="star ${x.star ? 'on' : ''}" data-star="${esc(x.id)}" data-n="${esc(x.name)}" data-d="${esc(x.dir)}" title="${starTip}" aria-pressed="${x.star ? 'true' : 'false'}">${starMark}</button>`;
+    const pStarBtn = isTrash ? '' : `<button class="pstar ${x.star ? 'on' : ''}" data-star="${esc(x.id)}" data-n="${esc(x.name)}" data-d="${esc(x.dir)}" title="${starTip}" aria-label="${starTip}" aria-pressed="${x.star ? 'true' : 'false'}">${starMark}</button>`;
+    if (grid) {
+      const post = POSTERS[x.name];
+      const rateRaw = POSTERS['rate:' + x.name];
+      const rate = rateOk(rateRaw) ? rateRaw : '';
+      const thumb = post
+        ? `<img src="/api/poster?u=${encodeURIComponent(post)}" loading="lazy" alt="" data-name="${esc(x.name)}">`
+        : `<div class="pnoimg" style="background:linear-gradient(150deg,hsl(${hashHue(x.name)} 26% 26%),hsl(${(hashHue(x.name) + 40) % 360} 30% 16%))"><span>${esc(x.name.replace(/\s*[(（].*$/, '').slice(0, 12))}</span></div>`;
+      const disk = isDiskImage(x);
+      return `<div class="pcard${disk ? ' is-disk' : ''}" data-detail="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}" title="${esc(x.name)} ｜ 点开看详情">
+        <div class="pthumb">
+          ${thumb}
+          ${rate ? `<span class="prate"><span class="pch">豆瓣</span><b>${esc(rate)}</b></span>` : ''}
+          ${pStarBtn}
+          <input type="checkbox" class="pcheck lib-row-check" data-i="${esc(x.id)}" ${libSel.has(x.id) ? 'checked' : ''} title="勾选后可批量操作">
+          ${disk ? '' : `<button class="pplay" data-play="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}" title="在线播放">▶</button>`}
+        </div>
+        <div class="pname">${esc(x.name)}</div>
+        <div class="pmeta">
+          <span class="tag n">${esc(x.dir)}</span>
+          ${x.size ? '<span>' + fmt(x.size) + '</span>' : ''}
+          ${x.tracked ? '<span class="tag g">本工具</span>' : ''}
+          ${x.auto ? '<span class="tag w">每日</span>' : ''}
+          ${disk ? diskBadgeHtml() : ''}
+        </div>
+      </div>`;
+    }
+    const disk = isDiskImage(x);
+    return `<div class="row${disk ? ' is-disk' : ''}" data-detail="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}">
+      <input type="checkbox" class="rcheck lib-row-check" data-i="${esc(x.id)}" ${libSel.has(x.id) ? 'checked' : ''}>
+      ${starBtn}
+      <div class="grow">
+        <div class="t" title="${esc(x.name)}">${esc(x.name)}</div>
+        <div class="m">
+          <span class="tag n">${esc(x.dir)}</span>
+          <span>${dstr(x.time)}</span>
+          ${x.size ? '<span>' + fmt(x.size) + '</span>' : ''}
+          ${x.isDir ? '<span class="tag n">文件夹</span>' : ''}
+          ${x.tracked ? '<span class="tag g">本工具入库</span>' : ''}
+          ${x.auto ? '<span class="tag w">每日推荐</span>' : ''}
+          ${disk ? diskBadgeHtml() : ''}
+          ${isTrash ? (() => { const ls = x.leftSec != null ? x.leftSec : (Number(x.leftDays) || 0) * 86400; return '<span class="tag w">' + (ls > 0 ? '还剩 ' + durTxt(ls) : '已到期') + '</span>'; })() : ''}
+        </div>
+      </div>
+      <div class="rowacts">
+        ${isTrash || disk ? '' : `<button class="sm ghost" data-play="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}" title="在线播放">▶ 播放</button>`}
+        ${subBtn}${act}
+      </div>
+    </div>`;
+  }).join('') + (rows.length > show.length
+    ? `<div class="more"><button class="ghost sm" id="more">还有 ${rows.length - show.length} 条，点这里加载</button></div>`
+    : '') + (grid ? '</div>' : '');
+
+  // 海报墙：只给「看得见」的卡片补海报，滚到哪儿补到哪儿（省请求、也快）
+  if (grid && !noPoster) observePosters();
+  if (!isTrash) renderContinueRow();
+
+  const more = $('#more');
+  if (more) more.onclick = () => { libLimit += 120; renderLibrary(); };
+
+  // 点海报/播放键 → 在线播放；点勾选框只选中，不触发播放
+  $('#library').querySelectorAll('[data-play]').forEach((el) => {
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      playItem(el.dataset.play, el.dataset.d, el.dataset.n);
+    };
+  });
+  // 点海报/整行 → 先看详情（简介、选集、同类片），再决定播不播
+  $('#library').querySelectorAll('[data-detail]').forEach((el) => {
+    el.onclick = (ev) => {
+      if (ev.target.closest('[data-play]') || ev.target.closest('input') || ev.target.closest('button')) return;
+      if (el.classList.contains('pcard')) openDetailFrom(el, el.dataset.detail, el.dataset.d, el.dataset.n);
+      else openDetail(el.dataset.detail, el.dataset.d, el.dataset.n);
+    };
+  });
+  // 长按 / 右键直接出操作菜单（删、收藏、订阅不用滚回顶部）
+  bindLongPress($('#library').querySelectorAll('[data-detail]'));
+  $('#library').querySelectorAll('.pcheck').forEach((c) => {
+    c.onclick = (ev) => ev.stopPropagation();
+  });
+
+  $('#library').querySelectorAll('button[data-star]').forEach((b) => {
+    b.onclick = async (ev) => {
+      if (ev) ev.stopPropagation();
+      const on = !b.classList.contains('on');
+      const r = await api('POST', '/api/star', { id: b.dataset.star, name: b.dataset.n, dir: b.dataset.d, on });
+      if (r.ok) {
+        b.classList.toggle('on', on);
+        b.textContent = on ? '★' : '☆';
+        b.title = on ? '取消星标' : '加入收藏夹（不会被自动清理）';
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        const it = (LIB.items || []).find((x) => x.id === b.dataset.star);
+        if (it) it.star = on;
+        toast(r.msg);
+        if (isFav) renderLibrary();
+        else {
+          // 不在收藏夹页时也要让顶部「★ 收藏夹 N」和统计行的 ★N 跟着变
+          const favN = (LIB.items || []).filter((x) => x.star).length;
+          const ft = document.querySelector('#tabs .tab[data-f="__fav"]');
+          if (ft) ft.innerHTML = `${esc(ft.dataset.base || '★ 收藏夹')} <span class="tnum">${favN}</span>`;
+          const stat = $('#libStat');
+          if (stat && !isTrash && !isTool && !isDaily) stat.innerHTML = stat.innerHTML.replace(/★\s*\d+/, '★' + favN);
+        }
+      } else toast(r.msg || '操作失败');
+    };
+  });
+
+  $('#library').querySelectorAll('button[data-sub]').forEach((b) => {
+    b.onclick = async () => {
+      b.disabled = true;
+      b.textContent = '订阅中…';
+      const r = await api('POST', '/api/subs', { folderCid: b.dataset.sub, name: b.dataset.n, dir: b.dataset.d });
+      b.disabled = false;
+      if (r.ok) {
+        b.textContent = '已订阅';
+        toast((r.first && r.first.msg) || '已订阅，有新集会自动下载');
+        loadSubs();
+      } else {
+        b.textContent = '订阅';
+        toast(r.msg || '订阅失败');
+      }
+    };
+  });
+
+  $('#library').querySelectorAll('button[data-act]').forEach((b) => {
+    b.onclick = async () => {
+      const act = b.dataset.act;
+      const name = b.dataset.n || '';
+      const id = b.dataset.i;
+      const dir = b.dataset.d || '';
+      if (act === 'del') {
+        if (!confirm(`把「${name}」移到回收站？\n之后可以随时找回。`)) return;
+        b.disabled = true;
+        const restore = optimisticHideCard(b, id);
+        toast('正在移入回收站…', { sticky: true });
+        try {
+          const r = await api('POST', '/api/file/delete', { id, dir, name });
+          if (r.ok) {
+            toast(r.msg || '已删除', { kind: 'ok' });
+            dropLibraryItem(id);
+            loadLibrary(false, true);
+          } else {
+            b.disabled = false;
+            toast(r.msg || '删除失败', { kind: 'warn', duration: 5000 });
+            restore();
+          }
+        } catch (e) {
+          b.disabled = false;
+          toast('删除失败：' + (e.message || '请重试'), { kind: 'warn', duration: 5000 });
+          restore();
+        }
+      } else if (act === 'restore') {
+        b.disabled = true;
+        const r = await api('POST', '/api/file/restore', { id, dir, name });
+        toast(r.msg || '');
+        if (r.ok) { loadLibrary(false); } else b.disabled = false;
+      } else if (act === 'purge') {
+        const tip = RBPASS_SET
+          ? '会直接物理删除、立刻释放空间，无法找回。'
+          : '会先进 115 回收站，30 天后才释放空间（在回收站里设了「密钥」就能立刻释放）。都无法找回。';
+        if (!confirm(`彻底删除「${name}」？\n${tip}`)) return;
+        b.disabled = true;
+        const r = await api('POST', '/api/file/purge', { id, name });
+        toast(r.msg || '');
+        if (r.ok) { dropLibraryItem(id); loadLibrary(false, true); } else b.disabled = false;
+      }
+    };
+  });
+
+  $('#library').querySelectorAll('input.lib-row-check').forEach((c) => {
+    c.onchange = () => {
+      if (c.checked) libSel.add(c.dataset.i); else libSel.delete(c.dataset.i);
+      updateBulk();
+    };
+  });
+  libIsTrash = isTrash;
+  updateBulk();
+}
+
+/* ---------------- 订阅追更 ---------------- */
+let SUBS = null;
+
+function agoTxt(ts) {
+  if (!ts) return '还没检查过';
+  const d = Date.now() - ts;
+  if (d < 60e3) return '刚刚';
+  if (d < 3600e3) return Math.floor(d / 60e3) + ' 分钟前';
+  if (d < 86400e3) return Math.floor(d / 3600e3) + ' 小时前';
+  return Math.floor(d / 86400e3) + ' 天前';
+}
+
+async function loadSubs() {
+  try {
+    SUBS = await api('GET', '/api/subs');
+  } catch (e) {
+    SUBS = { ok: false, items: [] };
+  }
+  const inp = $('#subInt');
+  if (inp && document.activeElement !== inp) inp.value = SUBS.intervalH || 6;
+  renderSubs();
+}
+
+/* ---------------- 每日热门 ---------------- */
+var DAILY = null;
+var DAILY_FILTER = 'all';   // 每日推荐：all / 电影 / 剧集 / 动画
+var DAILY_PAGE = 1;         // 每日推荐当前一组（每组 6 张卡，2×3，三行）
+var DAILY_PAGE_SIZE = 6;  // 一次放 6 部：两列三行，翻页不会只露半个名字
+var DAILY_BASE = null;   // 最近一次服务端已保存的值；和表单不一致时才算「有改动」
+
+async function loadDaily() {
+  try { DAILY = await api('GET', '/api/daily'); } catch (e) { DAILY = DAILY || null; }
+  renderDaily();
+}
+// 只拿「上次跑没跑 / 下次几点」的轻量状态：重接口挂了也不影响这行字
+let DAILY_STATUS = null;
+async function loadDailyStatus() {
+  try {
+    DAILY_STATUS = await api('GET', '/api/daily/status');
+    paintDailySchedule();
+  } catch (e) { /* 忽略 */ }
+}
+
+function paintDailyFilter() {
+  const box = $('#dailyBox');
+  if (!box) return;
+  const f = DAILY_FILTER;
+  box.querySelectorAll('.dpfilter button').forEach((b) => {
+    const on = b.dataset.dpfilter === f;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const filterBar = box.querySelector('.dpfilter');
+  if (filterBar) paintTabPill(filterBar);
+  const all = [...box.querySelectorAll('.dplan')];
+  const matched = all.filter((el) => f === 'all' || String(el.dataset.dir || '') === f);
+  const pages = Math.max(1, Math.ceil(matched.length / DAILY_PAGE_SIZE));
+  DAILY_PAGE = Math.max(1, Math.min(pages, DAILY_PAGE || 1));
+  const from = (DAILY_PAGE - 1) * DAILY_PAGE_SIZE;
+  const to = from + DAILY_PAGE_SIZE;
+  all.forEach((el) => { el.style.display = 'none'; });
+  matched.slice(from, to).forEach((el) => { el.style.display = ''; });
+  const count = box.querySelector('#dpCount');
+  if (count) count.textContent = matched.length
+    ? `第 ${DAILY_PAGE}/${pages} 组 · 显示 ${from + 1}–${Math.min(to, matched.length)}，共 ${matched.length} 部`
+    : '这个分类今天没有推荐';
+  const prev = box.querySelector('#dpPrev');
+  const next = box.querySelector('#dpNext');
+  if (prev) prev.disabled = DAILY_PAGE <= 1;
+  if (next) next.disabled = DAILY_PAGE >= pages;
+  replayPaneSwap(box.querySelector('.daily-planlist'));
+}
+function renderDaily() {
+  const d = DAILY;
+  if (!d) { $('#dailyBox').innerHTML = '<div class="empty">读取失败</div>'; return; }
+  const st = d.settings || {};
+  $('#dailyOn').checked = !!st.enabled;
+  if (document.activeElement !== $('#dailyHour')) $('#dailyHour').value = st.hour;
+  if (document.activeElement !== $('#dailyQuota')) $('#dailyQuota').value = st.quotaGB;
+  if ($('#dailyActualCap') && document.activeElement !== $('#dailyActualCap')) $('#dailyActualCap').value = st.actualCapGB != null ? st.actualCapGB : 2048;
+  if (document.activeElement !== $('#dailySrc')) $('#dailySrc').value = st.recoSource === 'site' ? 'site' : (st.recoSource === 'douban' ? 'douban' : 'mixed');
+  const cm = st.catMin || {};
+  [['#dailyMinMovie', '电影', 20], ['#dailyMinSeries', '剧集', 25], ['#dailyMinAnime', '动画', 10]].forEach(([sel, key, def]) => {
+    const el = $(sel);
+    if (el && document.activeElement !== el) el.value = cm[key] != null ? cm[key] : def;
+  });
+  setDailyBase(st);
+
+  const a = d.auto || {};
+  const b = d.batchStats || {};
+  const lr = d.lastRun || null;
+  let hintBase = '还没跑过';
+  let hintReason = '';
+  // 跑过但入库 0 条时，旧逻辑因为 a.count/b.submitted 都是 0，会退回“还没跑过”。
+  // 这里先以上一次运行记录为准，把“跑过、失败/空结果”如实显示出来。
+  if (lr && (lr.at || lr.batch)) {
+    const when = lr.at
+      ? new Date(lr.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      : (lr.batch || '上次');
+    const count = a.count || (Array.isArray(lr.added) ? lr.added.length : 0);
+    const size = a.size || Number(lr.totalSize) || 0;
+    const state = lr.status === 'error' ? '失败' : lr.status === 'running' ? '运行中' : '已跑';
+    hintBase = `上次 ${when} · ${state} · 入库 ${count} 项${size ? ' · ' + fmt(size) : ''}`;
+    hintReason = lr.error || lr.shortReason || '';
+  }
+  if (a.count || b.submitted) {
+    // 这里说的是「今天这一批推荐」入库多少，不是全库总量（全库在影视库分类 tab 上），
+    // 加「本批」避免和库里几百项对不上时让人以为统计错了。
+    hintBase = a.count ? `本批已入库 ${a.count} 项 · ${fmt(a.size || 0)}` : '本批还没有入库';
+    // 400GB 是提交配额，不是“已入库体积”。把“已提交/下载中”一起写出来，
+    // 否则只看到几项已入库，会误以为 400GB 只下了这么点。
+    if (b.submitted > a.count) {
+      const planSize = b.plannedSubmittedSize != null ? b.plannedSubmittedSize : b.submittedSize;
+      hintBase += `　本批已提交 ${b.submitted} 项 · 计划 ${fmt(planSize || 0)}`;
+      if (b.actualSubmittedSize != null) hintBase += ` / 实际 ${fmt(b.actualSubmittedSize || 0)}`;
+      if (b.switchExtraSize) hintBase += ` · 换源追加 ${fmt(b.switchExtraSize)}`;
+    }
+    if (b.downloading) hintBase += `　下载中 ${b.downloading} 项`;
+    if (b.failed) hintBase += `　失败 ${b.failed} 项`;
+    if (d.lastRun && d.lastRun.shortReason) hintReason = d.lastRun.shortReason;
+  }
+  if (hintReason) hintBase += `　（${String(hintReason).replace(/超过单任务上限/g, '超过 150G 整包上限')}）`;
+  $('#dailyHint').textContent = hintBase;
+  paintDailySchedule();
+
+  // 回收站密钥状态（只报状态，改的地方在「我的 → 设置 → 安全与账号」）
+  const pass = d.rbPass || {};
+  RBPASS_SET = !!pass.set;
+  paintRbPass();
+  $('#passHint').innerHTML = pass.set
+    ? '<span style="color:var(--ok)">✓ 回收站密钥已配置：这批到期会自动彻底删除并释放空间（要改去「我的 → 设置 → 安全与账号」）</span>'
+    : '<span style="color:var(--warn)">还没配回收站密钥：到期只会移进 115 回收站、不释放空间（去「我的 → 设置 → 安全与账号」配）</span>';
+  const rbState = $('#rbPassState');
+  if (rbState) {
+    rbState.textContent = pass.set ? '已配置（6 位，只存本机）' : '未配置';
+    rbState.style.color = pass.set ? 'var(--ok)' : 'var(--warn)';
+  }
+
+  // 空间与今日实际可用
+  if (d.space && d.space.remain) {
+    const st2 = d.settings || {};
+    const want = Number(st2.quotaGB) || 5120;
+    const reserve = Number(st2.reserveGB) || 200;
+    const canGB = Math.max(0, (d.space.remain / 1024 ** 3) - reserve);
+    const real = Math.min(want, canGB);
+    const tail = canGB < want
+      ? `<span style="color:var(--warn)">（剩余空间只够 ${canGB.toFixed(0)}GB，今天按这个下）</span>`
+      : '';
+    $('#dailyHint').innerHTML = `${hintBase}　`
+      + `剩余 ${(d.space.remain / 1024 ** 3).toFixed(0)}GB · 今日可下 ${real.toFixed(0)}GB ${tail}`;
+  }
+  if (d.pending) {
+    $('#dailyHint').innerHTML += ` <span style="color:var(--warn)">· ${d.pending} 条待彻底删除</span>`;
+  }
+
+  const t = d.taste || {};
+  const words = Object.entries(t.terms || {}).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, v]) => k);
+  const dirs = Object.entries(t.dirs || {}).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => k);
+  $('#tasteHint').textContent = (words.length || dirs.length)
+    ? `偏好：${dirs.join(' / ') || '—'}${words.length ? ' · 常搜 ' + words.join('、') : ''}`
+    : '还没有偏好数据 —— 搜几次片名、入几次库，它就会学着按你的口味挑';
+
+  let h = '';
+  const plan = d.plan && Array.isArray(d.plan.items) ? d.plan.items : [];
+  const ownedSkip = Number((d.plan && d.plan.ownedSkip) || 0);
+  if (plan.length) {
+    const skipTxt = ownedSkip > 0 ? ` · <span style="color:var(--sub)">已跳过 ${ownedSkip} 部（库里已有，不再重复下载）</span>` : '';
+    const rep = (d.plan && d.plan.rep) || {};
+    const repTxt = rep.checked
+      ? ` · 评论核过 ${rep.checked} 部（剔除翻车 ${rep.bad || 0} 部、样本不足 ${rep.unknown || 0} 部）${rep.webChecked ? ` · 搜索核过 ${rep.webChecked} 部` : ''}`
+      : '';
+    const catN = { 电影: 0, 剧集: 0, 动画: 0 };
+    plan.forEach((x) => { if (catN[x.dir] != null) catN[x.dir]++; });
+    const active = DAILY_FILTER;
+    const fbtn = (k, label, n) => `<button data-dpfilter="${k}" class="${active === k ? 'on' : ''}">${label} <em>${n}</em></button>`;
+    const rows = plan.map((x, i) => {
+      // 之前把 quality 和豆瓣分都展开，页面会出现「豆瓣 8.7 · 豆瓣 8.7」这种重复。
+      // 这里只在 quality 确实是另一项信息时才显示。
+      const q = x.quality && String(x.quality) !== String(x.douban) ? ` · ${esc(x.quality)}` : '';
+      const yr = x.year ? ` · ${esc(x.year)}` : '';
+      const genres = Array.isArray(x.genres) && x.genres.length ? ` · ${esc(x.genres.slice(0, 3).join(' / '))}` : '';
+      const meta = [
+        esc(x.from || x.dir || ''),
+        active !== 'all' && String(x.dir || '') === active ? '' : esc(x.dir || ''),
+        x.douban ? `豆瓣 ${esc(x.douban)}` : '',
+        x.maoyan ? `猫眼 ${esc(x.maoyan)}` : '',
+        yr,
+        genres,
+      ].filter(Boolean).join(' · ');
+      const rep = x.rep || null;
+      const badge = rep ? rep.label : x.badge;
+      const badgeCls = rep ? rep.verdict : '';
+      const web = (rep && rep.web) || {};
+      const webTxt = web.ok && web.total
+        ? ` · 搜索 ${web.total} 条（好评 ${web.pos || 0} / 差评 ${web.neg || 0}）`
+        : (web.ok ? ' · 搜索无相关结果' : '');
+      const repCount = rep
+        ? `评论 ${rep.total || 0} 条 · 好评 ${rep.pos || 0} · 差评 ${rep.neg || 0}${webTxt}`
+        : '';
+      const wp = x.watch || null;
+      const watchTxt = wp && wp.total && (wp.watched || wp.unseen <= 1)
+        ? `全家 ${wp.total} 人 · ${wp.watched || 0} 人已看 · ${wp.unseen || 0} 人没看`
+        : '';
+      const hide = active !== 'all' && String(x.dir || '') !== active ? ' style="display:none"' : '';
+      return `<div class="dplan" data-dir="${esc(x.dir || '')}" data-di="${i}" role="button" tabindex="0" aria-label="查看推荐：${esc(x.name || '')}"${hide}>
+        <div class="dplan-top"><span class="nm">${esc(x.name)}</span>${badge ? `<span class="dpbadge ${esc(badgeCls)}">${esc(badge)}</span>` : ''}</div>
+        <div class="sz">${meta}${q}</div>
+        ${repCount ? `<div class="dpwhy">${esc(repCount)}${rep.reason ? ' · ' + esc(rep.reason) : ''}</div>` : ''}
+        ${watchTxt ? `<div class="dpwhy">${esc(watchTxt)}</div>` : ''}
+        <div class="dpfoot"><span class="dpopen">看详情 ›</span><b>${esc(x.score)} 分</b></div>
+      </div>`;
+    }).join('');
+    h += `<div class="planbox daily-planbox"><div class="okbar">推荐 ${plan.length} 条 · 按评论口碑和你的偏好排序${skipTxt}${repTxt}</div>
+      <div class="dpfilter pillbar">${fbtn('all', '全部', plan.length)}${fbtn('电影', '电影', catN['电影'])}${fbtn('剧集', '剧集', catN['剧集'])}${fbtn('动画', '动画', catN['动画'])}</div>
+      <div class="planlist daily-planlist">${rows}</div>
+      <div class="daily-planpager">
+        <button class="ghost sm" id="dpPrev" type="button">‹ 上一组</button>
+        <span class="hint" id="dpCount"></span>
+        <button class="ghost sm" id="dpNext" type="button">下一组 ›</button>
+      </div>
+    </div>`;
+  }
+
+  const items = a.items || [];
+  if (items.length) {
+    const byBatch = {};
+    items.forEach((x) => { (byBatch[x.batch] = byBatch[x.batch] || []).push(x); });
+    h += '<div style="margin-top:.75rem;font-size:.86rem;color:var(--sub)">自动入库台账（第二天开跑前会按台账逐条彻底删除，星标不动）</div>';
+    Object.keys(byBatch).sort().reverse().forEach((b) => {
+      const arr = byBatch[b];
+      const sz = arr.reduce((s, x) => s + (x.size || 0), 0);
+      // 台账只写「N 项」看不出是谁，删没删、删了哪条全靠猜：逐条列出来，自己能核对
+      const names = arr.map((x) => esc(x.name || '（无名）')).join('<br>');
+      h += `<div class="rline" style="border-top:1px solid var(--line2);padding-top:.5rem">
+        <span style="flex:1">${esc(b)} · ${arr.length} 项 · ${fmt(sz)}</span>
+        <button class="danger sm" data-purge="${esc(b)}">彻底删除这批</button></div>
+        <details style="margin:.35rem 0 0"><summary style="cursor:pointer;color:var(--sub);font-size:.8rem">查看这 ${arr.length} 项是什么</summary>
+          <div style="font-size:.8rem;line-height:1.7;color:var(--sub);margin-top:.3rem">${names}</div></details>`;
+    });
+  }
+  if (!h) h = '<div class="empty">还没跑过。点右上「生成今日推荐」看看会挑什么。</div>';
+  $('#dailyBox').innerHTML = h;
+  $('#dailyBox').querySelectorAll('.dpfilter button').forEach((b) => {
+    b.onclick = () => { DAILY_FILTER = b.dataset.dpfilter || 'all'; DAILY_PAGE = 1; paintDailyFilter(); };
+  });
+  const prev = $('#dailyBox').querySelector('#dpPrev');
+  const next = $('#dailyBox').querySelector('#dpNext');
+  if (prev) prev.onclick = () => { DAILY_PAGE = Math.max(1, DAILY_PAGE - 1); paintDailyFilter(); };
+  if (next) next.onclick = () => { DAILY_PAGE += 1; paintDailyFilter(); };
+  $('#dailyBox').querySelectorAll('.dplan').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('button,a')) return;
+      openDailyDetail(Number(el.dataset.di));
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      openDailyDetail(Number(el.dataset.di));
+    });
+  });
+  paintDailyFilter();
+
+  $('#dailyBox').querySelectorAll('button[data-purge]').forEach((b) => {
+    b.onclick = async () => {
+      const batch = b.dataset.purge;
+      if (!confirm(`彻底删除 ${batch} 这批「本工具自动入库」的内容？\n只按台账逐条核对删除，你自己放进回收站的东西不会动。\n（星标的不动）`)) return;
+      b.disabled = true; b.textContent = '清理中…';
+      toast('正在清理，最多约 1 分钟…');
+      try {
+        const r = await api('POST', '/api/daily/purge', { batch });
+        if (!r.ok) toast('失败：' + r.msg);
+        else if (r.count) toast(`已彻底删除 ${r.count} 项，释放 ${fmt(r.freed)}` + (r.dropped ? `；另有 ${r.dropped} 项已不在库里，从台账移除` : ''));
+        else if (r.dropped) toast(`台账已清理：${r.dropped} 项文件已不在库里`);
+        else toast('没有可清理的条目');
+      } catch (e) {
+        toast('失败：' + e.message);
+      } finally {
+        b.disabled = false; b.textContent = '彻底删除这批';
+        loadDaily(); loadLibrary(false);
+      }
+    };
+  });
+}
+
+function openDailyDetail(i) {
+  const x = DAILY && DAILY.plan && Array.isArray(DAILY.plan.items) ? DAILY.plan.items[i] : null;
+  if (!x) return;
+  const old = document.getElementById('dailyDetail');
+  if (old) old.remove();
+  const rep = x.rep || null;
+  const web = (rep && rep.web) || {};
+  const genres = Array.isArray(x.genres) && x.genres.length ? x.genres.slice(0, 5).join(' / ') : '';
+  const meta = [
+    x.from ? esc(x.from) : '',
+    x.year ? esc(x.year) : '',
+    genres ? esc(genres) : '',
+    x.douban ? `豆瓣 ${esc(x.douban)}` : '',
+    x.maoyan ? `猫眼 ${esc(x.maoyan)}` : '',
+  ].filter(Boolean).join(' · ');
+  const repText = rep
+    ? `评论 ${rep.total || 0} 条 · 好评 ${rep.pos || 0} · 差评 ${rep.neg || 0}`
+      + (web.ok && web.total ? ` · 搜索 ${web.total} 条（好 ${web.pos || 0} / 差 ${web.neg || 0}）` : '')
+    : '还没有评论样本';
+  const div = document.createElement('div');
+  div.id = 'dailyDetail';
+  div.className = 'daily-detail';
+  div.innerHTML = `<div class="dd-mask" data-ddclose></div>
+    <div class="dd-card" role="dialog" aria-modal="true" aria-label="${esc(x.name)} 推荐详情" tabindex="-1">
+      <button class="dd-x" type="button" data-ddclose aria-label="关闭">✕</button>
+      <div class="dd-kicker">每日推荐 · ${esc(x.dir || '其他')}</div>
+      <h3>${esc(x.name)}</h3>
+      <div class="dd-meta">${meta || '—'}</div>
+      <div class="dd-score"><b>${esc(x.score)} 分</b><span>${rep ? esc(rep.label || x.badge || '') : esc(x.badge || '')}</span></div>
+      <div class="dd-sect"><b>为什么推荐</b><p>${esc((rep && rep.reason) || '按评论口碑和你的偏好排进今天这一批。')}</p></div>
+      <div class="dd-sect"><b>口碑</b><p>${esc(repText)}</p></div>
+      <div class="dd-actions">
+        <button class="dd-go" type="button" id="ddSearch">去找资源</button>
+        ${x.url ? `<a class="ghost sm" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">看豆瓣页</a>` : ''}
+      </div>
+    </div>`;
+  document.body.appendChild(div);
+  const returnFocus = document.activeElement;
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    div.classList.remove('on');
+    if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function') returnFocus.focus();
+    setTimeout(() => div.remove(), 160);
+  };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  div.querySelectorAll('[data-ddclose]').forEach((el) => { el.onclick = close; });
+  const go = div.querySelector('#ddSearch');
+  if (go) go.onclick = () => {
+    const title = x.name;
+    close();
+    switchView('find', false);
+    setFindTab('search');
+    $('#q').value = title;
+    doSearch(title);
+  };
+  document.addEventListener('keydown', onKey);
+  requestAnimationFrame(() => { div.classList.add('on'); });
+  const card = div.querySelector('.dd-card');
+  if (card) card.focus();
+}
+
+
+function dailyCatMinForm() {
+  const num = (sel, def) => {
+    const el = $(sel);
+    const n = el ? Number(el.value) : def;
+    return Number.isFinite(n) ? n : def;
+  };
+  return {
+    电影: num('#dailyMinMovie', 20),
+    剧集: num('#dailyMinSeries', 25),
+    动画: num('#dailyMinAnime', 10),
+  };
+}
+function dailyCatMinBase(st) {
+  const c = (st && st.catMin) || {};
+  return {
+    电影: c['电影'] != null ? Number(c['电影']) : 20,
+    剧集: c['剧集'] != null ? Number(c['剧集']) : 25,
+    动画: c['动画'] != null ? Number(c['动画']) : 10,
+  };
+}
+function sameDailyCatMin(a, b) {
+  return ['电影', '剧集', '动画'].every((k) => Number(a && a[k]) === Number(b && b[k]));
+}
+function dailyForm() {
+  const src = $('#dailySrc') ? $('#dailySrc').value : 'mixed';
+  return {
+    enabled: !!($('#dailyOn') && $('#dailyOn').checked),
+    hour: Number($('#dailyHour') && $('#dailyHour').value),
+    quotaGB: Number($('#dailyQuota') && $('#dailyQuota').value),
+    actualCapGB: Number($('#dailyActualCap') && $('#dailyActualCap').value),
+    recoSource: src === 'site' ? 'site' : (src === 'douban' ? 'douban' : 'mixed'),
+    catMin: dailyCatMinForm(),
+  };
+}
+function setDailyBase(st) {
+  DAILY_BASE = {
+    enabled: !!(st && st.enabled),
+    hour: Number(st && st.hour) || 4,
+    quotaGB: Number(st && st.quotaGB) || 5120,
+    actualCapGB: st && st.actualCapGB != null ? Number(st.actualCapGB) : 2048,
+    recoSource: st && st.recoSource === 'site' ? 'site' : (st && st.recoSource === 'douban' ? 'douban' : 'mixed'),
+    catMin: dailyCatMinBase(st),
+  };
+  paintDailySave();
+}
+function dailyChanged() {
+  if (!DAILY_BASE) return false;
+  const f = dailyForm();
+  return f.enabled !== DAILY_BASE.enabled
+    || f.hour !== DAILY_BASE.hour
+    || f.quotaGB !== DAILY_BASE.quotaGB
+    || f.actualCapGB !== DAILY_BASE.actualCapGB
+    || f.recoSource !== DAILY_BASE.recoSource
+    || !sameDailyCatMin(f.catMin, DAILY_BASE.catMin);
+}
+function paintDailySave() {
+  const b = $('#dailySave');
+  if (!b) return;
+  const dirty = dailyChanged();
+  b.disabled = !dirty;
+  b.textContent = dirty ? '保存设置' : '已保存';
+}
+async function dailySaveNow() {
+  const f = dailyForm();
+  if (!Number.isFinite(f.hour) || f.hour < 0 || f.hour > 23) return toast('运行时间要填 0–23 点');
+  if (!Number.isFinite(f.quotaGB) || f.quotaGB < 10 || f.quotaGB > 10240) return toast('单日上限要填 10–10240 GB');
+  if (!Number.isFinite(f.actualCapGB) || f.actualCapGB < 0 || f.actualCapGB > 10240) return toast('实际体积硬顶要填 0–10240 GB，0 表示不限制');
+  const catKeys = ['电影', '剧集', '动画'];
+  for (const k of catKeys) {
+    if (!Number.isFinite(f.catMin[k]) || f.catMin[k] < 0 || f.catMin[k] > 60) return toast(`${k}保底要填 0–60 条`);
+  }
+  const catTotal = catKeys.reduce((a, k) => a + f.catMin[k], 0);
+  if (catTotal > 60) return toast(`三类保底加起来 ${catTotal} 条，超过每天展示的 60 条，改小一点`);
+  const b = $('#dailySave');
+  b.disabled = true; b.textContent = '保存中…';
+  try {
+    const r = await api('POST', '/api/daily/settings', f);
+    if (!r.ok) throw new Error(r.msg || '服务端没接受这次保存');
+    if (DAILY) {
+      DAILY.settings = r.settings || f;
+      if (r.nextRun) DAILY.nextRun = r.nextRun;
+    }
+    setDailyBase(r.settings || f);
+    paintDailySchedule();
+    toast('每日热门设置已保存');
+  } catch (e) {
+    toast('保存失败：' + e.message);
+    paintDailySave();       // 保存失败时保留亮色，别让用户以为已经存进去了
+  }
+}
+
+// 「每天几点跑」不是摆设：把上次跑没跑、下一次几点，直接写在设置页上
+function paintDailySchedule() {
+  const el = $('#dailySchedule');
+  if (!el) return;
+  const src = DAILY || DAILY_STATUS;
+  if (!src) return;
+  const st = src.settings || {};
+  const nx = src.nextRun || null;
+  const last = src.lastRun || null;
+  const show = (ts) => {
+    const d = new Date(ts);
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+  if (!st.enabled) { el.textContent = '每日自动入库已关闭，不会自动跑。'; return; }
+  const parts = [];
+  parts.push(last && last.at ? `上次运行：${show(last.at)}` : '上次运行：还没有跑过');
+  if (nx && nx.at) {
+    const mins = Math.max(0, Math.round((nx.at - Date.now()) / 60000));
+    const eta = mins >= 60 ? `${Math.floor(mins / 60)} 小时 ${mins % 60} 分后` : `${mins} 分钟后`;
+    parts.push(`下次：${show(nx.at)}（${eta}）`);
+  }
+  if (nx && nx.todayDone) parts.push('今天这批已经跑过');
+  el.textContent = parts.join(' · ');
+}
+
+$('#dailyOn').onchange = paintDailySave;
+$('#dailyHour').oninput = paintDailySave;
+$('#dailyHour').onchange = paintDailySave;
+$('#dailyQuota').oninput = paintDailySave;
+$('#dailyQuota').onchange = paintDailySave;
+if ($('#dailyActualCap')) {
+  $('#dailyActualCap').oninput = paintDailySave;
+  $('#dailyActualCap').onchange = paintDailySave;
+}
+$('#dailySrc').onchange = paintDailySave;
+['#dailyMinMovie', '#dailyMinSeries', '#dailyMinAnime'].forEach((sel) => {
+  const el = $(sel);
+  if (!el) return;
+  el.oninput = paintDailySave;
+  el.onchange = paintDailySave;
+});
+$('#dailySave').onclick = dailySaveNow;
+$('#rbPassSave').onclick = async () => {
+  const v = ($('#rbPass').value || '').trim();
+  if (!/^\d{6}$/.test(v)) return toast('安全密钥是 6 位数字');
+  const r = await api('POST', '/api/daily/pass', { password: v });
+  if (!r.ok) return toast('失败：' + (r.msg || '未知错误'));
+  $('#rbPass').value = '';
+  toast('密钥已存到本机（不会上传）');
+  await loadDaily();
+};
+
+// 回收站密钥：改的地方统一在「我的 → 设置 → 安全与账号」，别处只显示状态
+var RBPASS_SET = false;
+function paintRbPass() {
+  const h = $('#rbHint');
+  if (h) h.textContent = RBPASS_SET
+    ? '「找回」放回原分类；「彻底删」会立刻真删、当场释放空间'
+    : '「找回」放回原分类；「彻底删」只移进 115 回收站，密钥在「我的 → 设置 → 安全与账号」里填';
+}
+$('#tasteReset').onclick = async () => {  if (!confirm('清空学到的偏好？之后会重新学。')) return;
+  await api('POST', '/api/daily/taste/reset');
+  toast('偏好已重置'); loadDaily();
+};
+$('#dailyPlan').onclick = async (e) => {
+  const b = e.target;
+  b.disabled = true; b.textContent = '抓取中…';
+  try {
+    const r = await api('POST', '/api/daily/plan');
+    toast(r.ok ? `挑出 ${r.count} 部候选` : '失败：' + r.msg);
+    await loadDaily();
+  } catch (err) { toast('失败：' + err.message); }
+  b.disabled = false; b.textContent = '生成今日推荐';
+};
+$('#dailyRun').onclick = async (e) => {
+  // 有未保存改动时先把它们落盘，再按新设置跑，避免「看到的 6 点、实际还是旧时间」
+  if (dailyChanged()) {
+    await dailySaveNow();
+    if (dailyChanged()) return;
+  }
+  const st = (DAILY && DAILY.settings) || {};
+  if (!confirm(`现在就跑一次？\n会先彻底删掉上一批自动入库的（只删自己下的），再按上限 ${st.quotaGB || 5120}GB 转存今天的推荐。\n（要跑几分钟，可以关掉页面）`)) return;
+  const b = e.target;
+  b.disabled = true; b.textContent = '执行中…';
+  toast('已开始，跑完这里会更新');
+  try {
+    const r = await api('POST', '/api/daily/run');
+    toast(r.ok ? `转入 ${r.added.length} 项 · ${fmt(r.totalSize || 0)}` : '失败：' + r.msg);
+    await loadDaily(); loadQueue();
+  } catch (err) { toast('失败：' + err.message); }
+  b.disabled = false; b.textContent = '立即执行一次';
+};
+
+/* ---------------- 重复检测 ---------------- */
+let DUPS = null;
+
+async function loadDup() {
+  if (!LIB) { $('#dupHint').textContent = '等影视库读出来…'; return; }
+  try { DUPS = await api('GET', '/api/dup/scan'); } catch (e) { DUPS = null; }
+  renderDup();
+}
+
+function renderDup() {
+  const box = $('#dupBox');
+  const d = DUPS;
+  if (!d || !d.ok) { box.innerHTML = '<div class="empty">还没扫过。点右上「扫一遍」。</div>'; $('#dupHint').textContent = ''; return; }
+  const s = d.summary || {};
+  $('#dupHint').textContent = s.groups
+    ? `${d.total} 项里 ${s.groups} 组重复（同版本 ${s.strong} 组 · 不同版本 ${s.weak} 组），最多白占 ${fmt(s.waste || 0)}`
+    : `查了 ${d.total} 项，没有重复`;
+  if (!s.groups) { box.innerHTML = '<div class="empty">库里很干净，没有重复。</div>'; return; }
+
+  box.innerHTML = d.groups.map((g, gi) => {
+    const title = `${esc(g.base)}${g.year ? ' (' + g.year + ')' : ''}${g.season ? ' S' + String(g.season).padStart(2, '0') : ''}`;
+    const badge = g.level === 'strong' ? '<span class="tag r">同版本</span>' : '<span class="tag w">不同版本</span>';
+    const rows = g.items.map((it) => {
+      const keep = String(it.id) === String(g.keep);
+      return `<div>
+        <span style="flex:none;display:flex;align-items:center;gap:.4rem">
+          <input type="checkbox" data-g="${gi}" data-id="${esc(it.id)}" ${keep ? '' : 'checked'}>
+          ${keep ? '<span class="tag g" style="font-size:.7rem">建议保留</span>' : ''}
+        </span>
+        <span class="nm" title="${esc(it.name)}">${esc(it.name)}</span>
+        <span class="sz">${esc(it.dir)} · ${esc(it.res || '—')} · ${fmt(it.size)}${it.star ? ' · ★' : ''}</span>
+      </div>`;
+    }).join('');
+    return `<div class="planbox" style="border-top:1px solid var(--line2)">
+      <div style="display:flex;gap:.5rem;align-items:center;margin-bottom:.35rem">
+        <span style="flex:1;font-size:.88rem">${title} ${badge}</span>
+        <button class="ghost sm" data-del="${gi}">删掉勾选的</button>
+      </div>
+      <div class="planlist">${rows}</div>
+    </div>`;
+  }).join('');
+
+  box.querySelectorAll('button[data-del]').forEach((b) => {
+    b.onclick = async () => {
+      const gi = +b.dataset.del;
+      const g = d.groups[gi];
+      const ids = [...box.querySelectorAll(`input[data-g="${gi}"]:checked`)].map((x) => x.dataset.id);
+      if (!ids.length) return toast('先勾要删的');
+      if (ids.length >= g.items.length) return toast('一组至少留一条');
+      const names = ids.map((id) => (g.items.find((x) => String(x.id) === String(id)) || {}).name).filter(Boolean);
+      if (!confirm(`彻底删除这 ${ids.length} 条（不可恢复）？\n\n${names.join('\n')}`)) return;
+      b.disabled = true; b.textContent = '删除中';
+      const r = await api('POST', '/api/dup/clean', { ids, ack: true });
+      if (!r.ok) toast('失败：' + r.msg);
+      else if (r.count) toast(`删掉 ${r.count} 条，释放 ${fmt(r.freed || 0)}`);
+      else {
+        const why = (r.items || []).map((x) => x.why).filter(Boolean)[0]
+          || (r.skipped || []).map((x) => x.why).filter(Boolean)[0] || '没有删除任何条目';
+        toast('没删掉：' + why);
+      }
+      await loadDup(); loadLibrary(false);
+    };
+  });
+}
+
+$('#dupScan').onclick = async (e) => {
+  const b = e.target;
+  b.disabled = true; b.textContent = '扫描中';
+  await loadDup();
+  b.disabled = false; b.textContent = '扫一遍';
+};
+
+$('#dupAutoClean').onclick = async (e) => {
+  const d = DUPS;
+  if (!d || !d.ok) return toast('先扫一遍');
+  const strong = (d.groups || []).filter((g) => g.level === 'strong');
+  const ids = [];
+  let waste = 0;
+  strong.forEach((g) => {
+    g.items.forEach((it) => { if (String(it.id) !== String(g.keep)) { ids.push(String(it.id)); waste += Number(it.size) || 0; } });
+  });
+  if (!ids.length) return toast('没有「同版本」重复可清');
+  if (!confirm(`清掉 ${ids.length} 条同版本重复件，释放约 ${fmt(waste)}？\n（不同画质的不会被删，星标不动）`)) return;
+  const b = e.target;
+  b.disabled = true; b.textContent = '清理中';
+  const r = await api('POST', '/api/dup/clean', { ids, ack: true });
+  if (!r.ok) toast('失败：' + r.msg);
+  else if (r.count) toast(`删掉 ${r.count} 条，释放 ${fmt(r.freed || 0)}`);
+  else {
+    const why = (r.items || []).map((x) => x.why).filter(Boolean)[0] || '没有删除任何条目';
+    toast('没删掉：' + why);
+  }
+  b.disabled = false; b.textContent = '一键清理同版本重复';
+  await loadDup(); loadLibrary(false);
+};
+
+function renderSubs() {  const el = $('#subs');
+  if (!SUBS) return;
+  const items = (SUBS.items || []).slice();
+  $('#subHint').textContent = items.length ? `${items.length} 部在追 · 每 ${SUBS.intervalH || 6} 小时查一次` : '';
+  $('#vnSub').textContent = items.length ? items.length : '';
+  if (!items.length) {
+    el.innerHTML = '<div class="empty">还没有订阅。在影视库里点某部剧的「订阅」按钮，或直接在上面输入剧名。</div>';
+    return;
+  }
+  el.innerHTML = items.map((s) => {
+    const eps = s.eps || 0;
+    const pend = s.pending && Number(s.pending.eps) > eps ? Number(s.pending.eps) : 0;
+    const task = s.task;
+    let badge;
+    if (task) badge = `<span class="tag w">下载中 ${task.percent}%</span>`;
+    else if (pend) badge = `<span class="tag r">有新集 ${pend}</span>`;
+    else if (!s.enabled) badge = `<span class="tag n">已暂停</span>`;
+    else badge = `<span class="tag g">已最新</span>`;
+
+    const canManage = s.canManage !== false;
+    const mine = !!(s.ownerUid && window.ME_ID && String(s.ownerUid) === String(window.ME_ID));
+    const ownerTag = `<span class="tag n" title="谁订阅的">${mine ? '我订阅的' : '订阅人：' + esc(s.ownerLabel || s.ownerName || '超级管理员')}</span>`;
+    const acts = [];
+    if (canManage) {
+      if (pend && !task) acts.push(`<button class="sm" data-sact="grab" data-sid="${esc(s.id)}">下载第 ${pend} 集</button>`);
+      acts.push(`<button class="sm ghost" data-sact="check" data-sid="${esc(s.id)}">检查</button>`);
+      // 按钮写「点了会发生什么」，别只写一个状态词「自动」——容易以为点一下就会自动下载
+      acts.push(`<button class="sm ghost" data-sact="mode" data-sid="${esc(s.id)}" title="${s.mode === 'auto' ? '现在是自动下载：发现新集直接下。点一下改成只提醒' : '现在是只提醒：发现新集等你点。点一下改成自动下载'}">${s.mode === 'auto' ? '改为仅提醒' : '开启自动下载'}</button>`);
+      acts.push(`<button class="sm ghost" data-sact="resync" data-sid="${esc(s.id)}" title="重新统计库里已有的集数">↻</button>`);
+      acts.push(`<button class="sm danger" data-sact="del" data-sid="${esc(s.id)}">取消</button>`);
+    }
+
+    const titleTxt = `${s.title}${s.year ? ' (' + s.year + ')' : ''}`;
+    const sub2 = [s.dir, s.quality, s.folder].filter(Boolean).join(' · ');
+    const modeTag = s.mode === 'auto'
+      ? '<span class="tag g">自动下载</span>'
+      : '<span class="tag n">仅提醒</span>';
+
+    return `<div class="row srow">
+      <div class="grow">
+        <div class="t"><b>${esc(titleTxt)}</b> ${badge} ${modeTag} ${ownerTag}</div>
+        <div class="m">
+          <span>已有 <span class="eps">${eps}</span> 集</span>
+          ${pend && s.pending.pick && s.pending.pick.size ? '<span class="tag w">包 ' + fmt(s.pending.pick.size) + '</span>' : ''}
+          <span>${esc(agoTxt(s.lastCheck))}</span>
+          ${sub2 ? '<span class="tag n">' + esc(sub2) + '</span>' : ''}
+        </div>
+        ${s.lastMsg ? '<div class="smsg">' + esc(s.lastMsg) + '</div>' : ''}
+        ${canManage ? '' : `<div class="dtip sreadonly">只读：这条是「${esc(s.ownerLabel || s.ownerName || '超级管理员')}」订阅的，普通账号不能改，需管理员或超级管理员处理。</div>`}
+      </div>
+      <div class="sbtns">${acts.join('')}</div>
+    </div>`;
+  }).join('');
+
+  el.querySelectorAll('button[data-sact]').forEach((b) => {
+    b.onclick = async () => {
+      const id = b.dataset.sid, act = b.dataset.sact;
+      const s = (SUBS.items || []).find((x) => x.id === id);
+      if (act === 'del') {
+        if (!confirm(`取消订阅「${s ? s.title : ''}」？\n（库里已经下载的文件不会删）`)) return;
+        const r = await api('POST', '/api/subs/remove', { id });
+        toast(r.msg || ''); loadSubs(); return;
+      }
+      if (act === 'mode') {
+        const mode = s && s.mode === 'auto' ? 'notify' : 'auto';
+        await api('POST', '/api/subs/update', { id, mode });
+        toast(mode === 'auto' ? '已开启自动下载：以后发现新集我直接下、自动入库，不用你再点' : '已改为仅提醒：发现新集先列出来，等你点「下载」');
+        loadSubs(); return;
+      }
+      if (act === 'grab') {
+        const pick = (s && s.pending && s.pending.pick) || {};
+        const hi = s && s.pending ? s.pending.eps : 0;
+        const lo = (s && s.eps ? s.eps : 0) + 1;
+        const info = [
+          pick.title ? '要下载的是：\n' + pick.title : '',
+          pick.size ? '包大小 ' + fmt(pick.size) + ' · 共 ' + hi + ' 集' : '共 ' + hi + ' 集',
+          '',
+          `只会把第 ${lo}–${hi} 集改名搬进「${(s && s.folder) || (s && s.title) || ''}」，重复的集直接丢弃。`,
+        ].filter(Boolean).join('\n');
+        if (!confirm(info + '\n\n确认开始下载？')) return;
+        b.disabled = true; b.textContent = '提交中…';
+        const r = await api('POST', '/api/subs/grab', { id });
+        toast(r.msg || '');
+        loadSubs(); loadQueue(); return;
+      }
+      if (act === 'resync') {
+        b.disabled = true;
+        const r = await api('POST', '/api/subs/resync', { id });
+        toast(r.ok ? '已重新统计：' + (r.item.eps || 0) + ' 集' : (r.msg || '失败'));
+        loadSubs(); return;
+      }
+      if (act === 'check') {
+        b.disabled = true; b.textContent = '检查中…';
+        const r = await api('POST', '/api/subs/check', { id });
+        toast((r.result && r.result.msg) || r.msg || '检查完成');
+        loadSubs(); loadQueue();
+      }
+    };
+  });
+}
+
+$('#subAdd').onclick = async () => {
+  const q = $('#subq').value.trim();
+  if (!q) { toast('先输入剧名'); return; }
+  const btn = $('#subAdd');
+  btn.disabled = true; btn.textContent = '订阅中…';
+  try {
+    let r = await api('POST', '/api/subs', { title: q });
+    // 库里有同名的好几部（动画分篇章最常见），让用户自己选
+    if (r.ok && r.needPick) {
+      const pick = await pickBox({ title: `「${q}」在库里有 ${r.candidates.length} 个，选一个要追的`, items: r.candidates });
+      if (!pick) { btn.disabled = false; btn.textContent = '＋ 订阅'; return; }
+      r = await api('POST', '/api/subs', { title: q, folderCid: pick.cid, name: pick.name, dir: pick.dir });
+    }
+    if (r.ok) {
+      $('#subq').value = '';
+      toast((r.first && r.first.msg) || '已订阅，有新集会自动下载');
+      loadSubs();
+    } else toast(r.msg || '订阅失败');
+  } catch (e) { toast('订阅失败：' + e.message); }
+  btn.disabled = false; btn.textContent = '＋ 订阅';
+};
+
+$('#subq').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#subAdd').click(); });
+
+$('#subInt').onchange = async (e) => {
+  const h = Math.max(1, Math.min(72, Number(e.target.value) || 6));
+  e.target.value = h;
+  await saveSettings({ subIntervalH: h });
+  toast('改为每 ' + h + ' 小时检查一次');
+  loadSubs();
+};
+
+/* ---- 订阅追更：列表 / 更新日历 / 想看申请 三个子页 ---- */
+var SUB_TAB = 'list';
+function setSubTab(t) {
+  if (!['list', 'cal', 'req'].includes(t)) t = 'list';
+  SUB_TAB = t;
+  $('#subTabs') && $('#subTabs').querySelectorAll('button[data-st]').forEach((b) => b.classList.toggle('on', b.dataset.st === t));
+  paintTabPills();
+  if ($('#subPaneList')) $('#subPaneList').hidden = t !== 'list';
+  if ($('#subPaneCal')) $('#subPaneCal').hidden = t !== 'cal';
+  if ($('#subPaneReq')) $('#subPaneReq').hidden = t !== 'req';
+  replayPaneSwap(t === 'list' ? $('#subPaneList') : t === 'cal' ? $('#subPaneCal') : $('#subPaneReq'));
+  if (t === 'cal') loadSubCalendar().catch(() => toast('日历读取失败'));
+  if (t === 'req') loadRequests().catch(() => toast('申请读取失败'));
+}
+$('#subTabs') && ($('#subTabs').onclick = (e) => {
+  const b = e.target.closest('button[data-st]');
+  if (b) setSubTab(b.dataset.st);
+});
+
+function calBadge(s) {
+  if (s === 'pending') return '缺集';
+  if (s === 'stale') return '太久没查';
+  if (s === 'off') return '已暂停';
+  return '已追平';
+}
+function renderCalendar(r) {
+  if (!$('#calSummary') || !$('#calList')) return;
+  const sum = r.summary || {};
+  $('#calSummary').textContent = '本周有更新 ' + (sum.updatedThisWeek || 0) + ' 部 · 缺 ' + (sum.missingEps || 0) + ' 集 · ' + (sum.stale || 0) + ' 部太久没查';
+  const items = (r.items || []).slice().sort((a, b) => {
+    const rank = { pending: 0, stale: 1, ok: 2, off: 3 };
+    return (rank[a.state] ?? 9) - (rank[b.state] ?? 9) || String(a.title).localeCompare(String(b.title));
+  });
+  if (!items.length) { $('#calList').innerHTML = '<div class="empty">还没有订阅，先去「订阅列表」加一部</div>'; return; }
+  $('#calList').innerHTML = items.map((x) => {
+    const hist = (x.history || []).slice(0, 3).map((h) => `<div class="mini">${esc(h.atText || '')} · ${esc(h.type || '')} ${esc(h.msg || '')}</div>`).join('');
+    return `<div class="calitem">
+      <div class="rt">${esc(x.title)}${x.year ? ' (' + x.year + ')' : ''} <span class="reqbadge ${x.state === 'pending' ? 'pending' : x.state === 'ok' ? 'approved' : ''}">${calBadge(x.state)}</span></div>
+      <div class="rm">已有 ${x.eps || 0} 集 / 查到第 ${x.latest || 0} 集${x.missing ? ' · 缺 ' + x.missing + ' 集' : ''} · ${esc(x.lastCheckText || '')}<br>${esc(x.lastMsg || '')}</div>
+      ${hist || '<div class="mini">最近 7 天没有查到更新</div>'}
+    </div>`;
+  }).join('');
+}
+async function loadSubCalendar() {
+  const r = await api('GET', '/api/subs/calendar');
+  if (r && r.ok) renderCalendar(r);
+}
+
+/* ---- 家庭想看申请 ---- */
+const REQ_BADGE = { pending: '等审批', approved: '已通过', rejected: '已拒绝', done: '已完成' };
+function renderRequests(r) {
+  const box = $('#reqList');
+  if (!box) return;
+  const items = r.items || [];
+  if (!items.length) { box.innerHTML = '<div class="empty">还没有申请；成员想看什么，让他们在这里写片名</div>'; return; }
+  box.innerHTML = items.map((x) => {
+    const admin = !!r.admin;
+    const acts = [];
+    if (admin && x.status === 'pending') acts.push(`<button class="ghost sm" data-rq="${esc(x.id)}" data-act="approved">通过</button><button class="danger sm" data-rq="${esc(x.id)}" data-act="rejected">拒绝</button>`);
+    if (admin && x.status === 'approved') acts.push(`<button class="ghost sm" data-rq="${esc(x.id)}" data-act="done">标记完成</button>`);
+    if (admin) acts.push(`<button class="ghost sm" data-rq="${esc(x.id)}" data-act="remove">删除</button>`);
+    if (!admin && x.status === 'pending') acts.push(`<button class="ghost sm" data-rq="${esc(x.id)}" data-act="remove">撤回</button>`);
+    return `<div class="reqitem">
+      <div class="rt">${esc(x.title)} <span class="reqbadge ${esc(x.status)}">${REQ_BADGE[x.status] || x.status}</span></div>
+      <div class="rm">${esc(x.name || '')} · ${new Date(Number(x.at) || Date.now()).toLocaleString('zh-CN', { hour12: false })}${x.note ? '<br>' + esc(x.note) : ''}${x.byName ? '<br>处理人：' + esc(x.byName) : ''}</div>
+      ${acts.length ? '<div class="row2" style="margin-top:.35rem">' + acts.join('') + '</div>' : ''}
+    </div>`;
+  }).join('');
+}
+async function loadRequests() {
+  const r = await api('GET', '/api/requests');
+  if (r && r.ok) renderRequests(r);
+  return r;
+}
+$('#reqAdd') && ($('#reqAdd').onclick = async () => {
+  const title = ($('#reqTitle') && $('#reqTitle').value || '').trim();
+  if (!title) return toast('先写片名');
+  const b = $('#reqAdd'); const old = b.textContent;
+  b.disabled = true; b.textContent = '提交中…';
+  const r = await api('POST', '/api/requests', { title }).catch((e) => ({ ok: false, msg: e.message }));
+  b.disabled = false; b.textContent = old;
+  if (!r || !r.ok) return toast((r && r.msg) || '提交失败');
+  $('#reqTitle').value = '';
+  toast('已提交，等管理员审批');
+  loadRequests();
+});
+$('#reqTitle') && $('#reqTitle').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#reqAdd').click(); });
+$('#reqList') && ($('#reqList').onclick = async (e) => {
+  const b = e.target.closest('button[data-rq]');
+  if (!b) return;
+  const id = b.dataset.rq, act = b.dataset.act;
+  if (act === 'remove') {
+    if (!confirm('确定删除这条申请？')) return;
+    const r = await api('POST', '/api/requests/remove', { id }).catch((x) => ({ ok: false, msg: x.message }));
+    if (!r || !r.ok) return toast((r && r.msg) || '删除失败');
+    toast('已删除'); loadRequests(); return;
+  }
+  const old = b.textContent; b.disabled = true; b.textContent = '处理中…';
+  const r = await api('POST', '/api/requests/update', { id, status: act }).catch((x) => ({ ok: false, msg: x.message }));
+  b.disabled = false; b.textContent = old;
+  if (!r || !r.ok) return toast((r && r.msg) || '操作失败');
+  toast(act === 'approved' ? '已通过；可以直接去「找片」搜这个片名，或让申请人自己搜' : act === 'rejected' ? '已拒绝' : '已标记完成');
+  loadRequests();
+});
+
+/* ---- 工具：运行统计 + 缺字幕 ---- */
+let STATS_DATA = null;
+function fmtAt(ms) {
+  if (!ms) return '—';
+  return new Date(Number(ms)).toLocaleString('zh-CN', { hour12: false });
+}
+function renderStats(r) {
+  STATS_DATA = r;
+  const t = r.today || {};
+  if ($('#statsAt')) $('#statsAt').textContent = '更新于 ' + fmtAt(r.at);
+  if ($('#statsSummary')) {
+    $('#statsSummary').innerHTML = `
+      <div class="statcard"><b>${t.plays || 0}</b><span>今天播放</span></div>
+      <div class="statcard"><b>${t.completions || 0}</b><span>今天看完</span></div>
+      <div class="statcard"><b>${t.stalls || 0}</b><span>今天卡顿</span></div>
+      <div class="statcard"><b>${t.accounts || 0}</b><span>今天有人看</span></div>
+      <div class="statcard"><b>${(r.downloads && r.downloads.failed) || 0}</b><span>下载失败</span></div>
+      <div class="statcard"><b>${r.security24h || 0}</b><span>24h 安全事件</span></div>`;
+  }
+  const box = $('#statsAccounts');
+  if (box) {
+    const rows = (r.accounts || []).slice(0, 10);
+    box.innerHTML = rows.length ? rows.map((x) => `<div class="calitem">
+      <div class="rt">${esc(x.name || x.uid)} <span class="reqbadge">${esc(x.role || 'member')}</span></div>
+      <div class="rm">今天 ${x.today || 0} 次 · 看完 ${x.done || 0} 次 · 最近 ${esc(x.lastTitle || '—')} ${x.lastPercent ? '· ' + x.lastPercent + '%' : ''}<br>${esc(fmtAt(x.lastAt))}</div>
+    </div>`).join('') : '<div class="empty">还没有观看记录</div>';
+  }
+}
+async function loadStats() {
+  if (!window.IS_ADMIN) return;
+  try {
+    const r = await api('GET', '/api/stats/dashboard');
+    if (r && r.ok) renderStats(r);
+  } catch (e) { if ($('#statsSummary')) $('#statsSummary').textContent = '读取失败'; }
+}
+
+// 搜索源健康：只展示观测结果，不参与搜索过滤、不冷却、不剔除任何源。
+async function loadSourceHealth() {
+  const box = $('#srcHealth');
+  if (!box) return;
+  try {
+    const r = await api('GET', '/api/search/source-health', null, { timeoutMs: 8000, noRetry: true, quiet: true });
+    if (!r || !r.ok) { box.textContent = '读取失败'; return; }
+    const items = r.items || [];
+    if (!items.length) {
+      box.innerHTML = '<div class="empty">还没有源请求记录，搜一次片后这里会更新</div>';
+      return;
+    }
+    box.innerHTML = items.map((x) => {
+      const ok = Number(x.ok) || 0, empty = Number(x.empty) || 0, fail = Number(x.fail) || 0;
+      const state = x.lastOk === true ? (empty > ok ? '最近回空' : '最近正常') : (x.lastAt ? '最近失败/超时' : '还没请求');
+      return `<div class="statcard" title="${esc(x.lastErr || '')}">
+        <b>${esc(state)}</b><span>${esc(x.name || '源')} · ${Number(x.lastMs) || 0}ms</span>
+        <span style="font-size:.78rem;color:var(--sub)">成功 ${ok} · 空 ${empty} · 失败 ${fail}</span>
+      </div>`;
+    }).join('');
+  } catch (e) { box.textContent = '读取失败'; }
+}
+$('#srcHealthRefresh') && ($('#srcHealthRefresh').onclick = () => loadSourceHealth());
+
+let SUBMISS = null;
+function renderSubMissing() {
+  const st = $('#subScanState');
+  const box = $('#subMissing');
+  if (!box) return;
+  const r = SUBMISS || {};
+  if (st) st.textContent = r.running ? '扫描中…' : (r.at ? '上次扫描 ' + fmtAt(r.at) : '还没扫过');
+  const items = (r.items || []).slice(0, 30);
+  if (!items.length) { box.innerHTML = '<div class="empty">' + (r.at ? '没有发现缺字幕的条目，或者已经补完了' : '点上面的「扫一遍缺字幕」开始') + '</div>'; return; }
+  box.innerHTML = items.map((x, i) => `<div class="calitem">
+    <div class="rt">${esc(x.title)}</div>
+    <div class="rm">${esc(x.name)} · ${(Number(x.size) || 0) / 1024 ** 2 > 1 ? ((Number(x.size) / 1024 ** 2).toFixed(0) + ' MB') : (Number(x.size) / 1024).toFixed(0) + ' KB'}</div>
+    <div class="row2" style="margin-top:.3rem"><button class="ghost sm" data-sm="${i}">找字幕</button></div>
+  </div>`).join('') + ((r.items || []).length > 30 ? `<div class="dtip">还有 ${r.items.length - 30} 条没显示，先补前面的。</div>` : '');
+}
+async function loadSubMissing() {
+  if (!window.IS_ADMIN) return;
+  try {
+    SUBMISS = await api('GET', '/api/subtitle/missing');
+    renderSubMissing();
+  } catch (e) { if ($('#subMissing')) $('#subMissing').textContent = '读取失败'; }
+}
+async function pollSubScan(n) {
+  const s = await api('GET', '/api/subtitle/status').catch(() => null);
+  if (s) { SUBMISS = { ...(SUBMISS || {}), ...s }; renderSubMissing(); }
+  if (s && s.running && n < 90) return setTimeout(() => pollSubScan(n + 1), 4000);
+  await loadSubMissing();
+}
+$('#subScan') && ($('#subScan').onclick = async () => {
+  if (!confirm('扫一遍缺字幕？\n会逐条列 115 目录，条目多时可能要几分钟；只读目录，不动文件。')) return;
+  const b = $('#subScan'); const old = b.textContent;
+  b.disabled = true; b.textContent = '启动中…';
+  const r = await api('POST', '/api/subtitle/scan', { limit: 60 }).catch((e) => ({ ok: false, msg: e.message }));
+  b.disabled = false; b.textContent = old;
+  if (!r || !r.ok) return toast((r && r.msg) || '启动失败');
+  toast('开始扫了，页面可以先去干别的');
+  if ($('#subScanState')) $('#subScanState').textContent = '扫描中…';
+  pollSubScan(0);
+});
+$('#subScanRefresh') && ($('#subScanRefresh').onclick = () => loadSubMissing());
+$('#subMissing') && ($('#subMissing').onclick = async (e) => {
+  const b = e.target.closest('button[data-sm]');
+  if (!b) return;
+  const item = SUBMISS && SUBMISS.items && SUBMISS.items[Number(b.dataset.sm)];
+  if (!item) return;
+  const old = b.textContent; b.disabled = true; b.textContent = '找…';
+  const r = await api('POST', '/api/subtitle/find', { item }).catch((x) => ({ ok: false, msg: x.message }));
+  b.disabled = false; b.textContent = old;
+  if (!r || !r.ok) return toast((r && r.msg) || '搜索失败');
+  if (!r.items || !r.items.length) return toast(r.msg || '没找到同名字幕');
+  const pick = await pickBox({ title: '给「' + (item.name || item.title) + '」选字幕', items: r.items.map((x) => ({ ...x, dir: x.score >= 8 ? '匹配' : '候选' })) });
+  if (!pick) return;
+  if (!confirm('把「' + pick.name + '」复制到视频所在目录？\n只复制，不删除原文件。')) return;
+  const a = await api('POST', '/api/subtitle/attach', { videoCid: item.cid, subId: pick.id }).catch((x) => ({ ok: false, msg: x.message }));
+  if (!a || !a.ok) return toast((a && a.msg) || '复制失败');
+  toast('已复制到视频目录，下次播放就能选这条字幕');
+  if (SUBMISS && SUBMISS.items) SUBMISS.items = SUBMISS.items.filter((x) => x.pc !== item.pc);
+  renderSubMissing();
+});
+async function loadTools() {
+  await Promise.allSettled([loadStats(), loadSubMissing(), loadSourceHealth()]);
+}
+
+$('#subCheckAll').onclick = async () => {
+  const btn = $('#subCheckAll');
+  if (!SUBS || !(SUBS.items || []).length) { toast('还没有订阅'); return; }
+  btn.disabled = true; btn.textContent = '检查中…';
+  try {
+    const r = await api('POST', '/api/subs/check', {});
+    const n = (r.items || []).filter((x) => x.newEps > 0).length;
+    toast(r.checked ? `检查了 ${r.checked} 部` + (n ? `，${n} 部有新集` : '，都还是最新的') : (r.msg || '没有可检查的订阅'));
+    loadSubs(); loadQueue();
+  } catch (e) { toast('检查失败：' + e.message); }
+  btn.disabled = false; btn.textContent = '全部检查';
+};
+
+/* ---------------- 云下载待归档 ---------------- */
+async function loadCloudPending() {
+  try {
+    const r = await api('GET', '/api/cloud/pending');
+    const list = (r.items || []).filter((x) => x.likely);
+    if (!r.ok || !list.length) { $('#cloudBar').innerHTML = ''; return; }
+    $('#cloudBar').innerHTML = `<div class="toolbar" style="background:var(--warn-soft)">
+      <span style="flex:1;font-size:.85rem;color:var(--warn)">云下载里还有 ${list.length} 项没归档：
+        ${esc(list.slice(0, 2).map((x) => x.name.slice(0, 24)).join('、'))}${list.length > 2 ? ' 等' : ''}</span>
+      <button class="sm" id="doCloud">一键归档</button>
+    </div>`;
+    $('#doCloud').onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = '处理中';
+      const rr = await api('POST', '/api/cloud/settle');
+      const sk = rr.skipped && rr.skipped.length ? `，跳过 ${rr.skipped.length} 项非影视文件` : '';
+      toast(rr.ok ? `已归档 ${rr.done} 项${sk}` : '失败：' + rr.msg);
+      loadCloudPending(); loadLibrary(false); loadQueue();
+    };
+  } catch (e) { /* 忽略 */ }
+}
+
+/* ---------------- 事件 ---------------- */
+// 全站只用一个搜索框：在影视库里输入即筛库，在找片里回车搜全网
+function syncSearchBar() {
+  const v = document.body.dataset.v;
+  const bar = document.querySelector('.search');
+  if (!bar) return;
+  // 「追更」有自己的订阅框，「我的」不需要搜索，都收起来
+  if (v === 'sub' || v === 'me') { bar.style.display = 'none'; return; }
+  bar.style.display = '';
+  const inLib = v === 'lib';
+  const q = $('#q');
+  if (inLib) {
+    q.placeholder = '在影视库里找片名…（输入即筛选）';
+    $('#go').style.display = 'none';        // 输入就筛了，不用再点一下「筛选」
+    $('#goWeb').style.display = '';         // 库里没有 → 去网上找
+    $('#best').style.display = 'none';
+  } else {
+    q.placeholder = '输入片名，例如：流浪地球 / 沙丘 / 奥本海默';
+    $('#go').style.display = '';
+    $('#go').textContent = '搜索';
+    $('#goWeb').style.display = 'none';
+    $('#best').style.display = '';
+  }
+}
+function submitSearch() {
+  curZy = '';
+  const q = ($('#q').value || '').trim();
+  const v = document.body.dataset.v;
+  if (!q) { toast('先输入片名'); return; }
+  if (v === 'lib') {
+    // 在影视库按回车 = 认为库里筛不到，直接跳到「找片」去全网搜（不再只是原地过滤）
+    libQ = q;
+    libLimit = 80;
+    curZy = '';
+    switchView('find', false);
+    setFindTab('search');
+    doSearch(q);
+    return;
+  }
+  switchView('find', false);
+  setFindTab('search');
+  doSearch(q);
+}
+
+$('#go').onclick = submitSearch;
+$('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) submitSearch(); });
+// 不管当前在哪，强制去资源站搜
+$('#goWeb').onclick = () => {
+  const q = ($('#q').value || '').trim();
+  if (!q) { toast('先输入片名'); return; }
+  curZy = '';
+  switchView('find', false);
+  setFindTab('search');
+  $('#q').value = q;
+  doSearch(q);
+};
+$('#refreshQ').onclick = () => { loadQueue(); toast('已刷新'); };
+// 队列页开着就自动轮询：以前只在切页时拉一次，115 已经下完了这边还停在旧状态
+setInterval(() => {
+  try {
+    if (document.body.dataset.v === 'find' && !document.hidden) loadQueue();
+  } catch (e) { /* 忽略 */ }
+}, 8000);
+$('#refreshL').onclick = () => { loadLibrary(true); toast('正在同步网盘'); };
+// 海报墙 / 列表切换
+function syncViewBtn() {
+  const b = $('#libView');
+  if (!b) return;
+  b.textContent = window.libView === 'grid' ? '☰ 列表' : '▦ 海报墙';
+}
+$('#libView').onclick = () => {
+  window.libView = window.libView === 'grid' ? 'list' : 'grid';
+  try { localStorage.setItem('wb-libview', window.libView); } catch (e) { /* 忽略 */ }
+  syncViewBtn();
+  libLimit = 80;
+  renderLibraryAnimated();
+};
+syncViewBtn();
+
+// 播放器按钮
+$('#pClose').onclick = closePlayer;
+$('#player').addEventListener('click', (e) => { if (e.target.id === 'player') closePlayer(); });
+
+// 详情页
+$('#dClose').onclick = closeDetail;
+$('#detail').addEventListener('click', (e) => { if (e.target.id === 'detail') closeDetail(); });
+$('#dPlay').onclick = () => {
+  const c = dCur;
+  if (!c) return;
+  // 从详情去播放：不要再走 closeDetail() 的反向 View Transition，
+  // 否则会先缩回原来那张卡片，再弹出播放器，两段动画接不上。
+  // 让播放器黑底先淡入并把详情压暗，等它盖住了再收起详情；
+  // 同一条历史记录从 detail 换成 player，返回键也不会乱。
+  playItem(c.id, c.dir, c.name, { fromDetail: true });
+  posterExpandToPlayer();
+  dPlayPending = true;
+  clearTimeout(dPlayHideT);
+  dPlayHideT = setTimeout(() => {
+    dPlayPending = false;
+    // 等播放器黑底完全盖住（0.26s 淡入 + 一点余量）再收详情；
+    // 这时详情已经看不见了，不会出现“先缩回卡片”的动作。
+    if (dCur && dCur.id === c.id && $('#player').classList.contains('on')) hideDetailNow(true);
+  }, 460);
+};
+$('#dStar').onclick = async () => {
+  if (!dCur) return;
+  const on = $('#dStar').dataset.on !== '1';
+  const r = await api('POST', '/api/star', { id: dCur.id, name: dCur.name, dir: dCur.dir, on });
+  if (r.ok) {
+    $('#dStar').dataset.on = on ? '1' : '0';
+    $('#dStar').textContent = on ? '★ 已收藏' : '☆ 收藏';
+    const it = ((LIB && LIB.items) || []).find((x) => String(x.id) === String(dCur.id));
+    if (it) it.star = on;
+    const b = DETAIL_BUNDLE.get(detailKey(dCur.id, dCur.dir));
+    if (b && b.detail && b.detail.item) b.detail.item.star = on;
+    renderLibrary(true);
+    toast(on ? '已收藏（不会被自动清理）' : '已取消收藏');
+  } else toast(r.msg || '操作失败');
+};
+document.addEventListener('keydown', (e) => {
+  if (!$('#player').classList.contains('on')) return;
+  const tag = (e.target && e.target.tagName) || '';
+  if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+  if (e.key === 'Escape') { closePlayer(); return; }
+  // ← / → 切上一集、下一集（不是快退，快退用进度条）
+  if (e.key === 'PageUp' || (e.key === 'ArrowLeft' && e.altKey)) { if (playEp(-1)) e.preventDefault(); }
+  if (e.key === 'PageDown' || (e.key === 'ArrowRight' && e.altKey)) { if (playEp(1)) e.preventDefault(); }
+});
+$('#tabs').addEventListener('click', (e) => {
+  const t = e.target.closest('.tab'); if (!t) return;
+  const prevFilter = libFilter;
+  $('#tabs').querySelectorAll('.tab').forEach((x) => x.classList.remove('on'));
+  t.classList.add('on');
+  paintTabPills();
+  libFilter = t.dataset.f; libLimit = 80;
+  try { localStorage.setItem('wb-libfilter', libFilter); } catch (e) { /* 忽略 */ }
+  // 换分类就把多选清掉，免得「已选」跨分类沿用、点彻底删删错东西
+  libSel.clear();
+  const tbox = $('#trashBox'); if (tbox) tbox.innerHTML = '';
+  // 时间筛选按「入库时间」算，回收站里条目大都很老，留着会显得空，进去就归零
+  if (libFilter === '__trash' && timeFilter !== 'all') {
+    timeFilter = 'all';
+    $('#toolbar').querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x.dataset.t === 'all'));
+  }
+  renderLibrary();
+  paintTabPill($('#toolbar'));
+  if (prevFilter !== libFilter) replayLibSwap();
+});
+// 启动时把「上次看的分类」点亮（电影 / 剧集 / 动画 / 4K / 收藏 …），刷新不再跳回全部
+(() => {
+  const tabs = $('#tabs');
+  if (!tabs) return;
+  tabs.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', String(t.dataset.f) === libFilter));
+  paintTabPills(true);
+})();
+// 筛选下拉
+const FILTER_HANDLERS = {
+  fRegion: (v) => { fRegion = v; },
+  fYear: (v) => { fYear = v; },
+  fType: (v) => { fType = v; },
+  fRate: (v) => { fRate = v; },
+  fSort: (v) => { fSort = v; },
+};
+Object.keys(FILTER_HANDLERS).forEach((id) => {
+  const el = $('#' + id);
+  if (el) el.onchange = () => { FILTER_HANDLERS[id](el.value); renderLibraryAnimated(); };
+});
+
+// 自绘下拉：原生 select 只做数据源，点击后弹我们自己的菜单（有弹簧动画、深色样式）
+function syncSelWraps() {
+  document.querySelectorAll('.selwrap').forEach((w) => {
+    const sel = w.querySelector('select');
+    const btn = w.querySelector('.selbtn');
+    const menu = w.querySelector('.selmenu');
+    if (!sel || !btn || !menu) return;
+    const opt = sel.options[sel.selectedIndex];
+    const txt = btn.querySelector('.seltxt');
+    if (txt) txt.textContent = opt ? opt.textContent.trim() : '';
+    const on = !!(sel.classList.contains('on') || (sel.value && sel.value !== 'all' && sel.value !== 'time'));
+    btn.classList.toggle('on', on);
+    menu.querySelectorAll('button[data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === sel.value));
+  });
+}
+function closeSelWraps(except) {
+  document.querySelectorAll('.selwrap.open').forEach((w) => {
+    if (w === except) return;
+    w.classList.remove('open');
+    const b = w.querySelector('.selbtn');
+    if (b) b.setAttribute('aria-expanded', 'false');
+  });
+}
+function initSelWraps() {
+  document.querySelectorAll('.selwrap').forEach((w) => {
+    if (w.dataset.ready) return;
+    w.dataset.ready = '1';
+    const sel = w.querySelector('select');
+    if (!sel) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'selbtn';
+    btn.setAttribute('aria-haspopup', 'listbox');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.innerHTML = '<span class="seltxt"></span><span class="selcar">▾</span>';
+    const menu = document.createElement('div');
+    menu.className = 'selmenu';
+    menu.setAttribute('role', 'listbox');
+    menu.innerHTML = [...sel.options].map((o) => `<button type="button" role="option" data-v="${esc(o.value)}">${esc(o.textContent)}</button>`).join('');
+    w.appendChild(btn);
+    w.appendChild(menu);
+    btn.onclick = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const open = w.classList.contains('open');
+      closeSelWraps(w);
+      w.classList.toggle('open', !open);
+      btn.setAttribute('aria-expanded', String(!open));
+    };
+    menu.onclick = (e) => {
+      const it = e.target.closest('button[data-v]');
+      if (!it) return;
+      e.preventDefault(); e.stopPropagation();
+      sel.value = it.dataset.v;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      w.classList.remove('open');
+      btn.setAttribute('aria-expanded', 'false');
+      syncSelWraps();
+    };
+    syncSelWraps();
+  });
+  document.addEventListener('click', () => closeSelWraps());
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSelWraps(); });
+}
+initSelWraps();
+$('#fClear').onclick = () => clearAllFilters();
+
+$('#toolbar').addEventListener('click', (e) => {
+  const c = e.target.closest('.chip'); if (!c) return;
+  $('#toolbar').querySelectorAll('.chip').forEach((x) => x.classList.remove('on'));
+  c.classList.add('on'); timeFilter = c.dataset.t; renderLibraryAnimated();
+  paintTabPill($('#toolbar'));
+});
+// 手机端筛选收起/展开。桌面端这个按钮由 CSS 隐藏，三行筛选仍然常驻。
+const libFilterBtn = $('#libFilterBtn');
+if (libFilterBtn) libFilterBtn.onclick = () => {
+  const open = document.body.classList.toggle('lib-filter-open');
+  libFilterBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) paintTabPill($('#toolbar'));
+};
+let libqT;
+// 顶部这一个是全站唯一搜索框：影视库里输入即筛选，找片区回车才搜全网
+$('#q').addEventListener('input', (e) => {
+  const clr = $('#qClear');
+  if (clr) clr.style.display = e.target.value ? '' : 'none';
+  if (document.body.dataset.v !== 'lib') return;
+  clearTimeout(libqT);
+  libqT = setTimeout(() => {
+    libQ = e.target.value.trim();
+    libLimit = 80;
+    renderLibraryAnimated();
+  }, 250);
+});
+// 一键清空：清完把 input 事件再派发一次，影视库的筛选和找片的状态都能跟着刷新
+if ($('#qClear')) $('#qClear').onclick = () => {
+  const el = $('#q');
+  el.value = '';
+  $('#qClear').style.display = 'none';
+  el.focus();
+  if (document.body.dataset.v === 'find') {
+    // 在找片页清空搜索：把上一轮的结果/筛选/翻页一起清掉，不然会留着一屏旧结果让人以为还在搜
+    lastQuery = '';
+    SEARCH_PAGES = []; searchPage = 1; searchNoMore = false; searchTotalPages = 0;
+    if ($('#resCount')) $('#resCount').textContent = '';
+    if ($('#notes')) $('#notes').textContent = '';
+    if ($('#fbar')) $('#fbar').innerHTML = '';
+    if ($('#fixbar')) { $('#fixbar').style.display = 'none'; $('#fixbar').innerHTML = ''; }
+    if (typeof renderSearchIdle === 'function') renderSearchIdle();
+    return;
+  }
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+/* ---------------- 「我的」页快捷入口 ---------------- */
+$('#meSettings').onclick = () => openSet();
+$('#meScrape').onclick = () => {
+  switchView('me', false);
+  setTimeout(() => { const el = $('#card-me-tool'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
+};
+$('#meQueue').onclick = () => {
+  switchView('find', false);
+  setFindTab('queue', { noScroll: true });
+  setTimeout(() => { const el = $('#card-queue'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120);
+};
+$('#meSecurity').onclick = () => { openSet(); setSec('acct'); };
+// 登录 / 切换账号：走独立登录页，登录后回到原来这一页
+$('#meLogin').onclick = () => {
+  const next = '/#view=me';
+  location.href = '/login.html?next=' + encodeURIComponent(next);
+};
+// 账号管理：直接拉开设置抽屉的「安全 / 用户」那一组，并滚到账号列表
+$('#meAccounts').onclick = () => {
+  openSet();
+  setSec('acct', '#secUsers');
+};
+$('#meLogout2').onclick = async () => {
+  if (!confirm('退出登录？下次要用手机号和密码重新登录。')) return;
+  await api('POST', '/api/auth/logout').catch(() => {});
+  location.href = '/login.html';
+};
+// 「每日热门」「追更」的设置卡本身在找片/追更页，这里给个直达按钮，省得找不到
+$('#meDailySet').onclick = () => {
+  switchView('find', false);
+  setFindTab('daily', { noScroll: true });
+  setDailySub('rules');
+  setTimeout(() => { const el = $('#card-daily'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120);
+};
+$('#meSubSet').onclick = () => {
+  switchView('sub', false);
+  setTimeout(() => { const el = $('#subInt'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120);
+};
+// 筛选条现在是常驻的（排序 / 地区 / 年份 / 类型 / 评分都在明面上），不再有折叠按钮
+$('#meRecentClear').onclick = async () => {
+  if (!confirm('清空你自己这个账号的全部观看记录？\n其他人的记录不会受影响。')) return;
+  RECENT = [];
+  saveRecentLocal([]);
+  renderContinueRow(); renderRecentFull();
+  await api('POST', '/api/progress', { recent: [] }).catch(() => {});
+  toast('已清空');
+};
+
+// 记住 tab 原始文字（后面要拼数量）
+document.querySelectorAll('#tabs .tab').forEach((t) => { t.dataset.base = t.textContent.trim(); });
+renderRecent();
+// 顶栏吸顶：滚动后加玻璃底和阴影；高度同步给顶部提示条和滚动定位，避免被盖住
+const appHeader = document.querySelector('.wrap > header');
+function syncHeaderH() {
+  if (appHeader) document.documentElement.style.setProperty('--hdr-h', appHeader.offsetHeight + 'px');
+}
+syncHeaderH();
+window.addEventListener('resize', syncHeaderH, { passive: true });
+if (appHeader && 'ResizeObserver' in window) new ResizeObserver(syncHeaderH).observe(appHeader);
+window.addEventListener('scroll', () => { if (appHeader) appHeader.classList.toggle('stuck', window.scrollY > 6); }, { passive: true });
+
+/* ---- 首屏：只做「看片」必须的三件事，并行发出去，互不等待 ----
+   以前是 loadStatus → loadQueue → loadSettings().then(loadLibrary).then(loadDup)
+   再叠 8 个次要接口，远程链路上光「读状态」就转半天。 */
+loadProgress();      // 当前账号的「继续观看 / 最近观看」
+loadLibrary();       // 影片列表（服务端落盘缓存，秒回）
+loadSettings();      // 外观 / 容量，不阻塞列表
+loadMe();            // 当前账号名
+// 状态、订阅、下载队列、刮削、安全日志、云下载……全部改成「点到哪一区才拉」，
+// 打开网页和按 F5 都不会再出现「正在读取状态」。
+// 只有云下载待归档这种后台任务，晚一点静默对齐一次就够了
+setTimeout(() => { if (!document.hidden) loadCloudPending(); }, 12000);
+// 手机没有 hover：首屏可视区这几张最常被点开，空闲时先把片源备好
+setTimeout(() => { if (!document.hidden) prefetchVisible(); }, 3000);
+
+// ---- 安全中心：看清谁能进，一键让所有设备重新登录 ----
+async function loadSecurity() {
+  if (!window.IS_OWNER) return;
+  const r = await api('GET', '/api/security/state').catch(() => null);
+  if (!r || !r.ok) return;
+  $('#secLocal').textContent = r.local ? '这台电脑（免密码）' : '不是本机';
+  $('#secPass').textContent = r.passEnabled ? (r.weakPass ? '开着（旧版弱口令，建议改）' : '开着') : '关着（只认账号）';
+  $('#secUsers').textContent = r.activeUsers + ' 个可用' + (r.pending ? ' · ' + r.pending + ' 个待审批' : '') + (r.users > r.activeUsers ? ' · 共 ' + r.users + ' 个' : '');
+  const badge = $('#secBadge');
+  if (badge) badge.textContent = r.passEnabled && !r.activeUsers ? '⚠ 只有一把公用密码，没有账号' : '';
+  const alert = r.alert || {};
+  const alertState = $('#secAlertState');
+  if (alertState) {
+    if (alert.mailReady) alertState.textContent = alert.enabled ? '开着 · 邮件已配' : '关着 · 邮件已配';
+    else alertState.textContent = alert.enabled ? '开着 · 邮件未配（发不出去）' : '关着 · 邮件未配';
+  }
+  const alertOn = $('#secAlertOn');
+  if (alertOn) alertOn.checked = !!alert.enabled;
+  const alertLog = $('#secAlertLog');
+  if (alertLog) {
+    const rows = (alert.recent || []).slice(0, 12).map((x) => {
+      const t = String(x.at || '').replace('T', ' ').slice(5, 16);
+      const lv = Number(x.level) >= 2 ? '严重' : Number(x.level) === 1 ? '提醒' : '记录';
+      const ip = x.ip ? '  ' + x.ip : '';
+      const geo = x.geo ? ' · ' + x.geo : '';
+      const cnt = Number(x.count || 0) ? ' · ' + x.count + ' 次/' + (x.windowMin || 10) + ' 分钟' : '';
+      const mail = x.mail === 'sent' ? ' · 邮件已发' : x.mail === 'failed' ? ' · 邮件失败' : x.mail === 'deduped' ? ' · 已合并' : '';
+      return `${t}  [${lv}] ${x.title || x.type || '安全事件'}${ip}${geo}${cnt}${mail}`;
+    }).join('\n');
+    alertLog.textContent = rows || '（还没有安全事件）';
+  }
+  const log = (r.log || []).map((x) => {
+    const t = String(x.at || '').replace('T', ' ').slice(5, 16);
+    const act = x.action === 'login' ? '登录' : x.action === 'login:admin' ? '后台登录' : x.action === 'register' ? '注册申请' : x.action === 'security' ? '安全操作' : x.action;
+    return `${t}  ${String(x.ip || '').padEnd(15)} ${act}  ${x.detail || ''}`;
+  }).join('\n');
+  $('#secLog').textContent = log || '（还没有记录）';
+  loadOps();
+}
+$('#secKick').onclick = async () => {
+  if (!confirm('让所有设备重新登录？\n包括：你自己的手机、公司电脑、以前用访问密码登录过的所有浏览器。\n它们会立刻打不开，需要重新输入密码或账号。')) return;
+  const b = $('#secKick');
+  b.disabled = true;
+  const r = await api('POST', '/api/security/kick').catch((e) => ({ ok: false, msg: e.message }));
+  b.disabled = false;
+  if (!r.ok) { toast(r.msg || '操作失败'); return; }
+  toast('已全部踢下线：访问密码和账号会话都换了新的');
+  loadSecurity();
+  if (!$('#secLocal').textContent.includes('这台电脑')) setTimeout(() => location.href = '/login.html', 1200);
+};
+$('#secDisablePass').onclick = async () => {
+  if (!confirm('关掉访问密码，改成「只能用账号登录」？\n\n关掉后：\n· 这台电脑照常免密打开\n· 其他设备（手机、公司电脑）必须用自己的账号登录\n· 建议先建好至少一个管理员账号')) return;
+  const r = await api('POST', '/api/security/disable-pass').catch((e) => ({ ok: false, msg: e.message }));
+  if (!r.ok) { toast(r.msg || '操作失败'); return; }
+  toast('访问密码已关闭，现在只有本机能免密进');
+  loadSecurity();
+};
+$('#secAlertOn').onchange = async (e) => {
+  if (!window.IS_OWNER) { e.target.checked = false; return; }
+  const want = !!e.target.checked;
+  const r = await api('POST', '/api/security/alert', { enabled: want }).catch((x) => ({ ok: false, msg: x.message }));
+  if (!r.ok) {
+    e.target.checked = !want;
+    toast(r.msg || '保存失败');
+    return;
+  }
+  toast(want ? '安全告警已开启' : '安全告警已关闭');
+  loadSecurity();
+};
+$('#secAlertTest').onclick = async () => {
+  if (!window.IS_OWNER) return;
+  const b = $('#secAlertTest');
+  const old = b.textContent;
+  b.disabled = true; b.textContent = '发送中…';
+  const r = await api('POST', '/api/security/alert/test', {}).catch((e) => ({ ok: false, msg: e.message }));
+  b.disabled = false; b.textContent = old;
+  toast(r.ok ? '测试告警邮件已发送，去邮箱看看' : (r.msg || '发送失败'));
+  loadSecurity();
+};
+
+/* ---- 运行守护：外部心跳 / 每日摘要 / 115 与下载异常 ---- */
+function drawOps(o) {
+  if (!o) return;
+  const hb = o.heartbeat || {}, daily = o.daily || {}, al = o.alerts || {};
+  if ($('#opsState')) {
+    const parts = [
+      hb.enabled ? (hb.lastOk ? '外部心跳正常' : '外部心跳失败') : '外部心跳关',
+      daily.enabled ? '每日摘要开' : '每日摘要关',
+      (al.n115 || al.download) ? '115/下载告警开' : '115/下载告警关',
+    ];
+    $('#opsState').textContent = parts.join(' · ') + (o.mailReady ? '' : ' · 邮件未配');
+  }
+  if ($('#opsHeartbeatOn')) $('#opsHeartbeatOn').checked = !!hb.enabled;
+  if ($('#opsHeartbeatUrl')) $('#opsHeartbeatUrl').value = hb.url || '';
+  if ($('#opsHeartbeatMin')) $('#opsHeartbeatMin').value = hb.everyMin || 5;
+  if ($('#opsDailyOn')) $('#opsDailyOn').checked = !!daily.enabled;
+  if ($('#opsDailyHour')) $('#opsDailyHour').value = Number.isFinite(Number(daily.hour)) ? Number(daily.hour) : 9;
+  if ($('#opsLowSpace')) $('#opsLowSpace').value = Number(al.lowSpaceGB) || 20;
+  if ($('#opsStuckMin')) $('#opsStuckMin').value = Number(al.stuckMin) || 30;
+  if ($('#opsN115')) $('#opsN115').checked = al.n115 !== false;
+  if ($('#opsDownload')) $('#opsDownload').checked = al.download !== false;
+  if ($('#opsTip')) {
+    const n = o.n115 || {};
+    const d = o.download || {};
+    const b = (o.backup && o.backup.cloud) || {};
+    $('#opsTip').textContent = '115：' + (n.ok ? '在线，剩余 ' + ((Number(n.remain) || 0) / 1024 ** 3).toFixed(1) + ' GB' : (n.msg ? '异常 - ' + n.msg : '还没检查')) +
+      ' · 下载：' + (d.running || 0) + ' 个进行中 / ' + (d.failed || 0) + ' 个失败' +
+      ' · 云备份：' + (b.lastOk ? '上次成功' : (b.lastMsg ? '上次失败 - ' + b.lastMsg : '未开启'));
+  }
+}
+async function loadOps() {
+  if (!window.IS_ADMIN) return;
+  try {
+    const o = await api('GET', '/api/ops');
+    if (o && o.ok !== false) drawOps(o);
+  } catch (e) { if ($('#opsState')) $('#opsState').textContent = '读取失败'; }
+}
+async function saveOps() {
+  const body = {
+    action: 'save',
+    heartbeat: {
+      enabled: !!$('#opsHeartbeatOn').checked,
+      url: $('#opsHeartbeatUrl').value.trim(),
+      everyMin: Number($('#opsHeartbeatMin').value) || 5,
+    },
+    daily: { enabled: !!$('#opsDailyOn').checked, hour: Number($('#opsDailyHour').value) || 0 },
+    alerts: {
+      n115: !!$('#opsN115').checked,
+      download: !!$('#opsDownload').checked,
+      lowSpaceGB: Number($('#opsLowSpace').value) || 20,
+      stuckMin: Number($('#opsStuckMin').value) || 30,
+    },
+  };
+  const r = await api('POST', '/api/ops', body).catch((e) => ({ ok: false, msg: e.message }));
+  if (!r || !r.ok) return toast((r && r.msg) || '保存失败');
+  drawOps(r.status || {});
+  toast('运行守护设置已保存');
+}
+async function opsAction(action, label) {
+  const b = action === 'test' ? $('#opsTest') : action === 'daily' ? $('#opsDaily') : $('#opsHeartbeatTest');
+  const old = b ? b.textContent : '';
+  if (b) { b.disabled = true; b.textContent = '处理中…'; }
+  const r = await api('POST', '/api/ops', { action }).catch((e) => ({ ok: false, msg: e.message }));
+  if (b) { b.disabled = false; b.textContent = old; }
+  if (r && r.status) drawOps(r.status);
+  if (r && r.ok) { toast((label || '操作') + '完成'); loadOps(); }
+  else toast((r && r.msg) || (label || '操作') + '失败');
+}
+$('#opsSave').onclick = () => { saveOps().catch(() => toast('保存失败')); };
+$('#opsTest').onclick = () => { opsAction('test', '测试邮件').catch(() => toast('发送失败')); };
+$('#opsDaily').onclick = () => { opsAction('daily', '每日摘要').catch(() => toast('发送失败')); };
+$('#opsHeartbeatTest').onclick = () => { opsAction('heartbeat', '心跳测试').catch(() => toast('测试失败')); };
+
+async function loadMe() {
+  try {
+    const r = await api('GET', '/api/auth/me');
+    if (r && r.ok && r.user) {
+      $('#meRow').style.display = '';
+      const roleName = r.user.role === 'owner' ? '超级管理员' : r.user.role === 'admin' ? '管理员' : r.user.role === 'member' ? '普通账号' : '';
+      $('#meName').textContent = r.user.name + (roleName && r.user.name !== roleName ? '（' + roleName + '）' : '');
+    } else {
+      $('#meRow').style.display = 'none';
+    }
+  } catch (e) { /* 忽略 */ }
+}
+$('#meLogout').onclick = async () => {
+  if (!confirm('退出登录？下次要用手机号和密码重新登录。')) return;
+  await api('POST', '/api/auth/logout').catch(() => {});
+  location.href = '/login.html';
+};
+// 后台对齐降频：页面在后台完全不发请求，前台也不再每十几秒读一次状态
+setInterval(() => { if (!document.hidden) loadStatus(); }, 120000);
+// 队列轮询统一用上面的 8 秒定时器；这里不再重复，否则一次刷新会发两遍请求
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (document.body.dataset.v === 'find') loadQueue();
+  if (document.body.dataset.v === 'sub') loadSubs();
+});
+setInterval(() => { if (!document.hidden && document.body.dataset.v === 'sub') loadSubs(); }, 60000);
+// 影视库的静默对齐交给设置里的「静默同步」控制（默认 1 分钟，服务端有缓存几乎零成本）
+/* 海报坏图兜底：豆瓣 404、手机端偶尔的坏图会显示成空块，
+   这里统一在捕获阶段拦下来，换成按片名生成的渐变占位（和原本没海报时一致）。 */
+document.addEventListener('error', (ev) => {
+  const img = ev.target;
+  if (!img || img.tagName !== 'IMG' || img.dataset.posterFallback) return;
+  const src = String(img.getAttribute('src') || '');
+  if (src.indexOf('/api/poster') < 0) return;
+  img.dataset.posterFallback = '1';
+  const host = img.closest('[data-n]');
+  const name = String((host && host.dataset.n) || img.getAttribute('alt') || '影片');
+  const ph = document.createElement('div');
+  ph.className = 'img-fallback';
+  ph.style.cssText = 'width:100%;height:100%;min-height:100%;display:flex;align-items:center;justify-content:center;'
+    + 'text-align:center;padding:.35rem;font-size:.8rem;font-weight:600;color:#e6e8ee;word-break:break-all;'
+    + 'background:linear-gradient(150deg,hsl(' + hashHue(name) + ' 26% 26%),hsl(' + ((hashHue(name) + 40) % 360) + ' 30% 16%))';
+  ph.textContent = name.replace(/\s*[(（].*$/, '').slice(0, 10);
+  if (img.parentNode) img.parentNode.replaceChild(ph, img);
+}, true);
+
+// 脚本完整跑到这里 → 告诉开头那个看门狗：页面是完整的，不用重试
+window.__BOOT_OK__ = true;
+try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
+
+/* 长片名：真的被截断才允许点开看全文，点第二次收起；标题换了自动收回 */
+(function () {
+  var el = document.getElementById('pTitle');
+  if (!el) return;
+  function clipped() { return el.scrollHeight - el.clientHeight > 4; }
+  function sync() {
+    if (el.classList.contains('expanded')) { el.classList.remove('trunc'); return; }
+    el.classList.toggle('trunc', clipped());
+  }
+  el.addEventListener('click', function (e) {
+    if (!el.classList.contains('expanded') && !clipped()) return;
+    e.stopPropagation();
+    el.classList.toggle('expanded');
+    el.classList.toggle('trunc', !el.classList.contains('expanded') && clipped());
+  });
+  new MutationObserver(function () { el.classList.remove('expanded'); sync(); })
+    .observe(el, { childList: true, characterData: true, subtree: true });
+  window.addEventListener('resize', sync);
+  setTimeout(sync, 400);
+})();
+
+
+
+
+
+
+/* 顶栏「远程看」入口：给成员看的连接说明，地址从 /api/net 现取，不写死 */
+(function tsGuide() {
+  const btn = $('#tsBtn'), panel = $('#tsPanel'), mask = $('#tsMask'), el = $('#tsAddr');
+  if (!btn || !panel) return;
+  let addr = '';
+  function open() {
+    panel.classList.add('on'); mask && mask.classList.add('on');
+    btn.setAttribute('aria-expanded', 'true');
+    if (!addr) fill();
+  }
+  function close() {
+    panel.classList.remove('on'); mask && mask.classList.remove('on');
+    btn.removeAttribute('aria-expanded');
+  }
+  async function fill() {
+    try {
+      const j = await (await fetch('/api/net', { cache: 'no-store' })).json();
+      const t = j && j.ts && j.ts[0];
+      if (t && t.url) addr = t.url;
+      else if (j && j.port) addr = 'http://' + ((j.lans && j.lans[0] && j.lans[0].ip) || '127.0.0.1') + ':' + j.port;
+    } catch (e) { /* 取不到就用兜底 */ }
+    if (!addr) addr = 'http://' + (location.host || '127.0.0.1:7788');
+    if (el) el.textContent = addr;
+  }
+  /* 复制：http 局域网访问不是安全上下文，navigator.clipboard 不可用，得留 execCommand 兜底 */
+  function copyText(v, okMsg) {
+    const done = () => toast(okMsg || ('已复制：' + v));
+    const fail = () => toast('复制失败，长按手动选中复制');
+    const legacy = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = v; ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+        document.body.appendChild(ta);
+        ta.select(); ta.setSelectionRange(0, v.length);
+        const ok = document.execCommand('copy');
+        ta.remove();
+        ok ? done() : fail();
+      } catch (err) { fail(); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      navigator.clipboard.writeText(v).then(done).catch(legacy);
+    } else legacy();
+  }
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (panel.classList.contains('on')) close(); else open();
+  });
+  mask && mask.addEventListener('click', close);
+  const c = $('#tsClose'); if (c) c.addEventListener('click', close);
+  const cp = $('#tsCopy'); if (cp) cp.addEventListener('click', () => {
+    const v = addr || (el ? el.textContent : '');
+    copyText(v, '已复制地址：' + v);
+  });
+  const op = $('#tsOpen'); if (op) op.addEventListener('click', () => { if (addr) location.href = addr; });
+  document.addEventListener('click', (e) => {
+    if (panel.classList.contains('on') && !panel.contains(e.target) && !btn.contains(e.target)) close();
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  fill();
+})();
+
+/* 外网进来（域名/局域网/tailnet）提示一次装 Tailscale；
+   账号级别记进度：只关掉 = 下次登录还提，选「不再提醒」= 以后都不提 */
+(function tsHintOnce() {
+  const box = $('#tsHint'), addrEl = $('#tshAddr');
+  if (!box) return;
+  let marked = false, curUid = '';
+  function remember(level) {
+    if (marked || !level) return;
+    marked = true;
+    if (curUid) { api('POST', '/api/auth/ts-hint', { level }).catch(() => { /* 记不上不影响关闭 */ }); return; }
+    // 用访问密码进来的、没账号的访客：只在「不再提醒」时记在本机浏览器里
+    if (level === 2) { try { localStorage.setItem('wb-tshint-guest-never', '1'); } catch (e) {} }
+  }
+  function hide(level) {
+    box.classList.remove('on');
+    remember(level);
+  }
+  function fillAddr() {
+    const fallback = () => { if (addrEl) addrEl.textContent = (location.host || '—'); };
+    fetch('/api/net', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => {
+        const t = j && j.ts && j.ts[0];
+        if (addrEl) addrEl.textContent = (t && t.url) || location.host;
+      })
+      .catch(fallback);
+  }
+  const later = $('#tshLater'), never = $('#tshNever'), go = $('#tshGo');
+  if (later) later.addEventListener('click', () => hide(1));
+  if (never) never.addEventListener('click', () => hide(2));
+  if (go) go.addEventListener('click', () => {
+    hide(1);
+    const p = $('#tsPanel');
+    if (p && !p.classList.contains('on')) $('#tsBtn').click();
+  });
+  box.addEventListener('click', (e) => { if (e.target === box) hide(1); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && box.classList.contains('on')) hide(1); });
+  window.__tsHintCheck = function (s) {
+    try {
+      // 不是走 Tailscale 直连进来的，每次进来都弹一次；只有点了「不再提醒」才彻底闭嘴
+      if (!s || !s.authed) return;
+      const host = String(location.hostname || '');
+      if (!host || host === 'localhost' || /^127\./.test(host)) return; // 服务器本机不打扰
+      if (/^100\./.test(host)) return; // 已经走 Tailscale 进来的，不用再教
+      const u = s.user || null;
+      curUid = u ? String(u.id || u.name || u.phone || '') : '';
+      // 有账号看账号自己的记录；用访问密码进来没账号的，看这台浏览器记没记过「不再提醒」
+      const lv = u ? (Number(s.tsHint) || 0) : (localStorage.getItem('wb-tshint-guest-never') === '1' ? 2 : 0);
+      if (lv >= 2) return;
+      fillAddr();
+      setTimeout(() => box.classList.add('on'), 700);
+    } catch (e) { /* 忽略 */ }
+  };
+})();
+
+/* 弹层打开时锁住底层页面：滚轮、触屏都别穿透到海报墙 */
+/* 做法是拦住输入事件本身，不动滚动容器，所以开关面板时页面位置一点都不跳 */
+(function overlayScrollLock() {
+  const SEL = '#setDrawer.on,#notifPanel.on,#tsPanel.on,#tsHint.on,#detail.on,#modal.on,#qrModal.on,#player.on,.asheet.on,.daily-detail.on';
+  const KEY = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
+  let locked = false, tm = 0;
+  function scrollableBox(el) {
+    while (el && el.nodeType === 1 && el !== document.body && el !== document.documentElement) {
+      const st = getComputedStyle(el);
+      if (/(auto|scroll|overlay)/.test(st.overflowY || '') && el.scrollHeight - el.clientHeight > 2) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+  function sync() {
+    locked = !!document.querySelector(SEL);
+    document.body.classList.toggle('ov-lock', locked);
+  }
+  function kick() { clearTimeout(tm); tm = setTimeout(sync, 0); }
+  new MutationObserver(kick).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  sync();
+  // 鼠标滚轮：不在弹层内的可滚区域，一律拦掉
+  document.addEventListener('wheel', (e) => {
+    if (!locked || e.ctrlKey) return;
+    if (scrollableBox(e.target instanceof Element ? e.target : null)) return;
+    e.preventDefault();
+  }, { passive: false, capture: true });
+  // 手机：不在弹层可滚区域里的手指滑动，直接拦掉；在可滚区域里则交给它自己滑，到底不带着页面一起拖
+  document.addEventListener('touchmove', (e) => {
+    if (!locked || e.touches.length !== 1) return;
+    if (scrollableBox(e.target instanceof Element ? e.target : null)) return;
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  // 键盘翻页（空格 / 上下 / PgUp 等）：焦点不在输入框里时也拦掉
+  document.addEventListener('keydown', (e) => {
+    if (!locked || !KEY.includes(e.key) || e.altKey || e.metaKey) return;
+    const t = e.target;
+    if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+    if (scrollableBox(t instanceof Element ? t : null)) return;
+    e.preventDefault();
+  });
+})();
+

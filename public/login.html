@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>登录 · 115 影视库助手</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131417">
+<link rel="icon" href="/icon.svg">
+<style>
+  :root{
+    --bg:#131417; --card:#1b1c20; --line:#2e3038; --txt:#eceef3; --sub:#9aa1ad;
+    --accent:#4e9ff0; --accent-soft:#152a41; --danger:#f0736b; --danger-soft:#3a1d1c;
+  }
+  html[data-theme="light"]{
+    --bg:#f5f5f3; --card:#fff; --line:#e4e3de; --txt:#1c1c1a; --sub:#6b6a65;
+    --accent:#185fa5; --accent-soft:#e6f1fb; --danger:#a32d2d; --danger-soft:#fcebeb;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--txt);
+       font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;padding:1.4rem}
+  .box{width:100%;max-width:22rem;background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:1.5rem 1.4rem 1.3rem;box-shadow:0 18px 50px rgba(0,0,0,.28)}
+  h1{font-size:1.15rem;margin:0 0 .3rem;font-weight:600}
+  .sub{color:var(--sub);font-size:.84rem;margin-bottom:1.2rem;line-height:1.6}
+  input{width:100%;padding:.8rem .9rem;border:1px solid var(--line);border-radius:.6rem;background:var(--bg);color:var(--txt);
+        font-size:1.05rem;outline:none;font-family:inherit;letter-spacing:.15em;text-align:center}
+  input:focus{border-color:var(--accent)}
+  button{width:100%;margin-top:.7rem;padding:.8rem;border:0;border-radius:.6rem;background:var(--accent);color:#fff;font-size:.98rem;cursor:pointer;font-family:inherit}
+  button:disabled{opacity:.55}
+  .err{color:var(--danger);background:var(--danger-soft);border-radius:.5rem;padding:.5rem .7rem;font-size:.84rem;margin-top:.75rem;display:none}
+  .err.on{display:block}
+  .tip{color:var(--sub);font-size:.76rem;line-height:1.7;margin-top:1rem;border-top:1px solid var(--line);padding-top:.8rem}
+</style>
+</head>
+<body>
+<form class="box" id="f">
+  <h1>115 影视库助手</h1>
+  <div class="sub">用你的账号登录；管理员也可以直接用访问密码（手机号留空）。</div>
+  <input type="tel" id="u" inputmode="tel" autocomplete="username" placeholder="手机号（管理员可留空）" style="letter-spacing:normal;text-align:left;margin-bottom:.5rem;font-size:.98rem">
+  <input type="password" id="p" autocomplete="current-password" placeholder="密码" autofocus style="letter-spacing:normal;text-align:left">
+  <button id="go" type="submit">进入</button>
+  <div class="err" id="err"></div>
+  <div class="tip">没有账号？<a href="/register.html" style="color:var(--accent)">申请一个</a>（需要管理员审批）。<br>管理员密码是在这台电脑的「⚙ 设置 → 远程访问」里设置的。</div>
+</form>
+<script>
+  const saved = localStorage.getItem('wb-theme') || 'dark';
+  document.documentElement.dataset.theme = saved === 'auto'
+    ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : saved;
+  const $ = (s) => document.querySelector(s);
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const p = $('#p').value.trim();
+    if (!p) return;
+    $('#go').disabled = true; $('#go').textContent = '验证中…';
+    $('#err').classList.remove('on');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 25000);
+    try {
+      const r = await fetch('/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: ($('#u').value || '').trim(), password: p }),
+        signal: ctrl.signal,
+      }).then((x) => x.json());
+      if (r.ok) {
+        // 登录过期被踢回来时，回到原来那一页，别总丢回首页
+        const q = new URLSearchParams(location.search).get('next') || '';
+        location.replace(q.startsWith('/') && !q.startsWith('//') ? q : '/');
+        return;
+      }
+      $('#err').textContent = r.msg || '密码不对';
+      $('#err').classList.add('on');
+    } catch (err) {
+      $('#err').textContent = '连接超时或连不上服务，请再试一次';
+      $('#err').classList.add('on');
+    } finally {
+      clearTimeout(timer);
+      $('#go').disabled = false; $('#go').textContent = '进入';
+    }
+  };
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+这里是运行期数据目录，首次启动会自动创建。
+
+config/    设置（访问密码、资源、邮件、刮削、隧道等）
+db/        账号、入库台账、收藏、观看记录、订阅、每日账本
+cache/     可重建缓存（刮削结果、海报 posters/、影视库目录、体积统计）
+logs/      审计日志、隧道日志
+secrets/   115 cookie、资源站 cookie、回收站密钥、隧道凭据
+
+开源或分享前：清空 secrets/ 与 db/progress/，按需删 cache/posters/。

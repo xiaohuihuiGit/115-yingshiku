@@ -1,0 +1,125 @@
+# 人在外面怎么用（手机 / 平板 / 公司电脑）
+
+这台机器只是跑了个网页服务，要能从外面打开，得解决两件事：**别人能找到它**、**只有你能进**。
+
+---
+
+## 一、先搞清楚现在有哪几个地址
+
+打开页面 → 右上角 `⚙ 设置` → **远程访问**，会列出：
+
+| 地址 | 什么时候能用 |
+|---|---|
+| `http://127.0.0.1:7788` | 只能在这台电脑上用 |
+| `http://192.168.x.x:7788` | **手机连同一个 Wi-Fi** 就能用（不用装任何东西） |
+| `http://100.x.x.x:7788` | 装了 Tailscale 之后出现，**在外面也能用** |
+
+点地址就能复制。手机上直接把局域网地址存成书签/主屏幕图标即可。
+
+> 服务现在已经监听所有网卡（`0.0.0.0`）。第一次启动 Windows 会弹防火墙提示，**勾选「专用网络」并允许**，否则手机连不上。
+> 只想本机用，把启动命令改成 `set HOST=127.0.0.1 && node server.js` 即可。
+
+---
+
+## 二、人在外面：三条路，按「省事程度」排
+
+### 方案 A：Tailscale（推荐，真免费）
+
+原理：给这台电脑和你的手机各发一个「虚拟局域网 IP」，两边像在同一间屋子里。不走公网端口，不用域名，不改路由器。
+
+- 免费额度：个人版 **6 个用户、自己名下设备数量不限**（2026 年 11 月核对），个人使用完全够。
+- 客户端开源，底层是 WireGuard；手机端有 iOS / Android App。
+
+步骤：
+
+1. 电脑上装 Tailscale（<https://tailscale.com/download/windows>），用 Google / Microsoft / GitHub 账号登录。
+2. 手机应用商店装 Tailscale，**登同一个账号**。
+3. 电脑上 `⚙ 设置 → 远程访问`，看到 `Tailscale http://100.x.x.x:7788` 就成了；在外面用手机打开这个地址。
+4. 想用名字访问：后台开 MagicDNS，就能用 `http://<电脑名>:7788`（比如 `http://desktop-abc:7788`）。
+5. 想给手机「装成 App」：Tailscale 的 `http://100.x.x.x` 不是 HTTPS，Chrome 不允许「添加到主屏幕」。这时在电脑上跑一次：
+
+   ```bat
+   tailscale serve --bg 7788
+   ```
+
+   它会给你一个 `https://<电脑名>.<你的 tailnet>.ts.net` 的地址，带证书、只有你账号能进，这个地址就可以在手机上「添加到主屏幕」，用起来跟 App 一样（本项目已经带 `manifest.json` 和图标）。
+
+注意：
+
+- 电脑不能睡眠，否则连不上。设置 → 系统 → 电源，把「睡眠」设为「从不」；或管理员 CMD 执行 `powercfg /change standby-timeout-ac 0`。
+- 手机端偶尔会被系统省电杀掉，把 Tailscale 加进「不受限制」的白名单。
+- 免费版限**非商业用途**，自己用没问题。
+
+### 方案 B：Cloudflare Tunnel（想「浏览器直接输网址」就选它）
+
+`cloudflared` 是开源的，但**需要一个自己的域名**托管在 Cloudflare（域名一年十几块，严格说不是零成本）。好处是手机什么都不用装，打开网址就用，还能加一层 Cloudflare Access（免费版 50 人，邮箱验证码登录）。
+
+```bat
+cloudflared tunnel login
+cloudflared tunnel create 115-yingshiku
+cloudflared tunnel route dns 115-yingshiku hub.你的域名.com
+cloudflared tunnel run --url http://127.0.0.1:7788 115-yingshiku
+```
+
+注意：这种方案是**真的把页面挂到公网**了。务必先在 `⚙ 设置 → 远程访问` 里设一个访问密码，或者用 Cloudflare Access 挡住，否则谁扫到域名都能操作你的 115。
+
+### 方案 C：完全自建（要一台 VPS，适合折腾）
+
+都需要一台带公网 IP 的服务器（约 ¥10~20/月），因此不是「免费」，但完全开源、数据自己拿：
+
+| 项目 | 是什么 | 适合 |
+|---|---|---|
+| [Headscale](https://github.com/juanfont/headscale) | 自建 Tailscale 的控制端，客户端还是官方 App | 不想依赖 Tailscale 公司 |
+| [NetBird](https://github.com/netbirdio/netbird) | 开源的零信任组网，带管理后台 | 想要面板、多用户 |
+| [Pangolin](https://github.com/fosrl/pangolin) | WireGuard + 反代，把内网服务暴露成域名 | 想给多个服务配域名 |
+| [frp](https://github.com/fatedier/frp) / [rathole](https://github.com/rapid7/rathole) | 最传统的反向隧道（frps 在 VPS，frpc 在本机） | 只要能穿透，配置简单 |
+
+不想租 VPS 的话，这三类都可以跳过，Tailscale 就是它们的「免费托管版」。
+
+### 不建议的
+
+- **把 7788 端口直接映射到公网**（路由器端口转发 / DMZ）：115 的登录态就存在这台机器上，等于把网盘交给全互联网。
+- **ngrok / localtunnel 免费版**：地址每次随机、限制连接数、公开可访问，长期用不合适。
+- **IPv6 + DDNS**：运营商得给公网 IPv6，且同样要处理「谁能进」的问题，比 Tailscale 麻烦。
+
+---
+
+## 三、安全检查清单
+
+- [ ] 在 `⚙ 设置 → 远程访问` 设置了**访问密码**（只有 localhost 免密，忘了可在电脑上重设）
+- [ ] 没有把 7788 端口映射到公网
+- [ ] 用的是 Tailscale 这类「只有自己设备能连」的方式，或 Cloudflare Access
+- [ ] 手机上「添加到主屏幕」后，确认打开不需要重新登录
+
+密码存 `data/access.json`，只存 **scrypt + 随机盐**的哈希（旧版 sha256 会在下次登录时自动升级），没有明文；登录后浏览器记住 1 年，改密码会让所有设备重新登录。
+
+---
+
+## 四、程序自带的防护（默认就开，不用配置）
+
+从这一版起，服务端做了几层「就算配置错了也不至于出事」的兜底：
+
+| 防护 | 作用 |
+|---|---|
+| **公网来源直接拒绝** | 只放行本机、`10/192.168/172.16-31` 局域网、`100.64/10` Tailscale；其它 IP 一律 403。就算路由器误把 7788 映射出去，外面也打不开。 |
+| **跨站请求拦截** | POST 请求的 `Origin` 与本站不一致就拒绝，防止别的网页借你的浏览器偷偷调用接口（CSRF）。 |
+| **安全响应头** | 禁止被 iframe 嵌入、禁止猜测文件类型、不带 referrer、CSP 限制只能加载本站资源；走 HTTPS 时自动加 HSTS。 |
+| **登录限速** | 同一 IP 连错 5 次锁 10 分钟，失败还会故意延迟 350ms，拖慢暴力破解。 |
+| **密码强哈希** | scrypt + 16 字节随机盐，比裸 sha256 抗暴力得多；Cookie 是 HttpOnly、SameSite=Lax，HTTPS 下自动加 Secure。 |
+| **反代识别** | 经 `tailscale serve` / Cloudflare 反代进来时按 `X-Forwarded-For` 的真实来源判断，不会因为是 localhost 就免密。 |
+
+> 走 Cloudflare Tunnel 的用户注意：真实来源是公网 IP，会被上面的「公网拒绝」挡住。这种情况用 `set ALLOW_PUBLIC=1` 启动，并**务必**配好访问密码或 Cloudflare Access。Tailscale 方案不需要这个开关。
+
+### 防火墙（Windows，一次性）
+
+Windows 默认会拦截入站。为了确保 7788 只对「专用网络」开放、对公网彻底关闭，右键**以管理员身份**运行项目里的 `remote-setup.bat`，它会：
+
+1. 允许「专用/域」网络的 7788 入站；
+2. 明确**阻止公网（Public）**的 7788 入站。
+
+也可以手动执行：
+
+```bat
+netsh advfirewall firewall add rule name="115-yingshiku-允许内网" dir=in action=allow protocol=TCP localport=7788 profile=private,domain
+netsh advfirewall firewall add rule name="115-yingshiku-拦截公网" dir=in action=block protocol=TCP localport=7788 profile=public
+```

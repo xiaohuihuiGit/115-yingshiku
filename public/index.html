@@ -1,0 +1,1159 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>115 影视库助手</title>
+<link rel="icon" href="data:,">
+<!-- 服务端在返回 HTML 时把「当前设置」注进这里：页面第一帧就是真实值，
+     不用等 /api/settings、/api/daily 回来才纠正（以前会先闪一下写死在标签里的旧默认值） -->
+<script id="bootState">window.__BOOT__={};</script>
+<script>
+/* 远程链路不稳时 HTML 可能只传一半：脚本被截断 → 所有按钮都没绑上、点了没反应。
+   末尾脚本会置 __BOOT_OK__，没置上就自动重载（最多 2 次，不会无限刷）。 */
+(function () {
+  window.__BOOT_OK__ = false;
+  var KEY = 'wb-boot-retry';
+  function check() {
+    if (window.__BOOT_OK__) return;
+    var n = 0;
+    try { n = Number(sessionStorage.getItem(KEY) || 0); } catch (e) {}
+    if (n >= 2) return;
+    try { sessionStorage.setItem(KEY, String(n + 1)); } catch (e) {}
+    var st = document.getElementById('status');
+    if (st) { st.innerHTML = '<span class="pill">页面没加载完整，正在自动重试…</span>'; st.classList.add('has-alert'); }
+    setTimeout(function () { location.reload(); }, 400);
+  }
+  window.addEventListener('load', function () { setTimeout(check, 1200); });
+  setTimeout(check, 12000);
+})();
+</script>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#131417" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f5f3" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="影视库">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/css/app.css?v=1">
+</head>
+<body data-v="lib" data-ft="search">
+<div class="wrap">
+  <header>
+    <h1 class="brand" aria-label="115 影视库">
+      <span class="brand-badge" aria-hidden="true">115</span>
+      <span class="brand-text">
+        <span class="brand-name">影视库</span>
+        <span class="brand-sub">MEDIA LIBRARY</span>
+      </span>
+    </h1>
+    <!-- 搜索框挪到顶部同一行：参考站顶部是满的，不留一大块空白 -->
+    <!-- 分区导航挪到顶部同一行：像参考站一样，导航 + 搜索 + 图标挤在一整条上，不再单独占一行 -->
+    <nav class="vnav pillbar" id="vnav" aria-label="分区导航">
+      <span class="vpill" id="vnavPill" aria-hidden="true"></span>
+      <button data-v="lib" class="on" aria-current="page">影视库<span class="vn" id="vnLib"></span></button>
+      <button data-v="find">找片</button>
+      <button data-v="sub">追更<span class="vn" id="vnSub"></span></button>
+      <button data-v="me">我的</button>
+    </nav>
+    <div class="hdr-search">
+      <div class="search">
+        <input type="text" id="q" placeholder="搜片名，输入即筛选">
+        <button id="qClear" class="qclear" style="display:none" title="清空搜索" aria-label="清空搜索">✕</button>
+        <button id="go" style="display:none">搜索</button>
+        <button id="goWeb" class="ghost" title="库里没有？去资源站找这部">全网找</button>
+        <button id="best" class="ghost" style="display:none" title="自动搜索一次，只挑一个最佳版本下载（4K 优先），不会把搜索结果全部下载">自动挑最佳版本</button>
+      </div>
+    </div>
+    <div class="hdr-tools">
+      <!-- 快捷入口：和参考站一样把「收藏 / 观看历史」放在顶栏，顶栏才不空 -->
+      <button class="icon hdr-link" id="hdrFav" title="我的收藏夹">★ 收藏</button>
+      <button class="icon hdr-link" id="hdrHistory" title="最近观看记录">🕘 观看历史</button>
+      <!-- 在外看片的提醒：装 Tailscale 走直连，别拿域名硬扛 -->
+      <div class="notif-wrap" id="tsWrap">
+        <button class="icon" id="tsBtn" title="在外面看怎么不卡：装 Tailscale 走直连" aria-label="远程观看怎么连">
+          <span class="nb-ico" aria-hidden="true">🔗</span><span class="ts-lb">远程看</span><span class="vn" id="vnTs"></span>
+        </button>
+        <div class="notif-panel ts-panel" id="tsPanel">
+          <div class="np-head"><span>在外面看，别走慢路</span><button class="ghost sm" id="tsClose">关闭</button></div>
+          <div class="ts-body">
+            <p class="ts-tip">给成员看：一共三步，大概五分钟。弄好以后每次点书签就能看，不用再折腾。</p>
+            <div class="ts-step"><b>1</b><div><i>先装个 App（免费的）</i><em>按手机型号点下面按钮，下完直接安装。安卓如果弹出「不允许安装未知来源」，去设置里允许这一次就行；iPhone 没有按钮，去 App Store 搜索 Tailscale 装上。</em>
+              <div class="ts-links">
+                <a href="https://tailscale.com/download/android" target="_blank" rel="noopener">安卓安装包（官方下载）</a>
+                <a href="https://tailscale.com/download/windows" target="_blank" rel="noopener">Windows 安装包（官方下载）</a>
+                <a href="https://apps.apple.com/app/tailscale/id1470499037" target="_blank" rel="noopener">iPhone 去商店</a>
+              </div></div></div>
+            <div class="ts-step"><b>2</b><div><i>打开 App，用 GitHub 登录</i>
+              <div class="ts-cred" style="font-size:.88rem;line-height:1.7;background:var(--card2);border:1px solid var(--line);border-radius:.45rem;padding:.45rem .6rem">登录方式：Sign in with GitHub（用你自己的 GitHub 账号）</div>
+              <em>一打开它就会跳出登录页，选「Sign in with GitHub」，用你自己的 GitHub 账号登录，别选邮箱那条。登进去看到开关是打开的、写着 Connected 就成了。安卓还要在手机设置里把它的省电限制关掉，不然一锁屏就断。</em></div></div>
+            <div class="ts-step"><b>3</b><div><i>用这个地址打开影视库</i>
+              <code id="tsAddr">读取中…</code>
+              <div class="ts-links"><button class="ghost sm" id="tsCopy">复制</button><button class="ghost sm" id="tsOpen">直接打开</button></div>
+              <em>复制这个地址，粘到浏览器打开；进去以后把这一页存成书签。以后别看原来那个网址，直接点书签。</em></div></div>
+            <p class="ts-note">三步都做完了还是卡，把截图和服务端日志一起发到 Issues。</p>
+          </div>
+        </div>
+      </div>
+      <div class="notif-wrap">
+        <button class="icon" id="notifBtn" title="订阅更新通知" aria-label="订阅更新通知"><span class="nb-ico" aria-hidden="true">🔔</span><span class="vn" id="vnNotif"></span></button>
+        <div class="notif-panel" id="notifPanel">
+          <div class="np-head"><span>订阅更新</span><button class="ghost sm" id="notifAll">全部已读</button></div>
+          <div class="np-list" id="notifList"></div>
+        </div>
+      </div>
+      <button class="icon" id="setBtn" title="设置：字号、主题、刷新频率">⚙ 设置<span class="vn" id="vnAdmin"></span></button>
+    </div>
+  </header>
+  <!-- 遮罩放在 body 层：header 自带 backdrop-filter，会把内部 fixed 元素变成「相对 header 定位」，遮罩就只盖住顶栏那一条 -->
+  <div class="notif-mask" id="tsMask"></div>
+  <div class="notif-mask" id="notifMask"></div>
+
+  <!-- 页面级临时状态：放在顶部、不压卡片；播放器内的提示仍走 #toast -->
+  <div class="apptoast" id="appToast" role="status" aria-live="polite" aria-atomic="true">
+    <span class="ai" aria-hidden="true">i</span>
+    <span class="at"></span>
+    <button class="ax" type="button" aria-label="关闭提示">✕</button>
+    <i class="ap" aria-hidden="true"></i>
+  </div>
+
+  <!-- 有人申请账号时，不用打开设置也能看见 -->
+  <div class="apbar" id="apBar" role="button" tabindex="0" title="点这里去审批">
+    <span>🔔</span>
+    <span>有 <b id="apCount">0</b> 个账号申请等你审批</span>
+    <span class="go">去处理 →</span>
+  </div>
+
+  <!-- 只有 115 掉线 / 服务连不上时才出现，平时不占首屏 -->
+  <div class="bar" id="status"></div>
+
+  <!-- 找片内部再分一层：搜索 / 下载列表 / 每日推荐，不再把三件事堆成一条长页面 -->
+  <nav class="findtabs pillbar" id="findTabs" data-view="find" aria-label="找片分区">
+    <button type="button" data-ft="search" class="on">搜索</button>
+    <button type="button" data-ft="queue">下载列表</button>
+    <button type="button" data-ft="daily">每日推荐</button>
+  </nav>
+
+  <div class="recent" id="recent" data-view="find" data-find-sec="search"></div>
+  <div class="notes" id="notes" data-view="find" data-find-sec="search"></div>
+  <div class="fixbar" id="fixbar" style="display:none" data-view="find" data-find-sec="search"></div>
+
+  <div class="card" id="card-res" data-view="find" data-find-sec="search">
+    <h2>搜索结果 <span class="hint" id="resCount"></span></h2>
+    <div class="fbar" id="fbar"></div>
+    <div id="results"><div class="empty">输入片名开始搜索</div></div>
+  </div>
+
+  <div class="card" id="card-queue" data-view="find" data-find-sec="queue">
+    <h2>下载列表
+      <div class="qtabs" id="qTabs"></div>
+      <button class="ghost sm" id="cleanFailQ" style="display:none">清理失败记录</button>
+      <button class="ghost sm" id="refreshQ">刷新</button>
+    </h2>
+    <div id="cloudBar"></div>
+    <div class="hint" style="font-size:.9rem;color:var(--sub);margin:-.15rem 0 .65rem;line-height:1.5">下载完成会自动归档进影视库，无需手动；状态每 8 秒自动同步。</div>
+    <div id="queue"><div class="empty">暂无任务</div></div>
+  </div>
+
+  <!-- 订阅追更 -->
+  <div class="card" id="card-sub" data-view="sub">
+    <h2>订阅追更 <span class="hint" id="subHint"></span>
+      <button class="ghost sm owner-only" id="subCheckAll">全部检查</button>
+    </h2>
+    <div class="daily-subtabs pillbar" id="subTabs" role="tablist" aria-label="订阅追更分区">
+      <button type="button" data-st="list" class="on">订阅列表</button>
+      <button type="button" data-st="cal">更新日历</button>
+      <button type="button" data-st="req">想看申请</button>
+    </div>
+    <div id="subPaneList">
+    <div class="subadd">
+      <input type="text" id="subq" placeholder="输入剧名直接订阅，例如：凡人修仙传 / 斗罗大陆">
+      <button class="ghost" id="subAdd">＋ 订阅</button>
+      <label class="subint owner-only">每 <input type="number" id="subInt" min="1" max="72" step="1" placeholder="读取中"> 小时查一次</label>
+    </div>
+    <div id="subs"><div class="empty">读取中…</div></div>
+    </div>
+    <div id="subPaneCal" hidden>
+      <div class="dtip" id="calSummary">读取中…</div>
+      <div id="calList"></div>
+    </div>
+    <div id="subPaneReq" hidden>
+      <div class="subadd">
+        <input type="text" id="reqTitle" maxlength="120" placeholder="想看什么，写片名，例如：流浪地球 3">
+        <button class="ghost" id="reqAdd">提交申请</button>
+      </div>
+      <div class="dtip">提交后由管理员审批。成员自己也能在「找片」搜片、入库；这里只是留个想看的片名，适合不会操作或不想自己找的情况。</div>
+      <div id="reqList"><div class="empty">读取中…</div></div>
+    </div>
+  </div>
+
+  <!-- 每日热门自动入库 -->
+  <div class="card" id="card-daily" data-view="find" data-find-sec="daily">
+    <h2>
+      <span class="h2title">每日热门 <span class="hint" id="dailyHint"></span></span>
+      <span class="h2acts">
+        <button class="sm owner-only" id="dailySave" disabled>读取中…</button>
+        <button class="ghost sm owner-only" id="dailyPlan">生成今日推荐</button>
+      </span>
+    </h2>
+    <div class="daily-subtabs pillbar" id="dailyTabs" role="tablist" aria-label="每日热门分区">
+      <button type="button" data-dt="list" class="on">今日推荐</button>
+      <button type="button" data-dt="rules" class="owner-only">规则设置</button>
+    </div>
+    <div class="rules">
+      <div class="daily-pane owner-only" id="dailyRulesPane">
+      <div class="setrow wide">
+        <div class="srow-main"><b>每天自动入库</b><span class="srow-note" id="dailySchedule">—</span></div>
+        <label class="switch"><input type="checkbox" id="dailyOn"><span>开启</span></label>
+      </div>
+      <div class="setrow">
+        <div class="srow-main"><b>运行时间</b><em>每天几点开始挑片，避开 115 晚高峰</em></div>
+        <div class="srow-ctl"><input type="number" id="dailyHour" class="num" min="0" max="23" step="1" placeholder="—"> 点</div>
+      </div>
+      <div class="setrow">
+        <div class="srow-main"><b>单日入库上限</b><em>按体积算，超了就停；每日推荐那批单独算，不占这个额度</em></div>
+        <div class="srow-ctl"><input type="number" id="dailyQuota" class="num" min="10" max="10240" step="10" placeholder="—"> GB</div>
+      </div>
+      <div class="setrow">
+        <div class="srow-main"><b>实际体积硬顶</b><em>换源不占计划额度；当天实际超过这个数就暂停自动换源（0 = 不限制）</em></div>
+        <div class="srow-ctl"><input type="number" id="dailyActualCap" class="num" min="0" max="10240" step="100" placeholder="—"> GB</div>
+      </div>
+      <div class="setrow wide">
+        <div class="srow-main"><b>推荐来源</b><em id="dailySrcHint">豆瓣口碑 + 猫眼院线 + 评论口碑（豆瓣短评 / B 站评论 / 服务端网页搜索）；排行榜只用来发现片子，不再直接当口碑</em></div>
+        <div class="srow-ctl">
+          <select id="dailySrc" class="num">
+            <option value="mixed">多平台综合（推荐）</option>
+            <option value="douban">只用豆瓣热门</option>
+            <option value="site">资源站最近更新</option>
+          </select>
+        </div>
+      </div>
+      <div class="setrow wide">
+        <div class="srow-main"><b>每类保底</b><em>每天 60 条推荐里，电影 / 剧集 / 动画各至少留几条；某类不够时自动用其他类补齐，三类加起来别超过 60</em></div>
+        <div class="srow-ctl daily-catmin">
+          <label>电影 <input type="number" id="dailyMinMovie" class="num" min="0" max="60" step="1" placeholder="20"></label>
+          <label>剧集 <input type="number" id="dailyMinSeries" class="num" min="0" max="60" step="1" placeholder="25"></label>
+          <label>动画 <input type="number" id="dailyMinAnime" class="num" min="0" max="60" step="1" placeholder="10"></label>
+        </div>
+      </div>
+      <div class="setrow wide">
+        <div class="srow-main"><b>今天还没跑？</b><em>立即按上面的设置跑一次，跑完自动归档进影视库</em></div>
+        <div class="srow-ctl"><button class="sm" id="dailyRun">立即执行一次</button></div>
+      </div>
+      <div class="setrow">
+        <div class="srow-main"><b>密钥状态</b><span class="srow-note" id="passHint"></span></div>
+      </div>
+      <div class="setrow">
+        <div class="srow-main"><b>口味偏好</b><span class="srow-note" id="tasteHint"></span></div>
+        <button class="ghost sm" id="tasteReset">重置偏好</button>
+      </div>
+      <div class="note" style="font-size:.82rem;color:var(--sub);line-height:1.75;margin:.2rem 0 .6rem">
+        清理只针对<strong>本工具自己自动入库的那几条</strong>：按台账逐条核对、精确彻底删除，删完立即释放空间。
+        你自己放进 115 回收站的东西<strong>永远不会被碰</strong>，也不会做「清空回收站」这种操作。
+      </div>
+      </div>
+      <div class="daily-pane on" id="dailyListPane">
+        <div id="dailyBox"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card owner-only" id="card-dup" data-view="lib">
+    <h2>重复检测 <span class="hint" id="dupHint"></span>
+      <button class="ghost sm" id="dupScan">扫一遍</button>
+      <button class="ghost sm" id="dupAutoClean">一键清理同版本重复</button>
+    </h2>
+    <div class="rules">
+      <div class="rline">
+        <label class="switch"><input type="checkbox" id="dupAuto"><span>归档时发现同一版重复，自动删掉新下的那份</span></label>
+      </div>
+      <div class="note" style="font-size:.82rem;color:var(--sub);line-height:1.6;margin:.2rem 0 .6rem">
+        按「片名 + 年份 + 季 + 画质」比对：<strong>四项全同</strong>的才算真重复（可以直接删），
+        只是画质不同的算「洗版候选」，默认不动，勾了才会删。
+      </div>
+      <div id="dupBox"></div>
+    </div>
+  </div>
+
+  <div class="card" id="card-lib" data-view="lib">
+    <h2>
+      <span class="h2title">影视库 <span class="hint" id="libStat"></span></span>
+      <span class="h2acts">
+        <button class="ghost sm" id="libView" title="在海报墙和列表之间切换">▦ 列表</button>
+        <button class="ghost sm" id="refreshL">刷新</button>
+      </span>
+    </h2>
+    <!-- 首屏第一眼就是自己的「继续观看」和片子，不是运维面板 -->
+    <div class="crow" id="recentRow" style="display:none"></div>
+    <div class="tabs pillbar" id="tabs">
+      <div class="tab on" data-f="all">全部</div>
+      <div class="tab" data-f="电影">电影</div>
+      <div class="tab" data-f="剧集">剧集</div>
+      <div class="tab" data-f="动画">动画</div>
+      <div class="tab" data-f="4K原盘电影">4K原盘</div>
+      <div class="tab" data-f="__fav">★ 收藏夹</div>
+      <div class="tab" data-f="__tool">本工具入库</div>
+      <div class="tab" data-f="__daily">每日推荐</div>
+      <div class="tab" data-f="__trash">回收站</div>
+    </div>
+    <!-- 回收站专属设置：只有点进「回收站」才出现，别挂在整个影视库每个分类上 -->
+    <!-- 分类切换的内容区：工具栏、筛选、回收站设置和片单一起淡入，避免整块硬切 -->
+    <div id="libSwap">
+    <div class="trashbar" id="trashBar">
+      <div class="tb-main">
+        <span class="tb-head">🗑 回收站</span>
+        <span class="tb-count" id="rbSummary">—</span>
+        <span class="tb-hint" id="rbHint">删除的条目先放这儿；到期后可找回，也可以彻底删掉</span>
+      </div>
+      <div class="tb-actions">
+        <label class="owner-only">保留
+          <select id="trashKeepSel" class="num" style="width:auto;padding:.15rem .3rem">
+            <option value="30">30 分钟</option>
+            <option value="60">1 小时</option>
+            <option value="180">3 小时</option>
+            <option value="360">6 小时</option>
+            <option value="720">12 小时</option>
+            <option value="1440">1 天</option>
+            <option value="2880">2 天</option>
+            <option value="4320">3 天</option>
+            <option value="10080">7 天</option>
+          </select>
+        </label>
+        <label class="switch owner-only"><input type="checkbox" id="autoTrash"><span title="到期后真删并释放空间，删了不能再找回">到期自动清掉</span></label>
+        <button class="ghost sm owner-only" id="planTrash">看谁到期了</button>
+      </div>
+      <div id="trashBox" style="flex:1 1 100%"></div>
+    </div>
+    <!-- 手机上只露一个「筛选」按钮，点开才展开下面三行；桌面端仍常驻 -->
+    <div id="libFilterBox"><button class="ghost sm" id="libFilterBtn" type="button">筛选 <span id="libFilterN"></span></button></div>
+    <div class="toolbar pillbar" id="toolbar">
+      <div class="chip on" data-t="all">全部时间</div>
+      <div class="chip" data-t="7">近 7 天</div>
+      <div class="chip" data-t="30">近 30 天</div>
+      <div class="chip" data-t="365">近一年</div>
+    </div>
+    <!-- 多条件筛选：地区 / 年份 / 类型 / 评分 / 排序 -->
+    <div class="filters" id="libFilters">
+      <label>地区
+        <span class="selwrap">
+        <select id="fRegion" class="num">
+          <option value="all">全部</option>
+          <option value="大陆">中国大陆</option>
+          <option value="港台">香港 / 台湾</option>
+          <option value="日韩">日本 / 韩国</option>
+          <option value="欧美">欧美</option>
+          <option value="其他">其他地区</option>
+        </select>
+        </span>
+      </label>
+      <label>年份
+        <span class="selwrap">
+        <select id="fYear" class="num">
+          <option value="all">全部</option>
+          <option value="2020s">2020 年以后</option>
+          <option value="2010s">2010 - 2019</option>
+          <option value="2000s">2000 - 2009</option>
+          <option value="1990s">1990 - 1999</option>
+          <option value="old">1990 年以前</option>
+        </select>
+        </span>
+      </label>
+      <label>类型
+        <span class="selwrap">
+        <select id="fType" class="num">
+          <option value="all">全部</option>
+          <option value="动作">动作</option>
+          <option value="喜剧">喜剧</option>
+          <option value="爱情">爱情</option>
+          <option value="科幻">科幻</option>
+          <option value="动画">动画</option>
+          <option value="剧情">剧情</option>
+          <option value="悬疑">悬疑</option>
+          <option value="恐怖">恐怖</option>
+          <option value="犯罪">犯罪</option>
+          <option value="奇幻">奇幻</option>
+          <option value="战争">战争</option>
+          <option value="纪录片">纪录片</option>
+        </select>
+        </span>
+      </label>
+      <label>评分
+        <span class="selwrap">
+        <select id="fRate" class="num">
+          <option value="all">全部</option>
+          <option value="9">9 分以上</option>
+          <option value="8">8 分以上</option>
+          <option value="7">7 分以上</option>
+          <option value="none">还没评分</option>
+        </select>
+        </span>
+      </label>
+      <label>排序
+        <span class="selwrap">
+        <select id="fSort" class="num">
+          <option value="time">最近入库</option>
+          <option value="rate">评分从高到低</option>
+          <option value="year">年份从新到旧</option>
+          <option value="size">体积从大到小</option>
+          <option value="name">片名 A-Z</option>
+        </select>
+        </span>
+      </label>
+      <button class="ghost sm" id="fClear" style="display:none">清空筛选</button>
+      <span class="fcount" id="fCount"></span>
+    </div>
+    <div class="bulkbar" id="bulkbar">
+      <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer"><input type="checkbox" id="bulkAll" class="rcheck"> 全选</label>
+      <span class="cnt" id="bulkCnt">已选 0 项</span>
+      <span id="bulkActs">
+        <button class="ghost sm" id="bulkStar">★ 收藏</button>
+        <button class="ghost sm" id="bulkUnstar">取消收藏</button>
+        <button class="sm danger" id="bulkDel">移回收站</button>
+        <button class="sm danger" id="bulkPurge" style="display:none">彻底删</button>
+        <button class="ghost sm" id="bulkDelUndo" style="display:none">找回</button>
+      </span>
+      <button class="ghost sm" id="bulkClear">取消</button>
+    </div>
+    <div id="library"><div class="empty">加载中…</div></div>
+    </div><!-- /#libSwap -->
+  </div>
+
+  <!-- ===== 我的：账号 / 最近观看 / 维护工具，全部从首屏挪到这里 ===== -->
+  <div data-view="me">
+    <div class="card" style="padding:0;overflow:hidden">
+      <div class="me-hero">
+        <div class="me-avatar" id="meAvatar">我</div>
+        <div class="me-hero-text">
+          <div class="mt" id="meTitle">我的</div>
+          <div class="ms">看过的片、看到哪儿，只记在你自己名下</div>
+        </div>
+        <button class="ghost sm" id="meEditProfile" title="修改昵称和头像">编辑</button>
+      </div>
+      <div class="me-info">
+        <div class="me-row"><span class="mk">当前账号</span><span class="mv" id="meAccount">本机（未登录）</span></div>
+        <div class="me-row"><span class="mk">网盘 / 会员</span><span class="mv" id="meStatus">—</span></div>
+      </div>
+      <!-- 9 个入口排成整齐的 3×3，不再 4/3/2 留一堆空格 -->
+      <div class="me-links">
+        <button id="meSettings" class="me-link"><span class="mi">⚙</span><span class="mtext"><b>设置</b><em>播放、字幕、线路等偏好</em></span><span class="mchev">›</span></button>
+        <button id="meScrape" class="me-link owner-only"><span class="mi">🖼</span><span class="mtext"><b>补海报</b><em>给缺海报、缺评分的片子补齐</em></span><span class="mchev">›</span></button>
+        <button id="meQueue" class="me-link"><span class="mi">⬇</span><span class="mtext"><b>下载队列</b><em>看进度，失败的任务在这里重试</em></span><span class="mchev">›</span></button>
+        <button id="meSecurity" class="me-link owner-only"><span class="mi">🔒</span><span class="mtext"><b>安全与账号</b><em>密码、回收站彻底删除密钥</em></span><span class="mchev">›</span></button>
+        <button id="meLogin" class="me-link"><span class="mi">👤</span><span class="mtext"><b>登录 / 切换账号</b><em>换个人看，观看记录各算各的</em></span><span class="mchev">›</span></button>
+        <button id="meAccounts" class="me-link owner-only"><span class="mi">👥</span><span class="mtext"><b>账号管理</b><em>家庭成员、权限和普通管理员</em></span><span class="mchev">›</span></button>
+        <button id="meLogout2" class="me-link"><span class="mi">↩</span><span class="mtext"><b>退出登录</b><em>只退当前这台设备，不动别人</em></span><span class="mchev">›</span></button>
+        <button id="meDailySet" class="me-link owner-only"><span class="mi">📅</span><span class="mtext"><b>每日热门设置</b><em>每天几点跑、下多少、从哪找</em></span><span class="mchev">›</span></button>
+        <button id="meSubSet" class="me-link owner-only"><span class="mi">🔁</span><span class="mtext"><b>追更设置</b><em>多久查一次新集、是否自动下载</em></span><span class="mchev">›</span></button>
+      </div>
+    </div>
+
+    <div class="card" id="card-me-recent">
+      <h2>
+        <span class="h2title">最近观看 <span class="hint" id="meRecentCount"></span></span>
+        <span class="h2acts"><button class="ghost sm" id="meRecentClear">清空记录</button></span>
+      </h2>
+      <div class="rlist" id="meRecent"><div class="empty">还没有观看记录</div></div>
+      <div class="me-note">这里只列出<b>你这个账号</b>看过的片子。换个人登录，看到的是他自己的记录，不会串在一起。</div>
+    </div>
+
+    <div class="card" id="card-me-tool">
+      <h2>库维护 <span class="hint">海报 / 评分补齐</span>
+        <button class="ghost sm owner-only" id="scrapeBtn" title="把库里缺的海报和评分补齐（后台跑，可以关页面）">开始刮削</button>
+      </h2>
+      <div class="scrapebar" id="scrapeBar" style="display:none">
+        <div class="sb-top"><span id="sbTxt">准备中…</span><button class="ghost sm" id="sbStop">停止</button></div>
+        <div class="meter"><i id="sbBar" style="width:0%"></i></div>
+        <div class="sb-log" id="sbLog"></div>
+      </div>
+      <div class="me-note">补齐在后台跑，不用守着这个页面；没在跑的时候这里就是空的。</div>
+    </div>
+
+    <!-- 容量与清理：以前藏在设置抽屉的「库维护」里，用户根本找不到，挪回「我的」页 -->
+    <div class="card owner-only" id="card-rule">
+      <h2>容量与清理 <span class="hint" id="ruleHint"></span></h2>
+      <div class="rules">
+        <div class="rstat"><span id="usageText">读取中…</span><span id="favHint"></span></div>
+        <div class="meter"><i id="meterBar"></i></div>
+
+        <div class="rline">
+          <label>影视库上限</label>
+          <input type="number" id="quotaTB" class="num" min="0.5" max="200" step="0.5" placeholder="读取中"> TB
+          <span class="hint" id="quotaEq" style="color:var(--sub);font-size:.82rem">= 20480 GB</span>
+        </div>
+        <div class="rline">
+          <label style="color:var(--sub);font-size:.82rem">快捷设定</label>
+          <button class="ghost sm qset" data-tb="1">1 TB</button>
+          <button class="ghost sm qset" data-tb="5">5 TB</button>
+          <button class="ghost sm qset" data-tb="10">10 TB</button>
+          <button class="ghost sm qset" data-tb="20">20 TB</button>
+          <button class="ghost sm qset" data-tb="30">30 TB</button>
+        </div>
+        <div class="rline">
+          <label class="switch"><input type="checkbox" id="autoClean"><span>超过上限时自动清理</span></label>
+          <button class="ghost sm" id="planClean">预览要删什么</button>
+          <button class="ghost sm" id="rebuild">重新统计体积</button>
+          <button class="ghost sm" id="repack" title="把散落的分集文件收进一个文件夹">整理散落文件</button>
+        </div>
+        <div class="dtip" style="font-size:.82rem;color:var(--sub);line-height:1.75">
+          满了按这个顺序删：<b>最久没看的先删</b>，从没看过的按<b>入库时间从旧到新</b>；
+          <b>收藏（★）</b>和<b>追更中</b>的一律跳过；每日推荐那批单独算、次日自己清，不占这个上限。
+          删掉的文件进「影视库/_回收站」，随时能找回。
+        </div>
+        <div id="planBox"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- 设置抽屉 -->
+<div class="drawer-mask" id="setMask"></div>
+<aside class="drawer" id="setDrawer" aria-label="设置">
+  <div class="dhead">
+    <h3>设置</h3>
+    <button type="button" class="pill" id="d115" title="115 网盘登录状态" style="display:inline-flex;align-items:center;gap:.35rem;margin-left:auto;margin-right:.55rem;padding:.26rem .6rem;font-size:.78rem;line-height:1.5;cursor:pointer">
+      <span id="d115dot" style="width:.46rem;height:.46rem;border-radius:50%;background:var(--sub);flex:none"></span>
+      <span id="d115txt">115 检测中…</span>
+    </button>
+    <button class="icon" id="setClose" title="关闭（Esc）">✕</button>
+  </div>
+  <nav class="setnav pillbar" id="setNav" aria-label="设置分区">
+    <button data-sec="basic" class="on">常用</button>
+    <button data-sec="media">找片与刮削</button>
+    <button data-sec="acct">账号与权限<span class="vn" id="vnAcct"></span></button>
+    <button data-sec="adv">高级设置</button>
+    <!-- 账号日志/系统日志切换：跟着「高级设置」这一栏走，靠右显示，不再单独占一行 -->
+    <div class="seg log-kinds" id="logKinds" hidden>
+      <button data-log="account" class="on">账号日志</button>
+      <button data-log="system" id="logSysTab" data-noOwner="1">系统日志</button>
+    </div>
+  </nav>
+  <div class="dbody">
+    <div class="dgroup" data-sec="basic">
+      <div class="dlabel">外观</div>
+      <div class="ditem">
+        <span class="dk">主题</span>
+        <div class="seg" id="segTheme">
+          <button data-t="dark">深色</button>
+          <button data-t="light">浅色</button>
+          <button data-t="auto">跟随系统</button>
+        </div>
+      </div>
+      <div class="ditem">
+        <span class="dk">字号</span>
+        <div class="seg" id="segFs">
+          <button data-i="0">小</button>
+          <button data-i="1">标准</button>
+          <button data-i="2">大</button>
+          <button data-i="3">特大</button>
+        </div>
+      </div>
+      <div class="fsprev" id="fsPrev">
+        <b>115 影视库助手</b><br>
+        已入库 4 条 · 剩余 3.7 TB<br>
+        <span style="color:var(--sub)">这是当前字号下的实际效果</span>
+      </div>
+    </div>
+
+    <div class="dgroup" data-sec="basic">
+      <div class="dlabel">刷新</div>
+      <div class="ditem">
+        <span class="dk">静默同步</span>
+        <div class="seg" id="segSync">
+          <button data-ms="0">关</button>
+          <button data-ms="30000">30 秒</button>
+          <button data-ms="60000">1 分钟</button>
+          <button data-ms="300000">5 分钟</button>
+        </div>
+      </div>
+      <div class="ditem">
+        <span class="dk">上次同步</span>
+        <span class="dv" id="setSyncAt">—</span>
+        <button class="ghost sm" id="setSyncNow">立即同步</button>
+      </div>
+      <div class="dtip">页面开着时会悄悄对齐一次；只有数据变动过或超过 8 分钟才会真读网盘，所以平时几乎不占时间。</div>
+    </div>
+
+    <div class="dgroup" data-sec="basic" id="storageGroup" data-noOwner="1">
+      <div class="dlabel">存储与缓存 <span class="hint" id="storageState" style="color:var(--sub)"></span></div>
+      <div class="dtip">这里只清本机的海报、刮削结果和访问日志，<b>不会动影视库台账、收藏、账号密钥，也不会删 115 上的片子</b>。海报和元数据清掉后会自动重新补。</div>
+      <div class="ditem"><span class="dk">本机占用</span><span class="dv" id="storageTotal">读取中…</span></div>
+      <div class="ditem" style="align-items:flex-start;flex-wrap:wrap;gap:.25rem"><span class="dk">明细</span><span class="dv" id="storageBreak" style="font-size:.8rem;line-height:1.65">—</span></div>
+      <div class="ditem"><span class="dk">台账快照</span><span class="dv" id="storageBackup">—</span></div>
+      <div class="ditem" style="border-top:1px dashed var(--line2);padding-top:.55rem"><span class="dk">115 云备份</span><span class="dv" id="offsiteState">读取中…</span></div>
+      <div class="ditem"><span class="dk">115 目录</span><span class="dv" id="offsiteDir" style="font-size:.8rem;word-break:break-all">—</span></div>
+      <label class="sec-check" for="offsiteOn">
+        <input type="checkbox" id="offsiteOn">
+        <span>每天自动把最新快照传到 115</span>
+      </label>
+      <div class="src-add" style="margin-top:.15rem">
+        <div class="row2">
+          <button class="ghost sm" id="offsiteSave">保存云备份</button>
+          <button class="ghost sm" id="offsiteRun">立即上传一份</button>
+        </div>
+        <div class="dtip" id="offsiteTip">只在 115 的「影视库/软件备份/115影视库-便携版」里放 zip 快照，不动影片；默认每天一份，远端保留最近 14 份。</div>
+      </div>
+      <div class="ditem" style="border-top:1px dashed var(--line2);padding-top:.55rem"><span class="dk">整包备份</span><span class="dv" id="codeBackupState">读取中…</span></div>
+      <div class="ditem"><span class="dk">完整包</span><span class="dv" id="codeBackupFile" style="font-size:.8rem;word-break:break-all">—</span></div>
+      <label class="sec-check" for="codeBackupOn">
+        <input type="checkbox" id="codeBackupOn">
+        <span>代码或数据有变化时，每天自动打包到 115</span>
+      </label>
+      <div class="src-add" style="margin-top:.15rem">
+        <div class="row2">
+          <button class="ghost sm" id="codeBackupSave">保存整包备份</button>
+          <button class="ghost sm" id="codeBackupRun">立即打包上传</button>
+        </div>
+        <div class="dtip" id="codeBackupTip">整包备份：程序、配置、115 登录态、台账一起打包上传到 115 私有目录；只应放在你自己的网盘目录，别转发。默认每天检查一次，代码或数据没变就不重复上传。</div>
+      </div>
+      <div class="ditem">
+        <span class="dk">从快照恢复</span>
+        <select id="backupSelect" class="num" style="flex:1;min-width:9rem;max-width:15rem"></select>
+        <button class="ghost sm" id="backupRestore">恢复</button>
+      </div>
+      <div class="ditem">
+        <span class="dk">海报缓存上限</span>
+        <input type="number" id="cacheCapMB" class="num" min="50" max="10240" step="50" placeholder="1024" style="width:6rem"> MB
+      </div>
+      <div class="ditem">
+        <span class="dk">日志总缓存上限</span>
+        <input type="number" id="logCapMB" class="num" min="2" max="200" step="1" placeholder="50" style="width:5rem"> MB
+      </div>
+      <div class="ditem">
+        <label class="switch"><input type="checkbox" id="storageAutoTrim"><span>超过上限自动清理最旧的缓存</span></label>
+      </div>
+      <div class="src-add">
+        <div class="row2">
+          <button class="ghost sm" id="storageSave">保存上限</button>
+          <button class="ghost sm" id="storageBackupNow">立即备份</button>
+          <button class="ghost sm" id="cleanPoster">清海报缓存</button>
+          <button class="ghost sm" id="cleanMeta">清刮削缓存</button>
+          <button class="ghost sm" id="cleanLog">清访问日志</button>
+        </div>
+        <div class="dtip" id="storageTip">上限默认 1024 MB；目前海报缓存约 70 MB，不设也会自动补，设上限是为了以后数据多了不无限长。</div>
+      </div>
+    </div>
+
+    <div class="dgroup" data-sec="media" data-noOwner="1">
+      <div class="dlabel">刮削（海报 / 评分 / 简介）</div>
+      <div class="dtip">
+        按片名去多个源查：<b>豆瓣</b>（中文评分、简介）、<b>TMDB</b>（要 Key，海报最全）、<b>TVmaze / iTunes</b>（免 Key，美剧和英文片）。
+        查到的结果和海报图都存在本机，源站限流也不会变白板；查不到的过几天会自动重试。
+      </div>
+      <div class="ditem">
+        <span class="dk">后台自动补全</span>
+        <div class="seg" id="segScrapeOn">
+          <button data-on="1">开</button>
+          <button data-on="0">关</button>
+        </div>
+      </div>
+      <div class="ditem">
+        <span class="dk">每天集中补一次</span>
+        <input type="number" id="scrapeHour" class="num" min="0" max="23" step="1" placeholder="—" style="width:5rem"> 点
+      </div>
+      <div class="ditem">
+        <span class="dk">TMDB Key</span>
+        <input type="text" id="scrapeTmdb" class="accinput" placeholder="可选，不填就走豆瓣">
+        <button class="ghost sm" id="scrapeTmdbSave">保存</button>
+      </div>
+      <div class="ditem">
+        <span class="dk">库里状态</span>
+        <span class="dv" id="scrapeStat">—</span>
+      </div>
+      <div class="src-add" style="margin-top:.2rem">
+        <div class="row2">
+          <button class="ghost sm" id="scrapeMissing">刮缺的</button>
+          <button class="ghost sm" id="scrapeAll">全部重刮</button>
+          <button class="ghost sm" id="scrapeStop2">停止</button>
+        </div>
+        <div class="dtip" id="scrapeTip">先点「刮缺的」就行；「全部重刮」会把已经刮好的也重查一遍，比较慢。</div>
+      </div>
+    </div>
+
+    <div class="dgroup" data-sec="media" id="maintGroup" data-noOwner="1">
+      <div class="dlabel">库维护</div>
+      <div class="dtip">清理重复、设容量上限、整理散落文件。放在这里是为了让影视库列表直接铺满，不用滚过一堆设置才看到片子。</div>
+      <div id="maintSlot"></div>
+    </div>
+
+    <div class="dgroup" data-sec="net" data-noOwner="1">
+      <div class="dlabel">远程访问</div>
+      <div class="ditem"><span class="dk">本机</span><span class="durl" id="urlLocal" data-copy="1">—</span></div>
+      <div class="ditem"><span class="dk">局域网</span><span class="durl" id="urlLan" data-copy="1">—</span></div>
+      <div class="ditem"><span class="dk">局域网加密</span><span class="durl" id="urlHttps" data-copy="1">未开启</span></div>
+      <div class="ditem"><span class="dk">Tailscale</span><span class="durl" id="urlTs" data-copy="1">未检测到</span></div>
+      <div class="ditem"><span class="dk">已连设备</span><span id="tsPeers" style="color:var(--sub)">检测中…</span></div>
+      <div class="ditem"><span class="dk">你这台设备</span><span id="tsFrom" style="color:var(--sub)">检测中…</span></div>
+      <div class="ditem"><span class="dk">自发现</span><span id="discState" style="color:var(--sub)">检测中…</span></div>
+      <div class="ditem"><span class="dk">控制台</span><a class="durl" href="/console.html" target="_blank" rel="noopener" style="text-decoration:none">打开（新标签页）</a></div>
+      <div class="ditem"><span class="dk">手机免安装</span><span class="durl" id="urlTunnel" data-copy="1">未开启</span></div>
+      <div class="dtip" id="netTip">手机、公司电脑或任何网络，用「手机免安装」那一项显示的地址打开，输入访问密码即可。下面是本机维护用的备用地址。</div>
+      <div class="dtip" id="remoteHelp" style="display:none"><span class="durl" id="urlTs2" data-copy="1"></span></div>
+      <div class="ditem" id="meRow" style="display:none">
+        <span class="dk">当前账号</span>
+        <span class="dv" id="meName">—</span>
+        <button class="ghost sm" id="meLogout">退出登录</button>
+      </div>
+      <div class="ditem">
+        <span class="dk">当前访问</span>
+        <span class="dv" id="secScope">—</span>
+      </div>
+      <div class="ditem">
+        <span class="dk">访问密码</span>
+        <span class="dv" id="passState">未设置</span>
+      </div>
+      <div class="ditem">
+        <input type="password" id="accPass" class="accinput" placeholder="设置或修改密码" autocomplete="new-password">
+        <button class="ghost sm" id="accSave">保存</button>
+        <button class="ghost sm" id="accOff">关闭</button>
+      </div>
+      <div class="dtip" id="secTip">公网 IP 默认<b>直接拒绝</b>，只允许本机、同一 Wi-Fi、Tailscale 三类来源，所以就算路由器误把端口映射出去，外面也进不来。密码用 scrypt 加盐存储（至少 6 位），连错 5 次锁 10 分钟。</div>
+    </div>
+
+    <div class="dgroup" data-sec="acct" id="secGroup" data-noOwner="1">
+      <div class="dlabel">安全 <span class="hint" id="secBadge" style="color:var(--warn)"></span></div>
+      <div class="ditem"><span class="dk">本机</span><span class="dv" id="secLocal">—</span></div>
+      <div class="ditem"><span class="dk">访问密码</span><span class="dv" id="secPass">—</span></div>
+      <div class="ditem"><span class="dk">回收站密钥</span><span class="dv" id="rbPassState">—</span></div>
+      <div class="ditem">
+        <input type="password" id="rbPass" class="accinput" inputmode="numeric" maxlength="6" placeholder="115 回收站 6 位密钥" autocomplete="off">
+        <button class="ghost sm" id="rbPassSave">保存</button>
+      </div>
+      <div class="dtip" style="margin:-.1rem 0 .6rem">设了它，「彻底删」才是真删、立刻释放空间；没设就只能把片子移进 115 回收站（不释放空间）。</div>
+      <div class="ditem"><span class="dk">账号</span><span class="dv" id="secUsers">—</span></div>
+      <div class="src-add" style="margin-top:.3rem">
+        <div class="row2">
+          <button class="danger sm" id="secKick">让所有设备重新登录</button>
+          <button class="ghost sm" id="secDisablePass">关掉访问密码，只用账号</button>
+        </div>
+        <div class="dtip" id="secTipPwd">「访问密码」是一把公用的钥匙：谁拿到、或者以前在你电脑上输过一次，浏览器就会一直记着（最长 30 天）。点上面那个红色按钮，所有设备（包括公司电脑、旧的手机）立刻失效，必须重新登录。</div>
+      <div class="ditem" style="margin-top:.15rem">
+        <span class="dk">安全告警</span>
+        <span class="dv" id="secAlertState">读取中…</span>
+      </div>
+      <label class="sec-check" for="secAlertOn">
+        <input type="checkbox" id="secAlertOn">
+        <span>持续攻击时发邮件通知我</span>
+      </label>
+      <div class="row2" style="margin-top:.15rem">
+        <button class="ghost sm" id="secAlertTest">发一封测试告警邮件</button>
+      </div>
+      <div class="dtip">同一公网 IP 10 分钟内登录失败 5 次会记一条；10 次或 1 小时内 20 次会发邮件。本机、局域网和 Tailscale 的正常输错不会发，避免误报。</div>
+      <div class="dtip" style="border-top:1px dashed var(--line2);padding-top:.55rem">
+        <b>最近安全事件</b>
+        <div class="seclog" id="secAlertLog">读取中…</div>
+      </div>
+      </div>
+      <div class="dtip" style="border-top:1px dashed var(--line2);padding-top:.55rem">
+        <b>运行守护</b> <span id="opsState" style="color:var(--sub)">读取中…</span>
+        <div class="dtip" style="margin:.4rem 0 .2rem">本机看门狗只能管服务进程；外部心跳管“整台机器断网/断电”。每日摘要会把安全、115、下载、备份合并成一封，避免收件箱疲劳。</div>
+        <label class="sec-check" for="opsHeartbeatOn">
+          <input type="checkbox" id="opsHeartbeatOn">
+          <span>开启外部心跳</span>
+        </label>
+        <input id="opsHeartbeatUrl" class="accinput" placeholder="Healthchecks 的 Ping URL，例：https://hc-ping.com/xxxx">
+        <div class="row2" style="margin-top:.15rem">
+          <label class="subint" style="margin:0">每 <input type="number" id="opsHeartbeatMin" class="num" min="1" max="60" style="width:4rem"> 分钟</label>
+          <button class="ghost sm" id="opsHeartbeatTest">测试心跳</button>
+        </div>
+        <label class="sec-check" for="opsDailyOn">
+          <input type="checkbox" id="opsDailyOn">
+          <span>每天发运行摘要</span>
+        </label>
+        <div class="row2" style="margin-top:.1rem">
+          <label class="subint" style="margin:0">每天 <input type="number" id="opsDailyHour" class="num" min="0" max="23" style="width:4rem"> 点</label>
+          <label class="subint" style="margin:0">剩余低于 <input type="number" id="opsLowSpace" class="num" min="1" max="10240" style="width:4.5rem"> GB</label>
+        </div>
+        <label class="sec-check" for="opsN115">
+          <input type="checkbox" id="opsN115">
+          <span>115 掉线 / 空间不足发邮件</span>
+        </label>
+        <label class="sec-check" for="opsDownload">
+          <input type="checkbox" id="opsDownload">
+          <span>下载失败 / 卡住发邮件</span>
+        </label>
+        <div class="row2" style="margin-top:.15rem">
+          <label class="subint" style="margin:0">卡住 <input type="number" id="opsStuckMin" class="num" min="5" max="1440" style="width:4.5rem"> 分钟</label>
+          <button class="ghost sm" id="opsSave">保存运行守护</button>
+        </div>
+        <div class="row2" style="margin-top:.15rem">
+          <button class="ghost sm" id="opsTest">测试邮件</button>
+          <button class="ghost sm" id="opsDaily">立即发摘要</button>
+        </div>
+        <div id="opsTip" style="color:var(--sub);font-size:.82rem;line-height:1.6;margin-top:.35rem"></div>
+      </div>
+      <div class="dtip" style="border-top:1px dashed var(--line2);padding-top:.55rem">
+        <b>最近登录 / 操作</b>
+        <div class="seclog" id="secLog">读取中…</div>
+      </div>
+    </div>
+
+    <div class="dgroup" data-sec="net" data-noOwner="1">
+      <div class="dlabel">播放线路 / 边缘加速 <span class="hint" id="edgeState" style="color:var(--sub)">未开启</span></div>
+      <div class="dtip">播放会自动选当前最快的线路，一般不用手动改；切换后下次播放生效。</div>
+      <div class="ditem" style="margin:.2rem 0 .35rem">
+        <span class="dk">默认线路</span>
+        <select id="playModeSel" class="num" style="flex:1;min-width:9rem">
+          <option value="">自动（推荐）</option>
+          <option value="direct">秒播直连优先</option>
+          <option value="proxy">兼容线路（经代理）</option>
+        </select>
+      </div>
+      <div class="src-add">
+        <input id="edgeBase" placeholder="Worker 地址，例：https://xxx.workers.dev">
+        <div class="row2">
+          <button class="ghost sm" id="edgeSave">保存</button>
+          <button class="ghost sm" id="edgeTest">测试</button>
+          <button class="ghost sm" id="edgeCookie">复制 115 Cookie</button>
+        </div>
+        <div class="dtip" id="edgeTip">边缘加速已自动启用，一般无需改动。</div>
+      </div>
+    </div>
+
+    <div class="dgroup" data-sec="acct" id="userGroup" style="display:none" data-noOwner="1">
+      <div class="dlabel">账号申请与审批 <span class="hint" id="pendingBadge" style="color:var(--warn)"></span></div>
+      <div class="apcard" id="apCard">
+        <div class="apt">待审批申请：<em id="apCardCount">0</em> 个</div>
+        <div class="dtip">别人点「申请账号」后会出现在这里，点「通过」他就能登录。页面每 20 秒自动查一次，右上角 ⚙ 也会亮红点。</div>
+        <div class="row2">
+          <button class="ghost sm" id="apCopy">复制申请页网址</button>
+          <button class="ghost sm" id="apRefresh">刷新列表</button>
+        </div>
+      </div>
+      <div class="dtip">把申请页网址发给对方，他填称呼 / 手机号 / 密码提交；通过后才能登录。下面是全部账号，待审批的排最前并高亮。</div>
+      <div id="userList" class="userlist"></div>
+      <div class="src-add" style="margin-top:.5rem">
+        <div class="row2">
+          <input id="nuName" placeholder="称呼，例：爸爸 / 小明" style="flex:1 1 8rem">
+          <input id="nuPhone" placeholder="手机号" inputmode="numeric" style="flex:1 1 8rem">
+        </div>
+        <div class="row2">
+          <input id="nuPass" type="password" placeholder="登录密码（至少 8 位，含字母和数字）" style="flex:1 1 8rem" autocomplete="new-password">
+          <select id="nuRole" class="num" style="flex:0 0 7.2rem" title="新账号默认普通成员，只有需要管理权限时才选管理员">
+            <option value="member" selected>普通成员</option>
+            <option value="admin">管理员</option>
+          </select>
+          <button class="ghost sm" id="nuCreate">直接新建账号</button>
+        </div>
+        <div class="dtip">填完就立刻能用，不用走「申请 → 审批」。建好后让他用<b>手机号 + 密码</b>在登录页登录。</div>
+      </div>
+      <div class="dtip" style="border-top:1px dashed var(--line2);padding-top:.6rem;margin-top:.2rem">
+        <b>注册提醒邮箱</b>（可选）：填了就会给这个邮箱发「有人申请」的邮件。QQ 邮箱要在「设置 → 账户」开启 SMTP 并生成<b>授权码</b>（不是登录密码）。
+      </div>
+      <div class="src-add">
+        <input id="mailHost" placeholder="SMTP 服务器，例：smtp.qq.com">
+        <div class="row2">
+          <input id="mailUser" placeholder="发信邮箱，例：xxx@qq.com">
+          <input id="mailPass" type="password" placeholder="授权码" autocomplete="new-password">
+        </div>
+        <div class="row2">
+          <input id="mailTo" placeholder="接收提醒的邮箱">
+          <button class="ghost sm" id="mailSave">保存</button>
+          <button class="ghost sm" id="mailTest">发测试</button>
+        </div>
+        <div class="dtip" id="mailState">未配置</div>
+      </div>
+    </div>
+
+    <div class="dgroup" data-sec="tools" data-noAdmin="1" id="toolsGroup">
+      <div class="dlabel">运行统计 <span class="hint" id="statsAt" style="color:var(--sub)"></span></div>
+      <div class="dtip">今天谁在看、看完没有、卡了几次；数字来自各账号的观看记录和播放器卡顿上报，不会读你的播放内容。</div>
+      <div id="statsSummary" class="statgrid">读取中…</div>
+      <div id="statsAccounts"></div>
+      <div class="dlabel" style="margin-top:1rem">搜索源健康 <button class="ghost sm" id="srcHealthRefresh" style="margin-left:.5rem">刷新</button></div>
+      <div class="dtip">只记录每个源最近一次是否回话、耗时和成功/空结果次数；不会因为一次失败就把某个源从搜索里剔除。</div>
+      <div id="srcHealth" class="statgrid">读取中…</div>
+      <div class="dlabel" style="margin-top:1rem">缺字幕补齐 <span class="hint" id="subScanState" style="color:var(--sub)"></span></div>
+      <div class="dtip">先扫出「视频同目录没有字幕」的条目，再在 115 全部文件里按片名找现成的 .srt/.ass；选中后只复制到视频目录，不删原文件。</div>
+      <div class="row2">
+        <button class="ghost sm" id="subScan">扫一遍缺字幕</button>
+        <button class="ghost sm" id="subScanRefresh">刷新清单</button>
+      </div>
+      <div id="subMissing" style="margin-top:.5rem"></div>
+    </div>
+
+    <div class="dgroup" data-sec="logs" id="logsGroup" data-noAdmin="1">
+      <div class="dlabel">日志中心 <span class="hint" id="logRoleHint" style="color:var(--sub)"></span></div>
+      <div class="dtip">账号日志记录谁、用什么设备、从哪个 IP 进来，以及搜索、播放、下载、收藏、删除、改设置等动作；系统日志记录运行、错误、访问和隧道。全部按时间倒序，新的在最上面。</div>
+      <div class="ditem" id="logUserRow">
+        <span class="dk">账号</span>
+        <select id="logUser" class="num" style="flex:1;min-width:9rem;max-width:18rem">
+          <option value="">全部账号</option>
+        </select>
+        <button class="ghost sm" id="logReload">刷新</button>
+      </div>
+      <div class="ditem" id="logLineRow">
+        <span class="dk">显示条数</span>
+        <select id="logLines" class="num" style="width:6rem">
+          <option value="80">80</option>
+          <option value="160" selected>160</option>
+          <option value="300">300</option>
+        </select>
+        <span class="dtip owner-only" style="font-size:.8rem">默认 50 MB，可在下面直接改；超了自动从最旧的删</span>
+      </div>
+      <div class="ditem owner-only" id="logCapQuickRow">
+        <span class="dk">日志缓存上限</span>
+        <input type="number" id="logCapQuick" class="num" min="2" max="200" step="1" placeholder="50" style="width:5rem"> MB
+        <button class="ghost sm" id="logCapQuickSave">保存</button>
+      </div>
+      <div class="logsum" id="logSummary"></div>
+      <div class="loglist" id="logList" hidden></div>
+      <pre class="logbox" id="logBox">读取中…</pre>
+      <div class="dtip" id="logTip">普通管理员看账号日志，不能看系统日志；普通账号看不到这个入口。</div>
+    </div>
+
+    <div class="dgroup" data-sec="basic">
+      <div class="dlabel">跳到</div>
+      <div class="jumps" id="setJump">
+        <button data-v="lib">影视库</button>
+        <button data-v="find">找片</button>
+        <button data-v="sub">追更</button>
+        <button data-v="me">我的</button>
+        <span style="width:.5rem"></span>
+        <button data-go="card-queue">下载队列</button>
+        <button data-go="card-rule" class="owner-only">容量守则</button>
+        <button data-go="card-daily">每日热门</button>
+        <button data-go="card-dup" class="owner-only">重复检测</button>
+      </div>
+    </div>
+
+    <div class="dgroup" data-sec="acct" data-noOwner="1">
+      <div class="dlabel">账号</div>
+      <div class="ditem">
+        <span class="dk">115 网盘</span>
+        <span class="dv" id="acc115">检查中…</span>
+        <button class="ghost sm" id="qrFromSet">扫码登录</button>
+      </div>
+      <div class="ditem">
+        <span class="dk">资源站</span>
+        <span class="dv">搜片用的站点，掉线会导致搜不到</span>
+        <a class="durl" href="/setup.html" target="_blank" style="margin-left:auto">打开登录页 →</a>
+      </div>
+    </div>
+
+    <div class="dgroup" data-sec="media" data-noOwner="1">
+      <div class="dlabel">第二片源（需要登录的站点 / PT）</div>
+      <div class="dtip">资源站和 TPB 都搜不到时，去你配置的这些源再找一遍。填搜索地址（用 <b>{q}</b> 代表片名）和登录后的 Cookie，仅本机保存、个人使用。</div>
+      <div id="srcList"></div>
+      <div class="src-add">
+        <input type="text" id="srcName" placeholder="源名称，如：我的PT站" class="accinput">
+        <input type="text" id="srcUrl" placeholder="搜索地址，如：https://站/search?q={q}" class="accinput">
+        <input type="text" id="srcCookie" placeholder="登录后的 Cookie（可选，留空则不带）" class="accinput">
+        <div class="row2">
+          <select id="srcParser" class="accinput" style="flex:none;min-width:8.5rem">
+            <option value="magnet">解析：抓磁力链接</option>
+            <option value="json">解析：JSON 接口</option>
+          </select>
+          <button class="ghost sm" id="srcAdd">添加源</button>
+        </div>
+        <div class="dtip" id="srcJsonTip" style="display:none">JSON 模式：在下方「源名称」处留空字段映射默认取 title/hash/magnet/size；如需自定义，格式如 <b>root=data.list;title=name;hash=info_hash;magnet=;size=size_gb</b> 填到名称框（带 <b>root=</b> 前缀）。</div>
+      </div>
+    </div>
+
+    <div class="dgroup" data-sec="basic">
+      <div class="dlabel">说明</div>
+      <div class="dtip">只操作自己的「影视库」目录和台账里记过的条目，不会清空 115 回收站，也不会碰你自己的文件。</div>
+      <div class="ditem"><span class="dk">本地服务</span><span class="dv">127.0.0.1:7788</span></div>
+      <div class="ditem"><span class="dk">快捷键</span><span class="dv">/ 搜索 · Esc 关闭</span></div>
+    </div>
+  </div>
+</aside>
+
+<div class="modal" id="modal">
+  <div class="mbox">
+    <h3 id="mTitle">确认入库</h3>
+    <div id="mBody"></div>
+    <div class="mfoot"><button class="ghost" id="mNo">取消</button><button id="mYes">确认入库</button></div>
+  </div>
+</div>
+<div class="modal" id="qrModal">
+  <div class="mbox" style="max-width:380px;text-align:center">
+    <h3>115 扫码登录</h3>
+    <div style="display:flex;justify-content:center;padding:.6rem 0 .3rem;background:#fff;border-radius:.7rem;margin:.2rem 0 .8rem">
+      <img id="qrImg" alt="登录二维码" style="width:200px;height:200px;image-rendering:pixelated">
+    </div>
+    <div class="note" id="qrMsg" style="margin:0 0 .9rem">二维码获取中…</div>
+    <div class="mfoot" style="justify-content:center">
+      <button class="ghost" id="qrRefresh">刷新二维码</button>
+      <button class="ghost" id="qrClose">关闭</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<!-- 外网进来提示装 Tailscale：账号级别记「不再提醒」 -->
+<div class="modal" id="tsHint">
+  <div class="mbox tsh-box">
+    <h3>在外面看，别走慢路</h3>
+    <div class="ts-body tsh-body">
+      <p class="ts-tip">你现在不是走 Tailscale 直连进来的，看片容易卡在「正在等待首帧」。装个 Tailscale（免费）走直连，就快很多。</p>
+      <div class="ts-step"><b>1</b><div><i>先装 Tailscale（免费）</i><em>安卓点「去下载」里那个安装包，弹「不允许安装未知来源」就允许一次；iPhone 去 App Store 搜 Tailscale 装上。</em></div></div>
+      <div class="ts-step"><b>2</b><div><i>打开 App，用 GitHub 登录</i><em>选「Sign in with GitHub」，用你自己的 GitHub 账号登录，别选邮箱那条。</em></div></div>
+      <div class="ts-step"><b>3</b><div><i>换这个地址打开</i><code id="tshAddr">读取中…</code></div></div>
+    </div>
+    <div class="mfoot">
+      <button class="ghost" id="tshNever">不再提醒</button>
+      <button class="ghost" id="tshLater">先这样</button>
+      <button id="tshGo">去下载</button>
+    </div>
+  </div>
+</div>
+
+<!-- 播放器（115 转码流转成本机 HLS，自带一套控制条：进度预览/选集/清晰度/倍速/画中画/投屏） -->
+<div class="player" id="player">
+  <div class="pwrap" id="pWrap">
+    <div class="pcastbar" id="pCastBar" style="display:none">
+      <span id="pCastTxt">正在电视上播放</span>
+      <button class="ghost sm" id="pCastStop">停止投屏</button>
+    </div>
+    <div class="pcastpanel" id="pCastPanel" style="display:none">
+      <div class="cphead">投屏到电视<span class="cphint" id="pCastHint">正在找同一 Wi-Fi 下的电视…</span></div>
+      <div class="cplist" id="pCastList"></div>
+      <div class="cpfoot">
+        <button class="ghost sm" id="pCastRescan">重新找</button>
+        <button class="ghost sm" id="pCastClose">关闭</button>
+      </div>
+    </div>
+    <div class="phead">
+      <button class="pic pback" id="pClose" title="返回上一页" aria-label="返回上一页"><span class="pback-ar">‹</span><span class="pback-tx">返回</span></button>
+      <div class="ptitle" id="pTitle">播放</div>
+      <span class="psrc" id="pSrc" style="display:none" title="点击查看画质与音质说明"></span>
+      <button class="ghost sm" id="pSkipBtn" style="display:none">跳过片头</button>
+      <a class="ghost sm" id="pOpen115" target="_blank" rel="noreferrer" style="display:none">用 115 打开</a>
+      <button class="ghost sm" id="pModeBtn" style="display:none" title="切换线路">线路</button>
+    </div>
+    <div class="phint" id="pRemoteTip" style="display:none">
+      <span></span>
+      <button class="ghost sm" id="pRemoteTipX">知道了</button>
+    </div>
+    <div class="pstage" id="pStage">
+      <video id="pv" playsinline webkit-playsinline x5-playsinline x5-video-player-type="h5" x5-video-player-fullscreen="true" x5-video-orientation="landscape" disableRemotePlayback disablePictureInPicture controlsList="nodownload noremoteplayback noplaybackrate" preload="metadata" crossorigin="anonymous"></video>
+      <div class="psub" id="pSubLayer"><span id="pSubLine"></span></div>
+      <input type="file" id="pSubFile" accept=".srt,.ass,.ssa,.vtt,.sub,text/plain" style="display:none">
+      <button class="pbig" id="pBig">▶</button>
+      <div class="pspin on" id="pSpin"></div>
+      <div class="pmsg" id="pMsg">正在连接 115…</div>
+      <div class="pgest" id="pGest" aria-hidden="true"></div>
+      <div class="pslow" id="pSlow">
+        <div>正在自动加速，已等 <b id="pSlowSec">0</b> 秒</div>
+        <div id="pSlowMsg" style="opacity:.72;font-size:.82em;margin-top:.25em;word-break:break-all"></div>
+        <div id="pSlowTs" style="display:none;margin-top:.45rem;font-size:.82em;opacity:.9">走的是外网，装 Tailscale 能快很多：<a id="pSlowDl" href="https://tailscale.com/download/android" target="_blank" rel="noopener" style="color:#7ea6ff;text-decoration:underline">点这下载安装包</a></div>
+        <div class="row">
+          <button class="sm" id="pSlow115" style="display:none">换一条线路</button>
+          <button class="ghost sm" id="pSlowMode">切换线路</button>
+          <button class="ghost sm" id="pSlowTest">测速</button>
+          <button class="ghost sm" id="pSlowRetry">重试</button>
+        </div>
+      </div>
+      <div class="peps" id="pEps"></div>
+      <button class="pside prev" id="pPrevBig" title="上一集">‹</button>
+      <button class="pside next" id="pNextBig" title="下一集">›</button>
+      <div class="pnext" id="pNextTip">
+        <span id="pNextTxt">5 秒后播放下一集</span>
+        <button class="sm" id="pNextGo">立即播放</button>
+        <button class="ghost sm" id="pNextX">取消</button>
+      </div>
+      <div class="pautoskip" id="pAutoSkip">
+        <span id="pAutoSkipTxt">已跳过片头</span>
+        <button class="mini" id="pAutoSkipUndo">撤销</button>
+      </div>
+    </div>
+    <div class="pctl" id="pCtl">
+      <div class="pseek" id="pSeek">
+        <div class="pbuf" id="pBuf"></div>
+        <div class="pdone" id="pDone"></div>
+        <div class="pknob" id="pKnob"></div>
+        <div class="ptip" id="pTip"><canvas id="pTipCv" width="176" height="99"></canvas><span id="pTipT">0:00</span></div>
+      </div>
+      <div class="prow">
+        <button class="pic" id="pPrev" title="上一集（←）" style="display:none">⏮</button>
+        <button class="pic" id="pToggle" title="播放 / 暂停（空格）">▶</button>
+        <button class="pic" id="pNext" title="下一集（→）" style="display:none">⏭</button>
+        <span class="ptime" id="pTime">0:00 / 0:00</span>
+        <button class="pic" id="pMute" title="静音（M）">🔊</button>
+        <input type="range" id="pVol" class="pvol" min="0" max="100" value="100" title="音量">
+        <span class="pgrow"></span>
+        <button class="ptxt" id="pEpsBtn" style="display:none">选集</button>
+        <button class="ptxt" id="pRate" title="倍速">1.0×</button>
+        <div class="pmenu-wrap">
+          <button class="ptxt" id="pQual" title="清晰度">画质·自动</button>
+          <div class="pmenu" id="pQualMenu"></div>
+        </div>
+        <div class="pmenu-wrap">
+          <button class="ptxt" id="pSub" title="字幕（C）">字幕</button>
+          <div class="pmenu wide" id="pSubMenu"></div>
+        </div>
+        <div class="pmenu-wrap" id="pAudioWrap" style="display:none">
+          <button class="ptxt" id="pAudio" title="音轨">音轨</button>
+          <div class="pmenu" id="pAudioMenu"></div>
+        </div>
+        <button class="ptxt" id="pCast" title="投屏到电视">投屏</button>
+        <button class="pic" id="pPiP" title="画中画" style="display:none">▣</button>
+        <button class="pic" id="pFs" title="全屏（F）">⛶</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 详情页 -->
+<div class="detail" id="detail">
+  <div class="dbox">
+    <button class="dx" id="dClose" title="关闭详情" aria-label="关闭详情">✕</button>
+    <div class="dmain">
+      <div class="dposter">
+        <img id="dImg" alt="" referrerpolicy="no-referrer">
+        <div class="dnoimg" id="dNoImg" style="display:none"></div>
+      </div>
+      <div class="dside">
+        <h2 id="dTitle">—</h2>
+        <div class="dtags" id="dTags"></div>
+        <div class="dseason" id="dSeasonSec" style="display:none">
+          <span class="dslabel">季数</span>
+          <select id="dSeasonSel" aria-label="选择季数"></select>
+          <span class="dsnote" id="dSeasonHint"></span>
+        </div>
+        <div class="dacts">
+          <button class="dplay" id="dPlay">▶ 播放</button>
+          <button class="ghost sm" id="dStar">☆ 收藏</button>
+        </div>
+        <div class="dsyn" id="dSyn"></div>
+        <div class="dcrew" id="dCrew"></div>
+      </div>
+    </div>
+    <div class="dsec" id="dEpsSec" style="display:none"><h3>选集</h3><div class="deps" id="dEpsWrap"></div></div>
+    <div class="dsec" id="dRelSec" style="display:none"><h3>同分类的其他片</h3><div class="drel" id="dRelWrap"></div></div>
+  </div>
+</div>
+
+<script>
+/* hls.js 压缩后还有 125KB，以前是同步 <script>：慢链路下它一卡住，
+   后面整段内联脚本都不会执行 —— 页面看着打开了，其实所有按钮都没绑上。
+   改成按需加载：首屏完全不碰它，页面就绪后后台预热，点播放时保证组件已就绪。 */
+let HLS_P = null;
+function loadHls() {
+  if (window.Hls) return Promise.resolve(window.Hls);
+  if (HLS_P) return HLS_P;
+  HLS_P = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = '/vendor/hls.min.js';
+    s.onload = () => window.Hls ? resolve(window.Hls) : reject(new Error('播放器组件没加载出来'));
+    s.onerror = () => { HLS_P = null; reject(new Error('播放器组件下载失败，检查网络后再点一次')); };
+    document.head.appendChild(s);
+  });
+  return HLS_P;
+}
+// 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
+setTimeout(() => { loadHls().catch(() => {}); }, 6000);
+</script>
+  <script src="/js/app.build.js?v=23fb9a0aaed4" defer></script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+

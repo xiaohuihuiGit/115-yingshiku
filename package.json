@@ -1,0 +1,20 @@
+{
+  "name": "115-yingshiku",
+  "version": "1.0.0",
+  "description": "115 影视库：搜片 → 115 离线下载 → 自动分类入库 → 海报墙 + 在线播放",
+  "main": "server.js",
+  "scripts": {
+    "build": "node tools/build-frontend.js",
+    "prestart": "node tools/build-frontend.js",
+    "start": "node server.js",
+    "test": "node tests/json-safe.js && node tests/store-recovery.js && node tests/backup-restore.js && node tests/trash-time.js && node tests/logrot.js && node tests/scrape-name.js && node tests/subtitle-text.js && node tests/authz.js && node tests/progress-guard.js && node tests/grab-guard.js && node tests/notif-scope.js && node tests/session-epoch.js && node tests/daily-balance.js && node tests/security-watch.js",
+    "health": "node tools/healthcheck.js",
+    "test:e2e": "node tools/e2e-smoke.js",
+    "test:ui": "node tools/player-accept.js",
+    "migrate:data": "node tools/migrate-data.js"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>资源站登录 · 115 影视库助手</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{--bg:#f6f6f4;--card:#fff;--line:#e4e3de;--txt:#1c1c1a;--sub:#6b6a65;--accent:#185fa5;--danger:#a32d2d;--ok:#0f6e56}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:470px;margin:48px auto;padding:0 20px 60px}
+  h1{font-size:18px;font-weight:500;margin:0 0 6px}
+  .sub{color:var(--sub);font-size:13px;margin-bottom:20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px}
+  label{display:block;font-size:12.5px;color:var(--sub);margin:14px 0 6px}
+  input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font-size:14px;outline:none;font-family:inherit}
+  input:focus{border-color:var(--accent)}
+  button{width:100%;margin-top:18px;padding:11px;border:0;border-radius:9px;background:var(--accent);color:#fff;font-size:14px;cursor:pointer;font-family:inherit}
+  button:disabled{opacity:.5;cursor:default}
+  button.ghost{background:var(--card);color:var(--txt);border:1px solid var(--line);margin-top:8px}
+  .msg{margin-top:12px;font-size:13px;min-height:20px}
+  .msg.err{color:var(--danger)}
+  .msg.ok{color:var(--ok)}
+  .state{font-size:12.5px;color:var(--sub);margin-top:8px}
+  a{color:var(--accent);text-decoration:none}
+  #capWrap{display:none;margin-top:6px}
+  .capTip{font-size:13px;color:var(--sub);margin:8px 0 10px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+  .capTip img{height:26px;vertical-align:middle;border:1px solid var(--line);border-radius:5px;background:#fff;padding:1px}
+  .capTip .done{opacity:.35}
+  .capBox{position:relative;width:350px;max-width:100%;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fafafa;cursor:crosshair}
+  .capBox img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
+  .mark{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:rgba(24,95,165,.9);color:#fff;font-size:13px;line-height:26px;text-align:center;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>资源站登录</h1>
+  <div class="sub">只需登录一次，之后助手自动保持会话。账号密码只存在你本机，不会外传。</div>
+
+  <div class="card">
+    <div class="state" id="state">检查状态中…</div>
+
+    <label>账号（用户名或邮箱）</label>
+    <input type="text" id="u" placeholder="你注册时的用户名 / 邮箱" autocomplete="off">
+
+    <label>密码</label>
+    <input type="password" id="p" placeholder="密码" autocomplete="off">
+
+    <div id="capWrap">
+      <label>点选验证码</label>
+      <div class="capTip" id="capTip"></div>
+      <div class="capBox" id="capBox"><img id="capImg" alt="验证码"></div>
+      <button class="ghost" id="resetCap">重新点选 / 换一张</button>
+    </div>
+
+    <button id="go">登录</button>
+    <div class="msg" id="msg"></div>
+    <div class="state" style="margin-top:16px">
+      还没有账号？<a href="https://www.xn--wcv59z.com/user/login" target="_blank">去资源站注册</a>
+      · <a href="/">返回助手</a>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const api = async (m, p, b) => (await fetch(p, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined })).json();
+const W = 350, H = 200;
+let points = [];
+
+function say(t, cls) { const el = $('#msg'); el.textContent = t; el.className = 'msg ' + (cls || ''); }
+
+async function check() {
+  try {
+    const s = await api('GET', '/api/site/status');
+    if (s.logged) {
+      $('#state').innerHTML = '状态：<b style="color:var(--ok)">已登录</b>';
+      $('#go').textContent = '重新登录';
+    } else {
+      $('#state').innerHTML = '状态：<b style="color:var(--danger)">未登录</b>';
+    }
+  } catch (e) { $('#state').textContent = '状态：读不到本地服务'; }
+}
+
+async function loadCaptcha() {
+  say('正在获取验证码…');
+  const r = await api('GET', '/api/site/captcha');
+  if (!r.ok) { say('取验证码失败：' + (r.msg || ''), 'err'); return; }
+  $('#capWrap').style.display = 'block';
+  $('#capImg').src = 'data:image/' + (r.type || 'jpeg') + ';base64,' + r.img;
+  $('#capTip').innerHTML = '请依次点击：' + (r.chars || []).map((c, i) =>
+    `<span data-i="${i}"><img src="data:image/png;base64,${c}"></span>`).join(' ');
+  clearMarks();
+  say('按顺序点一下图片里的这 3 个字符');
+}
+
+function clearMarks() {
+  points = [];
+  $('#capBox').querySelectorAll('.mark').forEach((m) => m.remove());
+  $('#capTip').querySelectorAll('span').forEach((s) => s.classList.remove('done'));
+}
+
+$('#capBox').addEventListener('click', (e) => {
+  const img = $('#capImg');
+  const rect = img.getBoundingClientRect();
+  if (points.length >= 3) return;
+  const x = Math.round((e.clientX - rect.left) * W / rect.width);
+  const y = Math.round((e.clientY - rect.top) * H / rect.height);
+  if (x < 0 || y < 0 || x > W || y > H) return;
+  points.push([x, y]);
+  const m = document.createElement('div');
+  m.className = 'mark';
+  m.textContent = points.length;
+  m.style.left = (e.clientX - rect.left) + 'px';
+  m.style.top = (e.clientY - rect.top) + 'px';
+  $('#capBox').appendChild(m);
+  const tip = $('#capTip').querySelectorAll('span')[points.length - 1];
+  if (tip) tip.classList.add('done');
+  if (points.length === 3) say('点完了，点「登录」提交');
+});
+
+$('#resetCap').onclick = () => loadCaptcha();
+
+$('#go').onclick = async () => {
+  const username = $('#u').value.trim();
+  const password = $('#p').value;
+  if (!username || !password) return say('请填写账号和密码', 'err');
+  const needCap = $('#capWrap').style.display === 'block';
+  if (needCap && points.length !== 3) return say('请先按顺序点选 3 个字符', 'err');
+
+  const code = needCap ? (points.map((p) => p.join(',')).join('-') + ';' + W + ';' + H) : '';
+  $('#go').disabled = true; say('登录中…');
+  try {
+    const r = await api('POST', '/api/site/login', { username, password, code });
+    if (r.ok) {
+      say('登录成功，可以回助手搜索了', 'ok');
+      setTimeout(check, 600);
+    } else if (r.needCaptcha) {
+      say(r.msg || '需要点选验证码', 'err');
+      await loadCaptcha();
+    } else {
+      say('登录失败：' + (r.msg || '未知错误'), 'err');
+    }
+  } catch (e) { say('登录失败：' + e.message, 'err'); }
+  $('#go').disabled = false;
+};
+
+check();
+</script>
+</body>
+</html>

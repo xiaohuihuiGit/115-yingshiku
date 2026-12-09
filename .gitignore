@@ -1,0 +1,28 @@
+# 运行期数据：登录态、账号、播放记录、缓存、日志，全部不进仓库
+data/*
+!data/说明.txt
+
+# 依赖（本项目零第三方运行时依赖，只有可选的开发工具会装）
+node_modules/
+
+# 外部二进制：自行下载，不进仓库
+tools/node.exe
+tools/ffmpeg.exe
+tools/cloudflared.exe
+tools/115driver/
+public/dl/
+
+# 本地环境与编辑器
+.env
+.env.*
+*.log
+*.bak
+*.bak-*
+*.corrupt-*
+*.old
+*~
+.vscode/
+.idea/
+
+# 备份包
+*.zip
