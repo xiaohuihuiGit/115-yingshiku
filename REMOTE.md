@@ -67,15 +67,20 @@
 1. 安装 Cloudflare 官方的 `cloudflared`：Windows 安装包或 `cloudflared.exe` 都可以（下载页：<https://github.com/cloudflare/cloudflared/releases/latest>）。
 2. 在项目目录打开 CMD，执行下面的 `login` 和 `create`；浏览器会弹出 Cloudflare 授权页，选你刚添加的域名。
 3. `route dns` 会在你的域名下生成 `hub` 子域名解析；想用别的子域名，把命令里的 `hub` 换掉。
-4. 启动时加 `set ALLOW_PUBLIC=1`（Cloudflare 进来的真实来源是公网 IP，不加会被程序的公网来源拦截挡住）。
-5. 在 `⚙ 设置 → 远程访问` 设一个访问密码，或者给域名套 Cloudflare Access；否则谁扫到这个域名都能操作你的 115。
-6. 手机打开 `https://hub.你的域名.com`，能进登录页、输密码后能看片，才算配好。
+4. 先在**启动服务的窗口**里执行 `set ALLOW_PUBLIC=1`，再双击 `启动.bat`（或执行 `node server.js`）；这个变量要传给 Node 服务，不是传给 cloudflared。
+5. 另开一个 CMD，执行下面的登录和建隧道命令；`login` / `create` / `route dns` 第一次配好即可。
+6. 在 `⚙ 设置 → 远程访问` 设一个访问密码，或者给域名套 Cloudflare Access；否则谁扫到这个域名都能操作你的 115。
+7. 手机打开 `https://hub.你的域名.com`，能进登录页、输密码后能看片，才算配好。
 
 ```bat
+:: 窗口 1：启动服务（保持开着）
+set ALLOW_PUBLIC=1
+启动.bat
+
+:: 窗口 2：登录、建隧道、解析（第一次配好即可）
 cloudflared tunnel login
 cloudflared tunnel create 115-yingshiku
 cloudflared tunnel route dns 115-yingshiku hub.你的域名.com
-set ALLOW_PUBLIC=1
 cloudflared tunnel run --url http://127.0.0.1:7788 115-yingshiku
 ```
 
