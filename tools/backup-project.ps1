@@ -1,4 +1,4 @@
-# 项目源码备份：把代码和文档打包到项目外的 backups/，不含 data/ 下的隐私数据。
+﻿# 项目源码备份：把代码和文档打包到项目外的 backups/，不含 data/ 下的隐私数据。
 # 用法：双击根目录「备份项目.bat」，或 powershell -ExecutionPolicy Bypass -File tools\backup-project.ps1
 $ErrorActionPreference = 'Stop'
 
