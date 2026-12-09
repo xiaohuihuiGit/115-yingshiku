@@ -1,5 +1,9 @@
 # 115 影视库助手
 
+![Node](https://img.shields.io/badge/Node-%E2%89%A518-3c873a)
+![License](https://img.shields.io/badge/License-MIT-blue)
+![Release](https://img.shields.io/github/v/release/xiaohuihuiGit/115-yingshiku?label=Release)
+
 不用买大容量 NAS，也不用把片子全下载到本地：用 115 网盘当存储，整理、刮削、播放、腾空间都在本机跑。
 
 **它不是 Emby / Jellyfin 的插件，也不用 Docker，不用先有一台 NAS**：整个项目就是一个文件夹，装个 Node，双击 `启动.bat` 就能跑。115 负责存，整理、刮削、播放、腾空间都在你自己的 Windows 电脑上做。
