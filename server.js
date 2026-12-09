@@ -41,9 +41,20 @@ const WATCH = require('./lib/watch-profile');
 const MAIL = require('./lib/mail');
 USERS.load();
 MAIL.load();
+
 const SECW = require('./lib/security-watch');
 const NOTIF = require('./lib/notif');
 const INTRO = require('./lib/intro');
+const AUTHOR = require('./lib/author');
+// 署名完整性：删掉/改掉 LICENSE、NOTICE 或作者段时，启动日志会明确提醒。
+try {
+  const a = AUTHOR.check();
+  if (!a.ok) console.log('[署名] 缺少：' + a.missing.join('、') + '（如需移除署名，请联系作者 QQ ' + a.author.qq + '）');
+  if (process.env.AUTHOR_STRICT === '1' && !a.legalOk) {
+    console.error('[署名] AUTHOR_STRICT=1：LICENSE / NOTICE 等版权信息缺失，停止启动');
+    process.exit(1);
+  }
+} catch (e) { /* 不影响启动 */ }
 
 // 自动片头/片尾分析结果：按「作品 key」缓存，扫一次以后每集都直接用
 const INTRO_FILE = path.join(__dirname, 'data', 'intro-cache.json');
@@ -3573,6 +3584,9 @@ function castTokenOk(t) {
 }
 
 const routes = {
+  // 作者与署名：只读公开信息
+  'GET /api/about': async () => ({ ok: true, ...AUTHOR.check() }),
+
   // 服务状态已搬到 lib/routes/system.js（GET /api/status）
 
   // 115 扫码登录已搬到 lib/routes/login115.js（115/qr、115/qr/poll）

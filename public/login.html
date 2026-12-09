@@ -29,6 +29,7 @@
   .err{color:var(--danger);background:var(--danger-soft);border-radius:.5rem;padding:.5rem .7rem;font-size:.84rem;margin-top:.75rem;display:none}
   .err.on{display:block}
   .tip{color:var(--sub);font-size:.76rem;line-height:1.7;margin-top:1rem;border-top:1px solid var(--line);padding-top:.8rem}
+  .author-foot{color:var(--sub);font-size:.74rem;line-height:1.7;text-align:center;margin-top:.9rem}
 </style>
 </head>
 <body>
@@ -41,6 +42,7 @@
   <div class="err" id="err"></div>
   <div class="tip">没有账号？<a href="/register.html" style="color:var(--accent)">申请一个</a>（需要管理员审批）。<br>管理员密码是在这台电脑的「⚙ 设置 → 远程访问」里设置的。</div>
 </form>
+<div class="author-foot">由 <b>小灰灰</b> 开发维护 · <a href="mailto:3050162909@qq.com" style="color:var(--accent)">3050162909@qq.com</a> · QQ 3050162909</div>
 <script>
   const saved = localStorage.getItem('wb-theme') || 'dark';
   document.documentElement.dataset.theme = saved === 'auto'

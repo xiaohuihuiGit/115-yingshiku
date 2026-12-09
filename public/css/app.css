@@ -1832,3 +1832,9 @@ body.ov-lock{overscroll-behavior:none}
   header .brand-sub{display:none}
 }
 
+/* 作者署名：只在「我的」页出现，不占首屏 */
+.author-box{padding:.1rem 0 .2rem}
+.author-name{font-size:1.05rem;font-weight:700;margin-bottom:.35rem}
+.author-line{color:var(--sub);font-size:.86rem;line-height:1.9}
+.author-line a{color:var(--accent);text-decoration:none}
+.author-note{margin-top:.55rem;padding-top:.55rem;border-top:1px solid var(--line);color:var(--sub);font-size:.8rem;line-height:1.75}

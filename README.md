@@ -8,7 +8,7 @@
 - Node.js 18+（零第三方依赖，不用 npm install）
 - 可选：`cloudflared.exe` 放进 `tools/` 用于隧道远程访问；`tools/115driver/115driver.exe` 用于整包备份到 115
 
-本仓库不含任何运行数据、登录态或个人信息。首次启动会自动创建 `data/` 目录。
+本仓库不含任何运行数据或登录态；只在署名和作者联系方式里保留作者的公开信息。首次启动会自动创建 `data/` 目录。
 
 ## 怎么用
 
@@ -454,6 +454,7 @@ GET /search?q=<片名>&type=4&mode=3&page=1
 ```powershell
 node tools\healthcheck.js        # 服务、115、台账、快照、日志、控制台、安全头、破坏性接口权限
 node tests\json-safe.js           # 全部单元测试（也可直接 npm test），任意一个 FAIL 会直接报出来
+node tools\verify-author.js       # 署名完整性：LICENSE / NOTICE / README / package / 页面
 node tools\player-accept.js       # 播放器 28 项：电脑 1600 / 手机 390 / 横屏 844×390
 ```
 
@@ -475,6 +476,15 @@ node tools\player-accept.js       # 播放器 28 项：电脑 1600 / 手机 390 
 ## 开源说明
 
 - 许可证：MIT，见 [LICENSE](LICENSE)。
-- 本仓库只包含代码与文档：不含 `data/` 下的登录态、账号、播放记录、海报缓存，也不含任何个人域名、IP、账号或密钥。
+- 本仓库只包含代码与文档：不含 `data/` 下的登录态、账号、播放记录、海报缓存，也不含任何个人域名、IP、账号或密钥（作者署名与联系方式见「作者」段）。
 - 部署包、安装器、自带 Node / ffmpeg / cloudflared 二进制均未包含，运行请自行准备 Node.js 18+。
+- 防误删：双击 `备份项目.bat` 会把代码备份到上一级 `backups/`（不含 `data/` 隐私数据）；建议再留一份 Git 远端或另一块硬盘的副本。
 - 问题与建议请提交到 Issues；提交前请先跑一遍 `node tests/json-safe.js` 与 `node tools/healthcheck.js`。
+
+## 作者
+
+- 昵称：小灰灰
+- 邮箱：3050162909@qq.com
+- QQ：3050162909
+
+本项目由小灰灰开发维护。署名信息请保留；如需移除署名、改名分发或商业授权，请先联系作者取得书面授权。可用 `npm run verify:author` 检查署名是否完整。
