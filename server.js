@@ -3585,7 +3585,10 @@ function castTokenOk(t) {
 
 const routes = {
   // 作者与署名：只读公开信息
-  'GET /api/about': async () => ({ ok: true, ...AUTHOR.check() }),
+  'GET /api/about': async () => {
+    const c = AUTHOR.check();
+    return { ok: true, author: c.author, integrity: c };
+  },
 
   // 服务状态已搬到 lib/routes/system.js（GET /api/status）
 

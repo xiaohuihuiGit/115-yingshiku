@@ -14,4 +14,4 @@ if (!c.ok) {
   process.exit(1);
 }
 
-console.log('署名信息完整（6 处检查全部通过）');
+console.log('署名信息完整（7 处检查全部通过）');
