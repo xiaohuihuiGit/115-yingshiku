@@ -2,6 +2,8 @@
 
 这台机器只是跑了个网页服务，要能从外面打开，得解决两件事：**别人能找到它**、**只有你能进**。
 
+> 本文里的 `你的域名.com`、`v6.<你的域名>`、`<tailnet>` 都是占位符，不是任何人的真实地址；域名需要自己购买、自己配置，本项目不附带域名。
+
 ---
 
 ## 一、先搞清楚现在有哪几个地址
@@ -52,14 +54,32 @@
 
 ### 方案 B：Cloudflare Tunnel（想「浏览器直接输网址」就选它）
 
-`cloudflared` 是开源的，但**需要一个自己的域名**托管在 Cloudflare（域名一年十几块，严格说不是零成本）。好处是手机什么都不用装，打开网址就用，还能加一层 Cloudflare Access（免费版 50 人，邮箱验证码登录）。
+`cloudflared` 是开源的，但**需要你自己买一个域名**并托管到 Cloudflare；本项目不附带域名，也不代管域名或 Cloudflare 账号。下面出现 `你的域名.com` 的地方都是占位符，必须换成你自己买的域名。
+
+**域名在哪买**
+
+- 国内：阿里云万网、腾讯云 DNSPod、华为云等；通常要实名认证，价格、续费规则以注册商页面为准。
+- 国外：Cloudflare Registrar、Namecheap、Porkbun 等；支付方式和实名要求以商家页面为准。
+- 买好后在 Cloudflare 控制台「Add a site」添加域名，按提示把 DNS 服务器改成 Cloudflare 给的两条 NS，等状态变成 **Active**。
+
+**域名怎么配**
+
+1. 安装 Cloudflare 官方的 `cloudflared`：Windows 安装包或 `cloudflared.exe` 都可以（下载页：<https://github.com/cloudflare/cloudflared/releases/latest>）。
+2. 在项目目录打开 CMD，执行下面的 `login` 和 `create`；浏览器会弹出 Cloudflare 授权页，选你刚添加的域名。
+3. `route dns` 会在你的域名下生成 `hub` 子域名解析；想用别的子域名，把命令里的 `hub` 换掉。
+4. 启动时加 `set ALLOW_PUBLIC=1`（Cloudflare 进来的真实来源是公网 IP，不加会被程序的公网来源拦截挡住）。
+5. 在 `⚙ 设置 → 远程访问` 设一个访问密码，或者给域名套 Cloudflare Access；否则谁扫到这个域名都能操作你的 115。
+6. 手机打开 `https://hub.你的域名.com`，能进登录页、输密码后能看片，才算配好。
 
 ```bat
 cloudflared tunnel login
 cloudflared tunnel create 115-yingshiku
 cloudflared tunnel route dns 115-yingshiku hub.你的域名.com
+set ALLOW_PUBLIC=1
 cloudflared tunnel run --url http://127.0.0.1:7788 115-yingshiku
 ```
+
+**不想买域名**：用上面的 Tailscale，或 `手机远程访问.bat` 的临时隧道；临时地址每次重启会变，但不需要域名。
 
 注意：这种方案是**真的把页面挂到公网**了。务必先在 `⚙ 设置 → 远程访问` 里设一个访问密码，或者用 Cloudflare Access 挡住，否则谁扫到域名都能操作你的 115。
 

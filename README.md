@@ -277,6 +277,8 @@
 
 **方案 B：Tailscale（免费、不经过第三方中转）** —— 给电脑和手机各发一个虚拟内网 IP，像在同一个屋子里，**不往公网开端口**，外面扫不到。装好后在设置里能看到 `Tailscale http://100.x.x.x:7788`；想用 HTTPS + 手机「添加到主屏幕」，在电脑上跑一次 `tailscale serve --bg 7788`，会得到一个带证书的 `https://<电脑名>.<tailnet>.ts.net`。完整步骤见 [REMOTE.md](REMOTE.md)。缺点是手机要装一个英文界面的 App。
 
+**想绑自己的域名**：域名要自己买（阿里云、腾讯云、Cloudflare Registrar 等），把 DNS 托管到 Cloudflare 后，按 [REMOTE.md](REMOTE.md) 的「方案 B」配置；`hub.你的域名.com` 只是占位符，项目不附带域名，也不代管账号。
+
 **方案 C：IPv6 直连** —— 很多宽带没有公网 IPv4（`tracert` 第 2、3 跳就是 `10.x` 的运营商大内网），隧道只能从境外节点回源，国内延迟高、晚高峰丢包。IPv6 是不经过中转的一条路。
 
 - **先体检**：双击 `检查IPv6.bat`（就是 `node tools/v6-status.js`）。它会告诉你本机有没有公网 IPv6、能不能出网；通了还会顺手把地址写进 Cloudflare。
@@ -523,7 +525,7 @@ node tools\player-accept.js       # 播放器 28 项：电脑 1600 / 手机 390 
 ## 开源说明
 
 - 许可证：MIT，见 [LICENSE](LICENSE)。
-- 本仓库只包含代码与文档：不含 `data/` 下的登录态、账号、播放记录、海报缓存，也不含任何个人域名、IP、账号或密钥（作者署名与联系方式见「作者」段）。
+- 本仓库只包含代码与文档：不含 `data/` 下的登录态、账号、播放记录、海报缓存，也不含任何个人域名、IP、账号或密钥；文档里的 `你的域名.com`、`v6.<你的域名>` 都是占位符，请换成你自己买的域名（作者署名与联系方式见「作者」段）。
 - 部署包、安装器、自带 Node / ffmpeg / cloudflared 二进制均未包含，运行请自行准备 Node.js 18+。
 - 防误删：双击 `备份项目.bat` 会把代码备份到上一级 `backups/`（不含 `data/` 隐私数据）；建议再留一份 Git 远端或另一块硬盘的副本。
 - 问题与建议请提交到 [Issues](https://github.com/xiaohuihuiGit/115-yingshiku/issues)；提交前请先跑一遍 `node tests/json-safe.js` 与 `node tools/healthcheck.js`。
