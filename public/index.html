@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261210o">
+  <link rel="stylesheet" href="/css/app.css?v=20261210p">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -438,9 +438,8 @@
         <button id="meScrape" class="me-link owner-only"><span class="mi">🖼</span><span class="mtext"><b>补海报</b><em>给缺海报、缺评分的片子补齐</em></span><span class="mchev">›</span></button>
         <button id="meQueue" class="me-link"><span class="mi">⬇</span><span class="mtext"><b>下载队列</b><em>看进度，失败的任务在这里重试</em></span><span class="mchev">›</span></button>
         <button id="meSecurity" class="me-link owner-only"><span class="mi">🔒</span><span class="mtext"><b>安全与账号</b><em>密码、回收站彻底删除密钥</em></span><span class="mchev">›</span></button>
-        <button id="meLogin" class="me-link"><span class="mi">👤</span><span class="mtext"><b>登录 / 切换账号</b><em>换个人看，观看记录各算各的</em></span><span class="mchev">›</span></button>
+        <button id="meLogin" class="me-link"><span class="mi">👤</span><span class="mtext"><b>登录</b><em>登录后观看记录跟着账号走</em></span><span class="mchev">›</span></button>
         <button id="meAccounts" class="me-link owner-only"><span class="mi">👥</span><span class="mtext"><b>账号管理</b><em>家庭成员、权限和普通管理员</em></span><span class="mchev">›</span></button>
-        <button id="meLogout2" class="me-link"><span class="mi">↩</span><span class="mtext"><b>退出登录</b><em>只退当前这台设备，不动别人</em></span><span class="mchev">›</span></button>
         <button id="meDailySet" class="me-link owner-only"><span class="mi">📅</span><span class="mtext"><b>每日热门设置</b><em>每天几点跑、下多少、从哪找</em></span><span class="mchev">›</span></button>
         <button id="meSubSet" class="me-link owner-only"><span class="mi">🔁</span><span class="mtext"><b>追更设置</b><em>多久查一次新集、是否自动下载</em></span><span class="mchev">›</span></button>
       </div>
@@ -1193,7 +1192,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=8ae63b48b55e" defer></script>
+  <script src="/js/app.build.js?v=6269a6b03b6f" defer></script>
 </body>
 </html>
 

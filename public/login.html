@@ -54,6 +54,9 @@
   <button id="go" type="submit">进入</button>
   <div class="err" id="err"></div>
   <div class="tip">没有账号？<a href="/register.html" style="color:var(--accent)">申请一个</a>（需要管理员审批）。<br>管理员密码是在这台电脑的「⚙ 设置 → 远程访问」里设置的。</div>
+  <div class="tip" id="loRow" style="display:none;border-top:0;padding-top:.4rem;margin-top:.2rem">
+    现在是 <b id="loName"></b>，<a href="#" id="lo" style="color:var(--danger)">退出当前账号</a>
+  </div>
 </form>
 <div class="author-foot">由 <b>小灰灰</b> 开发维护 · <a href="mailto:3050162909@qq.com" style="color:var(--accent)">3050162909@qq.com</a> · QQ 3050162909</div>
 <script>
@@ -61,6 +64,21 @@
   document.documentElement.dataset.theme = saved === 'auto'
     ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : saved;
   const $ = (s) => document.querySelector(s);
+  // 已登录就直接在登录页退出，不用再回「我的」找按钮
+  (async () => {
+    try {
+      const r = await fetch('/api/auth/me', { headers: { 'Cache-Control': 'no-cache' } }).then((x) => x.json());
+      if (!r || !r.ok || !r.user) return;
+      $('#loName').textContent = r.user.name || '当前账号';
+      $('#loRow').style.display = '';
+    } catch (e) { /* 未登录或连不上就不显示 */ }
+  })();
+  $('#lo').onclick = async (e) => {
+    e.preventDefault();
+    if (!confirm('退出登录？下次要用手机号和密码重新登录。')) return;
+    try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (err) {}
+    location.replace('/login.html');
+  };
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     const p = $('#p').value.trim();

@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261210n';
+  const V = '20261210p';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -797,14 +797,13 @@ function paintMeAccount() {
   // 没登录时「退出登录」和「登录」结果是同一件事，看着像两个重复按钮：
   // 未登录只留「登录」，登录后按钮改叫「切换账号」，这时才出现「退出登录」。
   const logged = !!ME_ROLE && ME_ROLE !== 'guest';
-  const loginBtn = $('#meLogin'), logoutBtn = $('#meLogout2');
+  const loginBtn = $('#meLogin');
   if (loginBtn) {
     const lb = loginBtn.querySelector('b');
-    if (lb) lb.textContent = logged ? '切换账号' : '登录';
+    if (lb) lb.textContent = logged ? '切换 / 退出账号' : '登录';
     const le = loginBtn.querySelector('em');
-    if (le) le.textContent = logged ? '换个人看，观看记录各算各的' : '登录后观看记录跟着账号走';
+    if (le) le.textContent = logged ? '换个人看，或退出这台设备的登录' : '登录后观看记录跟着账号走';
   }
-  if (logoutBtn) logoutBtn.style.display = logged ? '' : 'none';
   if (av) {
     if (ME_AVATAR && /^data:image\//i.test(ME_AVATAR)) {
       av.innerHTML = `<img src="${esc(ME_AVATAR)}" alt="">`;
@@ -10434,7 +10433,8 @@ $('#meAccounts').onclick = () => {
   openSet();
   setSec('acct', '#secUsers');
 };
-$('#meLogout2').onclick = async () => {
+const logoutBtn2 = $('#meLogout2');
+if (logoutBtn2) logoutBtn2.onclick = async () => {
   if (!confirm('退出登录？下次要用手机号和密码重新登录。')) return;
   await api('POST', '/api/auth/logout').catch(() => {});
   location.href = '/login.html';
