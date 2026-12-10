@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261210e';
+  const V = '20261210l';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -1615,31 +1615,72 @@ function destroyTip() {
 function ensureTip() {
   if (pTipV) return pTipV;
   const v = document.createElement('video');
-  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous';
-  v.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  v.muted = true; v.playsInline = true; v.preload = 'metadata'; v.crossOrigin = 'anonymous';
+  // 不能把它踢到视口外：离屏或 display:none 的 video 常常不解码，drawImage 出来就是黑的。
+  // 留在视口左上角 2×2、几乎全透明，既看不见也不影响界面，但能正常出帧。
+  v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:0';
   document.body.appendChild(v);
-  const draw = () => {
-    const grab = () => {
-      const c = $('#pTipCv');
-      try {
-        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-        pTipCache.set(pTipBucket, c.toDataURL('image/jpeg', 0.7));
-        pTipOk = true;
-      } catch (e) {
-        pTipOk = false;                       // 跨域画不出来就只显示时间
-        const g = c.getContext('2d');
-        if (g) { g.fillStyle = '#111'; g.fillRect(0, 0, c.width, c.height); }
+  const paint = () => {
+    const c = $('#pTipCv');
+    if (!c) return 'fail';
+    const g = c.getContext('2d');
+    try { g.drawImage(v, 0, 0, c.width, c.height); } catch (e) { return 'fail'; }   // 跨域/坏帧：彻底放弃
+    // 有些片子（4K HEVC / 帧还没解码完）会抓到整幅黑帧，别把黑框糊给用户
+    try {
+      const px = g.getImageData(0, 0, c.width, c.height).data;
+      let sum = 0, peak = 0, n = 0;
+      for (let i = 0; i < px.length; i += 4 * 97) {
+        const l = px[i] + px[i + 1] + px[i + 2];
+        sum += l; n++; if (l > peak) peak = l;
       }
+      if (peak < 24 || (n && sum / n < 12)) return 'black';
+    } catch (e) { /* 读不了像素就当能画 */ }
+    return 'ok';
+  };
+  const draw = () => {
+    // 按隐藏视频真正停在的秒数归档：连点几下时上一帧才回来，也不会贴错格子
+    const bucket = Math.floor(v.currentTime / 10) * 10;
+    let tries = 0, waits = 0, ended = false;
+    const finish = (ok) => {
+      if (ended) return;
+      ended = true;
+      if (ok) {
+        try {
+          const c = $('#pTipCv');
+          pTipCache.set(bucket, c.toDataURL('image/jpeg', 0.7));
+          if (pTipCache.size > 48) {               // 最多留 48 格（约 8 分钟足迹），别无限涨
+            const k = pTipCache.keys().next().value;
+            pTipCache.delete(k);
+          }
+        } catch (e) { /* 忽略 */ }
+        pTipBad.delete(bucket);
+      } else {
+        pTipBad.set(bucket, Date.now());           // 记一笔，45 秒内这格不再重试，过会儿还能自己好
+      }
+      if (bucket === pTipBucket) tipFrame(ok);
       pTipBusy = false;
       if (pTipPending != null) { const t = pTipPending; pTipPending = null; askTipFrame(t, true); }
     };
-    // 等这一帧真的解码出来再抓，否则容易抓到黑屏
-    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => setTimeout(grab, 30));
-    else setTimeout(grab, 120);
+    const attempt = () => {
+      if (ended) return;
+      if (v.readyState < 2) {                      // 这一帧还没解出来，等它，别急着判黑
+        if (++waits > 16) return finish(false);
+        return setTimeout(attempt, 220);
+      }
+      const r = paint();
+      if (r === 'ok') return finish(true);
+      if (r === 'fail') { pTipOk = false; return finish(false); }
+      if (++tries >= 6) return finish(false);
+      setTimeout(attempt, 200);
+    };
+    // 等这一帧真的解码出来再抓；后台播放时 requestVideoFrameCallback 可能一直不回调，另加时间兜底
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => setTimeout(attempt, 20));
+    setTimeout(attempt, 350);
   };
   v.addEventListener('seeked', draw);
   if (window.Hls && window.Hls.isSupported()) {
-    const h = new window.Hls({ maxBufferLength: 12 });
+    // 缓冲区压小：这条隐藏视频只抓一帧就走，远程也不该跟正片抢带宽
+    const h = new window.Hls({ maxBufferLength: 6, maxMaxBufferLength: 8, maxBufferSize: 8 * 1000 * 1000 });
     h.on(window.Hls.Events.MANIFEST_PARSED, () => {
       if (pTipPending != null) { const t = pTipPending; pTipPending = null; askTipFrame(t, true); }
     });
@@ -1656,27 +1697,42 @@ function ensureTip() {
 }
 function askTipFrame(t, force) {
   if (!pTipOk) return;
-  if (window.IS_LOCAL === false) return;   // 远程一律不抓预览帧：后台那条隐藏视频会跟正片抢带宽
+  // 换集了就把上一集的预览帧全丢掉，否则同一秒数会贴出上一集画面
+  if (pTipPc !== pCurPc) { pTipCache.clear(); pTipBad.clear(); pTipPc = pCurPc; }
   const bucket = Math.floor(t / 10) * 10;
+  if (!force && bucket === pTipBucket) return;      // 一格 10 秒，同一格不重复抓
+  pTipBucket = bucket;
+  const badAt = pTipBad.get(bucket);
+  if (badAt) {
+    if (Date.now() - badAt < 45000) { tipFrame(false); return; }
+    pTipBad.delete(bucket);                        // 过了一阵子允许再试一次
+  }
   const hit = pTipCache.get(bucket);
   if (hit) {
     const im = new Image();
     im.onload = () => {
+      if (pTipBucket !== bucket) return;
       const c = $('#pTipCv');
-      try { c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); } catch (e) { /* 忽略 */ }
+      try { c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); tipFrame(true); } catch (e) { /* 忽略 */ }
     };
+    im.onerror = () => { if (pTipBucket === bucket) tipFrame(false); };
     im.src = hit;
-    pTipBucket = bucket;
     return;
   }
-  if (!force && Math.abs(t - pTipLast) < 2.5) return;   // 挪动太少就不重新抓
+  tipFrame(false);                                  // 帧还没到：先只给时间
+  if (!pTipHover) { pTipBucket = -1; return; }      // 鼠标不在进度条上就不去拉流
   if (pTipBusy) { pTipPending = t; return; }
   const v = ensureTip();
   if (!v) return;
   if (!(Number.isFinite(v.duration) && v.duration > 0)) { pTipPending = t; return; }
-  pTipBusy = true; pTipLast = t; pTipBucket = bucket;
+  pTipBusy = true; pTipLast = t;
   clearTimeout(pTipTimer);
-  pTipTimer = setTimeout(() => { pTipBusy = false; }, 5000);   // 抓不到就松开，别卡死
+  // 抓不到就松开，别卡死；同时把「当前格」放开，下一次悬停还能重试，
+  // 不然第一下没抓到（隐藏播放器还在起播）这 10 秒就永远是空的了。
+  pTipTimer = setTimeout(() => {
+    pTipBusy = false;
+    if (pTipBucket >= 0 && !pTipCache.has(pTipBucket) && !pTipBad.get(pTipBucket)) pTipBucket = -1;
+  }, 8000);
   try {
     const target = Math.min(t, Math.max(0, v.duration - 1));
     v.currentTime = target;
@@ -3005,9 +3061,18 @@ async function playItem(id, dir, title, opt) {
     stopSlowUI();
     $('#pSpin').classList.remove('on');
     $('#pMsg').classList.add('hide');
+    // 光收转圈不够：细条是另一个元素，漏收就会一直挂在画面上
+    { const lb = $('#pLoadBar'); if (lb) lb.classList.remove('on'); }
     // 只在第一次出画面时启动空闲计时：缓冲恢复会再触发 playing，
     // 每次都重置会让控制条一直赖着不藏。
     if (first && typeof scheduleHide === 'function') scheduleHide();
+    // 首帧出来 2 秒后把预览用的第二路视频悄悄建起来：
+    // 不预热的话，第一次悬停正好赶上它还在起播，那 10 秒就只能显示时间、出不来画面。
+    if (first) {
+      setTimeout(() => {
+        if (!pTipV && pCurM3u8) { try { ensureTip(); } catch (e) { /* 忽略 */ } }
+      }, 2000);
+    }
   };
   v.addEventListener('playing', () => {
     if (!pGotMedia) {
@@ -3436,13 +3501,14 @@ async function playItem(id, dir, title, opt) {
     const d = PV().duration || 0;
     const t = (isFinite(d) ? d : 0) * p;
     const tip = $('#pTip');
-    tip.classList.add('on');
     const left = Math.min(Math.max(88, e.clientX - r.left), r.width - 88);
     tip.style.left = left + 'px';
     $('#pTipT').textContent = fmtT(t);
-    askTipFrame(t);
+    pTipHover = true;
+    askTipFrame(t);                       // 先把「有没有帧」定下来，再显示，避免闪一块黑框
+    tip.classList.add('on');
   });
-  seek.addEventListener('mouseleave', () => { $('#pTip').classList.remove('on'); });
+  seek.addEventListener('mouseleave', () => { pTipHover = false; $('#pTip').classList.remove('on'); });
   // 手机端必须同时接管 touchstart / touchmove / touchend：
   // 只监听 touchstart 时，手指按住后左右移动不会再触发 seek，表现就是「进度条拉不动」。
   seek.addEventListener('touchstart', (e) => {
@@ -6404,10 +6470,10 @@ async function doSearch(q, opts) {
     const sURL = '/api/search/stream?q=' + encodeURIComponent(q)
       + (curZy ? '&zy=' + encodeURIComponent(curZy) : '')
       + (nofix ? '&nofix=1' : '');
-    let es; let sseDone = false; let sseIdle = null;
+    let es; let sseDone = false; let sseIdle = null; let sseHard = null; let doneN = 0;
     // 手机走热点/隧道时，SSE 常常既不报错也不来 done，人就一直停在半截列表上。
     // 所以给流装个「静默 12 秒」的看门狗：真断了就自己拉一次完整结果，别干等。
-    const sseStopTimer = () => { if (sseIdle) { clearTimeout(sseIdle); sseIdle = null; } };
+    const sseStopTimer = () => { if (sseIdle) { clearTimeout(sseIdle); sseIdle = null; } if (sseHard) { clearTimeout(sseHard); sseHard = null; } };
     const sseGiveUp = () => {
       if (sseDone || !alive()) return;
       sseDone = true;
@@ -6422,9 +6488,13 @@ async function doSearch(q, opts) {
     if (es) {
       SEARCH_ES = es;
       ssePoke();
+      // 硬上限 25 秒：服务端一直发状态、流却没死也没 done（慢源在重试）时，
+      // 到点就自己收尾去拉完整结果，不让界面永远停在「已先显示 N 条」。
+      sseHard = setTimeout(sseGiveUp, 25000);
       es.addEventListener('open', () => { ssePoke(); });
       es.addEventListener('partial', (ev) => {
         ssePoke();
+        if (sseDone) return;
         if (!alive()) return;
         try {
           const d = JSON.parse(ev.data || '{}');
@@ -6434,6 +6504,7 @@ async function doSearch(q, opts) {
       });
       es.addEventListener('status', (ev) => {
         ssePoke();
+        if (sseDone) return;
         if (!alive()) return;
         try {
           const d = JSON.parse(ev.data || '{}');
@@ -6444,12 +6515,21 @@ async function doSearch(q, opts) {
       });
       es.addEventListener('done', (ev) => {
         sseDone = true;
+        doneN++;
         sseStopTimer();
         if (!alive()) return;
         let r = null;
         try { r = JSON.parse(ev.data || '{}'); } catch (e) { r = null; }
-        // 不在这里 close：服务端紧接着还会补一条 facets，先关会把分面丢掉。
+        // 不在这里立刻 close：服务端紧接着还会补一条 facets，先关会把分面丢掉。
         if (r) applyFinal(r); else finishSearch();
+        // 服务端发完就 res.end()，浏览器会自动重连；重连再回一次 done 会把已经画好的结果
+        // （尤其重连命中的空缓存）又盖一遍，手机上看就是「刚才明明有结果，一会儿变没找到」。
+        // 所以：给 facets 留 3 秒，然后自己关掉这条流，不再重连。
+        setTimeout(() => {
+          if (SEARCH_ES !== es) return;
+          try { es.close(); } catch (e) { /* 忽略 */ }
+          SEARCH_ES = null;
+        }, 3000);
       });
       es.addEventListener('facets', (ev) => {
         ssePoke();

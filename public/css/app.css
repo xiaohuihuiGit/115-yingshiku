@@ -1,5 +1,5 @@
   :root{
-    --wb-css-v:20261210k;
+    --wb-css-v:20261210l;
     --bg:#131417; --card:#1b1c20; --card2:#22242a; --line:#2e3038; --line2:#262831;
     --txt:#eceef3; --sub:#9aa1ad; --accent:#4e9ff0; --accent-soft:#152a41; --accent-line:#25507d;
     --ok:#4bc98c; --ok-soft:#12301f; --warn:#e6a942; --warn-soft:#33260f; --danger:#f0736b; --danger-soft:#3a1d1c;
@@ -349,6 +349,9 @@
   .ptip.on{display:block}
   .ptip canvas{display:block;width:176px;height:99px;border-radius:.25rem;background:#111}
   .ptip span{display:block;font-size:.72rem;color:#e8eaed;padding-top:.15rem;font-variant-numeric:tabular-nums}
+  .ptip.noframe{padding:.3rem .7rem}
+  .ptip.noframe canvas{display:none}
+  .ptip.noframe span{padding-top:0;font-size:.8rem;font-weight:600;letter-spacing:.02em}
   .prow{display:flex;align-items:center;gap:.45rem;color:#e8eaed}
   .pgrow{flex:1}
   .pic{background:transparent;border:0;color:#e8eaed;font-size:1rem;cursor:pointer;padding:.2rem .35rem;border-radius:.3rem;line-height:1}
