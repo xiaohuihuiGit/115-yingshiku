@@ -3,6 +3,7 @@
 ![Node](https://img.shields.io/badge/Node-%E2%89%A518-3c873a)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 ![Release](https://img.shields.io/github/v/release/xiaohuihuiGit/115-yingshiku?label=Release)
+![CI](https://github.com/xiaohuihuiGit/115-yingshiku/actions/workflows/test.yml/badge.svg)
 
 不用买大容量 NAS，也不用把片子全下载到本地：用 115 网盘当存储，整理、刮削、播放、腾空间都在本机跑。
 
