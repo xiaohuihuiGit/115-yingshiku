@@ -4462,7 +4462,7 @@ function openSet() {
   if (window.IS_OWNER) {
     loadDaily();
     loadDailyStatus();
-    [loadNet, loadAccess, loadSources, loadEdge, loadSecurity, loadDup, loadStorage, loadOps, loadPaths]
+    [loadNet, loadAccess, loadSources, loadEdge, loadSecurity, loadDup, loadStorage, loadOps, loadPaths, loadDavConfig]
       .forEach((fn) => { try { fn(); } catch (e) { /* 忽略 */ } });
   }
   if (CUR_SEC === 'logs') Promise.resolve(usersP).then(() => loadLogs()).catch(() => {});
@@ -4958,6 +4958,134 @@ async function loadNet() {
     }
   } catch (e) { netFail(); }
 }
+/* 播放器接入：把 WebDAV 地址、账号和密码一次拼好，别让用户手抄 */
+let DAV_INFO = null;
+let DAV_NETS = [];
+let DAV_PICK = '';
+let DAV_SHOW_PASS = false;
+
+function davSetState(txt, color) {
+  const el = $('#davState');
+  if (el) { el.textContent = txt; el.style.color = color || 'var(--sub)'; }
+}
+function davOptions(net) {
+  const out = [];
+  const lan = net && net.lan && net.lan[0];
+  const ts = net && net.ts && net.ts[0];
+  if (lan && lan.url) out.push({ key: 'lan', url: lan.url, label: '局域网 · ' + (lan.ip || lan.url) });
+  if (ts && ts.url) out.push({ key: 'ts', url: ts.url, label: 'Tailscale · ' + (ts.ip || ts.url) });
+  if (!out.length && net && net.local) out.push({ key: 'local', url: net.local, label: '本机 · ' + net.local });
+  return out;
+}
+function davEndpoint() {
+  const pick = DAV_NETS.find((x) => x.key === DAV_PICK) || DAV_NETS[0];
+  if (!pick) return null;
+  try {
+    const u = new URL(pick.url);
+    return { u, scheme: u.protocol.replace(':', ''), host: u.hostname, port: u.port || (u.protocol === 'https:' ? '443' : '80') };
+  } catch (e) { return null; }
+}
+function davDeepLink(path) {
+  const ep = davEndpoint();
+  if (!ep || !DAV_INFO) return '';
+  const i = DAV_INFO;
+  const q = [
+    'import=webdav',
+    'name=115-yingshiku',
+    'scheme=' + encodeURIComponent(ep.scheme),
+    'host=' + encodeURIComponent(ep.host),
+    'port=' + encodeURIComponent(ep.port),
+    'username=' + encodeURIComponent(i.username || 'dav'),
+    'password=' + encodeURIComponent(i.password || ''),
+    'path=' + encodeURIComponent(path),
+  ];
+  return 'https://bmh.163.com/la/?' + q.join('&');
+}
+function davManual(path) {
+  const ep = davEndpoint();
+  if (!ep || !DAV_INFO) return '';
+  const i = DAV_INFO;
+  return ['名称：115影视库', '协议：' + ep.scheme.toUpperCase(), '地址：' + ep.host, '端口：' + ep.port,
+    '用户名：' + (i.username || 'dav'), '密码：' + (i.password || ''), '路径：' + path].join('\n');
+}
+function davCopyText(v, okMsg) {
+  const fail = () => toast('复制失败，长按选中再复制');
+  const legacy = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = v; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select(); ta.setSelectionRange(0, v.length);
+      const ok = document.execCommand('copy');
+      ta.remove();
+      ok ? toast(okMsg) : fail();
+    } catch (e) { fail(); }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+    navigator.clipboard.writeText(v).then(() => toast(okMsg)).catch(legacy);
+  } else legacy();
+}
+function davApply() {
+  const ep = davEndpoint();
+  if (!ep) { davSetState('没读到可用地址', 'var(--danger)'); return; }
+  const strm = ep.u.origin + '/strm';
+  const origin = ep.u.origin + '/dav';
+  const setUrl = (id, v) => { const el = $(id); if (el) { el.textContent = v; el.dataset.davUrl = v; } };
+  setUrl('#davStrmUrl', strm);
+  setUrl('#davOriginUrl', origin);
+  $('#davUser').textContent = (DAV_INFO && DAV_INFO.username) || 'dav';
+  $('#davPass').textContent = DAV_SHOW_PASS ? ((DAV_INFO && DAV_INFO.password) || '—') : '••••••';
+  $('#davEye').textContent = DAV_SHOW_PASS ? '隐藏' : '显示';
+  const link = davDeepLink('/strm');
+  const manual = davManual('/strm');
+  const pop = $('#davCopyPopcorn'); if (pop) pop.dataset.davValue = link;
+  const man = $('#davCopyManual'); if (man) man.dataset.davValue = manual;
+  const op = $('#davOpenPopcorn'); if (op) op.dataset.davValue = link;
+  const tip = $('#davTip');
+  if (tip) {
+    tip.innerHTML = '爆米花优先用 <b>STRM 目录</b>：只扫小文本，不会反复遍历 115 目录，风控少很多；播放器不认 .strm 再用原片目录；爆米花有的版本不会带路径，看到路径空着就手填 /strm；点开没跳 App 就用「复制手动填写信息」照填。' +
+      (link ? ' 这条链接含 WebDAV 密码，别发到群里。' : '');
+  }
+}
+async function loadDavConfig() {
+  if (!window.IS_OWNER || !$('#davGroup')) return;
+  davSetState('读取中…', 'var(--sub)');
+  try {
+    const [info, net] = await Promise.all([api('GET', '/api/dav/info'), api('GET', '/api/net')]);
+    if (!info || !info.ok) throw new Error((info && info.msg) || '读取失败');
+    DAV_INFO = info;
+    DAV_NETS = davOptions(net || {});
+    if (!DAV_NETS.length) throw new Error('没找到可用地址');
+    const here = location.hostname;
+    const same = DAV_NETS.find((x) => x.url.indexOf('//' + here + ':') >= 0 || x.url.indexOf('//' + here + '/') >= 0);
+    DAV_PICK = (same || DAV_NETS.find((x) => x.key === 'ts') || DAV_NETS.find((x) => x.key === 'lan') || DAV_NETS[0]).key;
+    const sel = $('#davHostSel');
+    if (sel) {
+      sel.innerHTML = DAV_NETS.map((x) => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join('');
+      sel.value = DAV_PICK;
+    }
+    const row = $('#davHostRow');
+    if (row) row.style.display = DAV_NETS.length > 1 ? '' : 'none';
+    davApply();
+    davSetState('已读取', 'var(--ok)');
+  } catch (e) {
+    davSetState('读取失败', 'var(--danger)');
+    toast('播放器配置读取失败：' + (e.message || '稍后再试'));
+  }
+}
+$('#davHostSel').onchange = () => { DAV_PICK = $('#davHostSel').value; davApply(); };
+$('#davEye').onclick = () => { DAV_SHOW_PASS = !DAV_SHOW_PASS; davApply(); };
+$('#davCopyUser').onclick = () => davCopyText((DAV_INFO && DAV_INFO.username) || 'dav', '已复制用户名');
+$('#davCopyPass').onclick = () => davCopyText((DAV_INFO && DAV_INFO.password) || '', '已复制密码，粘到密码栏就行');
+$('#davCopyPopcorn').onclick = () => { const v = $('#davCopyPopcorn').dataset.davValue; if (v) davCopyText(v, '已复制爆米花一键链接'); };
+$('#davCopyManual').onclick = () => { const v = $('#davCopyManual').dataset.davValue; if (v) davCopyText(v, '已复制手动填写信息'); };
+$('#davOpenPopcorn').onclick = () => { const v = $('#davOpenPopcorn').dataset.davValue; if (v) window.open(v, '_blank', 'noopener'); };
+['#davStrmUrl', '#davOriginUrl'].forEach((sel) => {
+  const el = $(sel);
+  if (el) el.onclick = () => { const v = el.dataset.davUrl; if (v) davCopyText(v, '已复制：' + v); };
+});
+
 // 默认认为「远程」：没拿到网络范围前，宁可先低码率起播（本地会由 loadAccess 改成 true）
 window.IS_LOCAL = false;
 
@@ -5272,8 +5400,8 @@ $('#edgeCookie').onclick = async () => {
 /* ---------------- 设置分区导航 ---------------- */
 // 一级分区：概览 / 媒体库 / 找片与刮削 / 账号与权限 / 访问与安全 / 日志
 // 日志不再藏进「高级设置」，账号筛选（看全部 / 看某个号）就在日志页第一行
-const SET_SECS = ['ovw', 'lib', 'media', 'acct', 'acc', 'logs'];
-const SET_SEC_OLD = { basic: 'ovw', media: 'media', acct: 'acct', adv: 'acc', net: 'acc', tools: 'logs', logs: 'logs' };
+const SET_SECS = ['ovw', 'lib', 'media', 'acct', 'acc', 'dav', 'logs'];
+const SET_SEC_OLD = { basic: 'ovw', media: 'media', acct: 'acct', adv: 'acc', net: 'acc', player: 'dav', webdav: 'dav', tools: 'logs', logs: 'logs' };
 let CUR_SEC = 'ovw';
 try {
   const last = localStorage.getItem('wb-set-sec');
@@ -5295,6 +5423,7 @@ function applySetSec() {
     media: !!window.IS_OWNER,
     acct: !!window.IS_OWNER,
     acc: !!window.IS_OWNER,
+    dav: !!window.IS_OWNER,
     logs: !!window.IS_ADMIN,
   };
   if (!canSee[CUR_SEC]) CUR_SEC = window.IS_ADMIN ? 'logs' : 'ovw';
@@ -5335,6 +5464,7 @@ function setSec(sec, focusSel) {
   const body = document.querySelector('.dbody'); if (body) body.scrollTop = 0;
   if (sec === 'logs') { loadTools(); loadLogs(); }
   if (sec === 'acc') loadAccess();
+  if (sec === 'dav') loadDavConfig();
   if (sec === 'ovw') paintOverview();
   if (focusSel) setTimeout(() => { const el = $(focusSel); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
 }
@@ -5362,7 +5492,7 @@ async function refreshPending(state, force) {
   window.ME_ID = (s && s.user && s.user.id) || '';
   document.body.dataset.owner = window.IS_OWNER ? '1' : '0';
   if (!window.IS_ADMIN && CUR_SEC === 'logs') CUR_SEC = 'ovw';
-  if (!window.IS_OWNER && ['lib', 'media', 'acct', 'acc'].includes(CUR_SEC)) CUR_SEC = window.IS_ADMIN ? 'logs' : 'ovw';
+  if (!window.IS_OWNER && ['lib', 'media', 'acct', 'acc', 'dav'].includes(CUR_SEC)) CUR_SEC = window.IS_ADMIN ? 'logs' : 'ovw';
   const logNav = $('#navLogs');
   if (logNav) logNav.style.display = window.IS_ADMIN ? '' : 'none';
   // 非管理员一开始就不该看到审批区（不用等他打开设置才纠正）

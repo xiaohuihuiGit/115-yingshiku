@@ -529,6 +529,7 @@
     <button data-sec="media">找片与刮削</button>
     <button data-sec="acct">账号与权限<span class="vn" id="vnAcct"></span></button>
     <button data-sec="acc">访问与安全</button>
+    <button data-sec="dav">播放器</button>
     <button data-sec="logs">日志<span class="vn" id="vnLog"></span></button>
   </nav>
   <div class="dbody">
@@ -714,6 +715,40 @@
       <div class="dlabel">库维护</div>
       <div class="dtip">清理重复、设容量上限、整理散落文件。放在这里是为了让影视库列表直接铺满，不用滚过一堆设置才看到片子。</div>
       <div id="maintSlot"></div>
+    </div>
+
+    <div class="dgroup" data-sec="dav" id="davGroup" data-noOwner="1">
+      <div class="dlabel">网易爆米花 / Infuse <span class="hint" id="davState" style="color:var(--sub)">读取中…</span></div>
+      <div class="dtip">不用再手抄地址。把「一键链接」发到手机点开，爆米花会自动带出地址、端口、用户名、密码和路径；不想跳转就复制「手动填写信息」照着填。手机在外面选 Tailscale，只在家里 Wi-Fi 用就选局域网。这里带独立 WebDAV 密码，只给超级管理员看。</div>
+      <div class="ditem" id="davHostRow" style="display:none">
+        <span class="dk">连接地址</span>
+        <select id="davHostSel" class="num" style="flex:1;min-width:11rem"></select>
+      </div>
+      <div class="ditem">
+        <span class="dk">STRM 目录 <span class="hint" style="color:var(--accent)">推荐</span></span>
+        <span class="durl" id="davStrmUrl" title="点一下复制">—</span>
+      </div>
+      <div class="ditem">
+        <span class="dk">原片目录</span>
+        <span class="durl" id="davOriginUrl" title="点一下复制">—</span>
+      </div>
+      <div class="ditem">
+        <span class="dk">用户名</span><span class="dv" id="davUser">—</span>
+        <button class="ghost sm" id="davCopyUser">复制</button>
+      </div>
+      <div class="ditem">
+        <span class="dk">密码</span><span class="dv" id="davPass">••••••</span>
+        <button class="ghost sm" id="davEye">显示</button>
+        <button class="ghost sm" id="davCopyPass">复制</button>
+      </div>
+      <div class="src-add">
+        <div class="row2">
+          <button class="ghost sm" id="davCopyPopcorn">复制爆米花一键链接</button>
+          <button class="ghost sm" id="davCopyManual">复制手动填写信息</button>
+          <button class="ghost sm" id="davOpenPopcorn">打开爆米花添加</button>
+        </div>
+        <div class="dtip" id="davTip">爆米花优先用 <b>STRM 目录</b>：只扫小文本，不会反复遍历 115 目录，风控少很多；播放器不认 .strm 再用原片目录；爆米花有的版本不会带路径，看到路径空着就手填 /strm；点开没跳 App 就用「复制手动填写信息」照填。</div>
+      </div>
     </div>
 
     <div class="dgroup" data-sec="acc" data-noOwner="1">
@@ -1224,7 +1259,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=8a076a491570" defer></script>
+  <script src="/js/app.build.js?v=8e9ff9cef020" defer></script>
 </body>
 </html>
 

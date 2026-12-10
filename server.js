@@ -4402,6 +4402,20 @@ const handleReq = async (req, res) => {
     return res.end('Forbidden：只允许本机 / 局域网 / Tailscale 访问');
   }
 
+  // ---- WebDAV 根路径兼容：爆米花有的版本先 PROPFIND /，再忽略“路径”字段 ----
+  // 只对 DAV 方法生效，网页 GET / 不受影响；内部转给 /strm，密码仍由 STRM handler 校验。
+  if (u.pathname === '/' && req.method === 'OPTIONS') {
+    res.writeHead(200, { 'DAV': '1,2', 'Allow': 'OPTIONS, PROPFIND, GET, HEAD', 'MS-Author-Via': 'DAV', 'Content-Length': '0' });
+    return res.end();
+  }
+  if (u.pathname === '/' && req.method === 'PROPFIND') {
+    req.url = '/strm' + (u.search || '');
+    const fn = routes['PROPFIND /strm'];
+    if (!fn) { res.writeHead(404); return res.end('Not Found'); }
+    try { await fn(req, u, {}, res); }
+    catch (e) { console.log('[STRM ROOT ERR]', e.message); if (!res.headersSent) { res.writeHead(500); } res.end('STRM error'); }
+    return;
+  }
   // ---- 跨站请求拦截：POST 且 Origin 与本站不一致 → 拒绝（防 CSRF） ----
   if (req.method === 'POST' && u.pathname.startsWith('/api/') && req.headers.origin) {
     let oh = '';
