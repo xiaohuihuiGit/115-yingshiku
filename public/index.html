@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261210l">
+  <link rel="stylesheet" href="/css/app.css?v=20261210n">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -426,15 +426,12 @@
       <div class="me-hero">
         <div class="me-avatar" id="meAvatar">我</div>
         <div class="me-hero-text">
-          <div class="mt" id="meTitle">我的</div>
+          <div class="mt"><span id="meTitle">我的</span><span class="rolechip" id="meRoleChip" hidden></span></div>
           <div class="ms">看过的片、看到哪儿，只记在你自己名下</div>
         </div>
         <button class="ghost sm" id="meEditProfile" title="修改昵称和头像">编辑</button>
       </div>
-      <div class="me-info">
-        <div class="me-row"><span class="mk">当前账号</span><span class="mv" id="meAccount">本机（未登录）</span></div>
-        <div class="me-row"><span class="mk">网盘 / 会员</span><span class="mv" id="meStatus">—</span></div>
-      </div>
+      <div class="me-space" id="meStatus"><div class="sp-empty">空间读取中…</div></div>
       <!-- 9 个入口排成整齐的 3×3，不再 4/3/2 留一堆空格 -->
       <div class="me-links">
         <button id="meSettings" class="me-link"><span class="mi">⚙</span><span class="mtext"><b>设置</b><em>播放、字幕、线路等偏好</em></span><span class="mchev">›</span></button>
@@ -1196,7 +1193,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=edbfd8fa05fb" defer></script>
+  <script src="/js/app.build.js?v=ab7918c985cf" defer></script>
 </body>
 </html>
 

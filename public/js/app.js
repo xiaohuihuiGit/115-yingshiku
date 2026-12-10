@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261210m';
+  const V = '20261210n';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -779,10 +779,20 @@ function paintMeAccount() {
     : ME_ROLE === 'admin' ? '管理员'
     : ME_ROLE === 'member' ? '普通账号' : '';
   const nm = ME_NAME || roleLabel || '本机';
-  const a = $('#meAccount'), t = $('#meTitle'), av = $('#meAvatar');
+  const a = $('#meAccount'), t = $('#meTitle'), av = $('#meAvatar'), chip = $('#meRoleChip');
   if (t) t.textContent = nm;
   if (a) a.textContent = roleLabel || (nm === '本机' ? '本机（未登录，记录只存在这台设备）' : nm);
-  const edit = $('#meEditProfile');
+  // 角色从一大块空盒子挪成昵称后面的一枚小徽章：信息还在，但不占地方
+  if (chip) {
+    if (roleLabel) {
+      chip.textContent = roleLabel;
+      chip.className = 'rolechip ' + (ME_ROLE === 'owner' ? 'owner' : ME_ROLE === 'admin' ? 'admin' : 'member');
+      chip.hidden = false;
+    } else {
+      chip.hidden = true;
+    }
+  }
+
   if (edit) edit.style.display = (ME_ROLE && ME_ROLE !== 'guest') ? '' : 'none';
   if (av) {
     if (ME_AVATAR && /^data:image\//i.test(ME_AVATAR)) {
@@ -2930,12 +2940,25 @@ async function playItem(id, dir, title, opt) {
   const placeLoadBar = () => {
     const bar = $('#pLoadBar'), msg = $('#pMsg');
     if (!bar || !msg) return;
-    const host = bar.offsetParent;
-    if (!host) return;
-    const mr = msg.getBoundingClientRect();
-    if (!mr.height) return;
-    const hr = host.getBoundingClientRect();
-    bar.style.top = Math.round(mr.bottom - hr.top + 10) + 'px';
+    if (!bar.offsetParent || !msg.offsetHeight) return;
+    // 不能用 getBoundingClientRect：播放器进场有 scale 动画，量到的是缩放后的坐标，
+    // 换算回布局坐标会差十几像素，头一秒正好压在字上。offsetTop/offsetHeight 不受缩放影响。
+    let ty = 0;
+    try { ty = new DOMMatrixReadOnly(getComputedStyle(msg).transform).m42 || 0; } catch (e) { ty = 0; }
+    bar.style.top = Math.round(msg.offsetTop + msg.offsetHeight + ty + 10) + 'px';
+  };
+  // 显示期间每帧重新算：提示文字刚出现时会有入场动画、字体也在加载，
+  // 只靠一次测量 + ResizeObserver，头一秒会停在旧位置，正好压在字上。
+  let barRaf = 0;
+  const trackLoadBar = () => {
+    cancelAnimationFrame(barRaf);
+    const tick = () => {
+      const bar = $('#pLoadBar');
+      if (!bar || !bar.classList.contains('on')) { barRaf = 0; return; }
+      placeLoadBar();
+      barRaf = requestAnimationFrame(tick);
+    };
+    barRaf = requestAnimationFrame(tick);
   };
   const pLoading = (on, text) => {
     const spin = $('#pSpin'), msg = $('#pMsg');
@@ -2958,14 +2981,14 @@ async function playItem(id, dir, title, opt) {
       if (slow && slow.classList.contains('on')) { if (bar) bar.classList.remove('on'); return; }
       spin.classList.add('on');
       msg.classList.remove('hide', 'err');
-      if (bar) { bar.classList.add('on'); requestAnimationFrame(placeLoadBar); }
+      if (bar) { bar.classList.add('on'); requestAnimationFrame(placeLoadBar); trackLoadBar(); }
     } else {
       spin.classList.remove('on');
       msg.classList.add('hide');
-      if (bar) bar.classList.remove('on');
+      if (bar) { bar.classList.remove('on'); cancelAnimationFrame(barRaf); barRaf = 0; }
     }
   };
-  let pFrameNeed = false;
+
   let pFrameToken = 0;
   // 真正「出画面」才收加载态。playing 只代表播放时钟开始走，
   // 不代表浏览器已经把第一帧解码到屏幕上；手机上经常 playing 之后
@@ -6085,17 +6108,50 @@ async function loadStatus() {
     bar.innerHTML = '';
     if ($('#acc115')) $('#acc115').innerHTML = '<span style="color:var(--ok)">已登录</span>';
     paintD115(true);
-    const bits = [];
-    if (s.space) bits.push(`网盘 <b>${fmt(s.space.total)}</b> · 已用 ${fmt(s.space.used)} · 剩余 <b>${fmt(s.space.remain)}</b>`);
-    if (s.offline) bits.push(`离线额度 <b>${s.offline.quota}</b>/${s.offline.quotaTotal} · 单文件上限 ${fmt(s.offline.singleLimit)}`);
-    if (s.spaceError) bits.push(`<span style="color:var(--danger)">${esc(s.spaceError)}</span>`);
-    if (mine) mine.innerHTML = bits.length ? bits.join('<br>') : '状态正常';
+    // 空间与额度改成两条进度条，不再堆一行行文字（paintMeSpace 负责画）
+    paintMeSpace(s);
   } catch (e) {
     bar.innerHTML = `<span class="pill" style="color:var(--danger)">连不上本地服务，请确认「115 影视库助手」还在运行</span>`;
     bar.classList.add('has-alert');
-    if (mine) mine.textContent = '暂时读不到';
+    if (mine) mine.innerHTML = '<div class="sp-empty">暂时读不到空间</div>';
     paintD115(undefined);
   }
+}
+
+/* 「我的」上面的空间条：网盘、离线额度各一条，数字靠右，容量看得见比例 */
+function paintMeSpace(s) {
+  const box = $('#meStatus');
+  if (!box) return;
+  if (!s || (!s.space && !s.offline && !s.spaceError)) {
+    box.innerHTML = '<div class="sp-empty">状态正常</div>';
+    return;
+  }
+  const rows = [];
+  if (s.space) {
+    const total = Number(s.space.total) || 0;
+    const used = Number(s.space.used) || 0;
+    const remain = Number(s.space.remain) || 0;
+    const pct = total ? Math.min(100, Math.max(0, used / total * 100)) : 0;
+    // 85% 起变橙、95% 起变红，平时保持蓝色，不天天吓人
+    const tone = pct >= 95 ? 'hot' : pct >= 85 ? 'warn' : '';
+    rows.push(`<div class="sp-row">
+      <div class="sp-hd"><span class="mk">网盘空间</span><span class="sp-val"><b>${fmt(used)}</b> / ${fmt(total)}</span></div>
+      <div class="sp-bar"><i class="${tone}" style="width:${pct.toFixed(1)}%"></i></div>
+      <div class="sp-ft"><span>已用 ${pct.toFixed(1)}%</span><span>剩 ${fmt(remain)}</span></div>
+    </div>`);
+  }
+  if (s.offline) {
+    const q = Number(s.offline.quota) || 0;
+    const qt = Number(s.offline.quotaTotal) || 0;
+    const pct = qt ? Math.min(100, Math.max(0, q / qt * 100)) : 0;
+    rows.push(`<div class="sp-row">
+      <div class="sp-hd"><span class="mk">离线额度</span><span class="sp-val"><b>${q}</b> / ${qt}</span></div>
+      <div class="sp-bar thin"><i class="ok" style="width:${pct.toFixed(1)}%"></i></div>
+      <div class="sp-ft"><span>单文件上限 ${fmt(s.offline.singleLimit)}</span><span>还剩 ${Math.max(0, qt - q)} 个</span></div>
+    </div>`);
+  }
+  if (s.spaceError) rows.push(`<div class="sp-err">${esc(s.spaceError)}</div>`);
+  box.innerHTML = rows.length ? rows.join('') : '<div class="sp-empty">状态正常</div>';
 }
 
 /* ---------------- 115 扫码登录 ---------------- */
