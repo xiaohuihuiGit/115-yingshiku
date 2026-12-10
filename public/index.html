@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261211b">
+  <link rel="stylesheet" href="/css/app.css?v=20261211c">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -524,18 +524,31 @@
     <button class="icon" id="setClose" title="关闭（Esc）">✕</button>
   </div>
   <nav class="setnav pillbar" id="setNav" aria-label="设置分区">
-    <button data-sec="basic" class="on">常用</button>
+    <button data-sec="ovw" class="on">概览</button>
+    <button data-sec="lib">媒体库</button>
     <button data-sec="media">找片与刮削</button>
     <button data-sec="acct">账号与权限<span class="vn" id="vnAcct"></span></button>
-    <button data-sec="adv">高级设置</button>
-    <!-- 账号日志/系统日志切换：跟着「高级设置」这一栏走，靠右显示，不再单独占一行 -->
-    <div class="seg log-kinds" id="logKinds" hidden>
-      <button data-log="account" class="on">账号日志</button>
-      <button data-log="system" id="logSysTab" data-noOwner="1">系统日志</button>
-    </div>
+    <button data-sec="acc">访问与安全</button>
+    <button data-sec="logs">日志<span class="vn" id="vnLog"></span></button>
   </nav>
   <div class="dbody">
-    <div class="dgroup" data-sec="basic">
+    <div class="dgroup" data-sec="ovw" id="ovwGroup">
+      <div class="dlabel">当前状态</div>
+      <div class="ovwgrid">
+        <div class="ovwcell"><span class="ovwk">115 网盘</span><span class="ovwv" id="ovw115">检测中…</span></div>
+        <div class="ovwcell"><span class="ovwk">上次同步</span><span class="ovwv" id="setSyncAt">—</span></div>
+        <div class="ovwcell"><span class="ovwk">本机缓存</span><span class="ovwv" id="ovwCache">—</span></div>
+      </div>
+      <div class="dtip">出问题别乱翻：日志里能看到谁登录过、哪部片下载或刮削失败；下载慢、搜不到片再看诊断工具。</div>
+      <div class="ovwacts">
+        <button class="ghost sm" id="setSyncNow">立即同步</button>
+        <button class="ghost sm" data-jump="logs">账号 / 系统日志</button>
+        <button class="ghost sm" data-jump="logs-diagnose">运行统计</button>
+        <button class="ghost sm" data-jump="logs-src">搜索源健康</button>
+      </div>
+    </div>
+
+    <div class="dgroup" data-sec="ovw">
       <div class="dlabel">外观</div>
       <div class="ditem">
         <span class="dk">主题</span>
@@ -561,7 +574,7 @@
       </div>
     </div>
 
-    <div class="dgroup" data-sec="basic">
+    <div class="dgroup" data-sec="ovw">
       <div class="dlabel">刷新</div>
       <div class="ditem">
         <span class="dk">静默同步</span>
@@ -572,15 +585,10 @@
           <button data-ms="300000">5 分钟</button>
         </div>
       </div>
-      <div class="ditem">
-        <span class="dk">上次同步</span>
-        <span class="dv" id="setSyncAt">—</span>
-        <button class="ghost sm" id="setSyncNow">立即同步</button>
-      </div>
       <div class="dtip">页面开着时会悄悄对齐一次；只有数据变动过或超过 8 分钟才会真读网盘，所以平时几乎不占时间。</div>
     </div>
 
-<div class="dgroup" data-sec="basic" id="pathsGroup" data-noOwner="1">
+    <div class="dgroup" data-sec="lib" id="pathsGroup" data-noOwner="1">
       <div class="dlabel">网盘目录 <span class="hint" id="pathsState" style="color:var(--sub)"></span></div>
       <div class="dtip">影视库默认找 115 里叫<b>「影视库」</b>的文件夹，离线下载默认找<b>「云下载」</b>。你的名字不一样就在这选一下，保存后立刻按新目录读库，不影响已入库的记录。</div>
       <div class="ditem">
@@ -602,7 +610,7 @@
       </div>
     </div>
 
-        <div class="dgroup" data-sec="basic" id="storageGroup" data-noOwner="1">
+    <div class="dgroup" data-sec="lib" id="storageGroup" data-noOwner="1">
       <div class="dlabel">存储与缓存 <span class="hint" id="storageState" style="color:var(--sub)"></span></div>
       <div class="dtip">这里只清本机的海报、刮削结果和访问日志，<b>不会动影视库台账、收藏、账号密钥，也不会删 115 上的片子</b>。海报和元数据清掉后会自动重新补。</div>
       <div class="ditem"><span class="dk">本机占用</span><span class="dv" id="storageTotal">读取中…</span></div>
@@ -708,7 +716,7 @@
       <div id="maintSlot"></div>
     </div>
 
-    <div class="dgroup" data-sec="net" data-noOwner="1">
+    <div class="dgroup" data-sec="acc" data-noOwner="1">
       <div class="dlabel">远程访问</div>
       <div class="ditem"><span class="dk">本机</span><span class="durl" id="urlLocal" data-copy="1">—</span></div>
       <div class="ditem"><span class="dk">局域网</span><span class="durl" id="urlLan" data-copy="1">—</span></div>
@@ -826,7 +834,7 @@
       </div>
     </div>
 
-    <div class="dgroup" data-sec="net" data-noOwner="1">
+    <div class="dgroup" data-sec="acc" data-noOwner="1">
       <div class="dlabel">播放线路 / 边缘加速 <span class="hint" id="edgeState" style="color:var(--sub)">未开启</span></div>
       <div class="dtip">播放会自动选当前最快的线路，一般不用手动改；切换后下次播放生效。</div>
       <div class="ditem" style="margin:.2rem 0 .35rem">
@@ -919,8 +927,8 @@
       </div>
     </div>
 
-    <div class="dgroup" data-sec="tools" data-noAdmin="1" id="toolsGroup">
-      <div class="dlabel">运行统计 <span class="hint" id="statsAt" style="color:var(--sub)"></span></div>
+    <div class="dgroup" data-sec="logs" data-noAdmin="1" id="toolsGroup">
+      <div class="dlabel">诊断工具 <span class="hint" id="statsAt" style="color:var(--sub)"></span></div>
       <div class="dtip">今天谁在看、看完没有、卡了几次；数字来自各账号的观看记录和播放器卡顿上报，不会读你的播放内容。</div>
       <div id="statsSummary" class="statgrid">读取中…</div>
       <div id="statsAccounts"></div>
@@ -937,36 +945,34 @@
     </div>
 
     <div class="dgroup" data-sec="logs" id="logsGroup" data-noAdmin="1">
-      <div class="dlabel">日志中心 <span class="hint" id="logRoleHint" style="color:var(--sub)"></span></div>
-      <div class="dtip">账号日志记录谁、用什么设备、从哪个 IP 进来，以及搜索、播放、下载、收藏、删除、改设置等动作；系统日志记录运行、错误、访问和隧道。全部按时间倒序，新的在最上面。</div>
-      <div class="ditem" id="logUserRow">
-        <span class="dk">账号</span>
-        <select id="logUser" class="num" style="flex:1;min-width:9rem;max-width:18rem">
+      <div class="logtop">
+        <div class="seg log-kinds" id="logKinds">
+          <button data-log="account" class="on">账号日志</button>
+          <button data-log="system" id="logSysTab" data-noOwner="1">系统日志</button>
+        </div>
+        <span class="hint logrole" id="logRoleHint"></span>
+        <select id="logLines" class="num" style="width:5.4rem" title="显示多少条">
+          <option value="80">80 条</option>
+          <option value="160" selected>160 条</option>
+          <option value="300">300 条</option>
+        </select>
+        <button class="ghost sm" id="logReload" style="margin-left:auto">刷新</button>
+      </div>
+      <div class="ditem logfilter" id="logUserRow">
+        <span class="dk">看谁的</span>
+        <select id="logUser" class="num" style="flex:1;min-width:8rem;max-width:16rem">
           <option value="">全部账号</option>
         </select>
-        <button class="ghost sm" id="logReload">刷新</button>
-      </div>
-      <div class="ditem" id="logLineRow">
-        <span class="dk">显示条数</span>
-        <select id="logLines" class="num" style="width:6rem">
-          <option value="80">80</option>
-          <option value="160" selected>160</option>
-          <option value="300">300</option>
-        </select>
-        <span class="dtip owner-only" style="font-size:.8rem">默认 50 MB，可在下面直接改；超了自动从最旧的删</span>
-      </div>
-      <div class="ditem owner-only" id="logCapQuickRow">
-        <span class="dk">日志缓存上限</span>
-        <input type="number" id="logCapQuick" class="num" min="2" max="200" step="1" placeholder="50" style="width:5rem"> MB
-        <button class="ghost sm" id="logCapQuickSave">保存</button>
+        <span id="logLineRow" hidden></span>
+        <span id="logCapQuickRow" hidden><input type="number" id="logCapQuick" class="num" min="2" max="200" step="1" placeholder="50"><button class="ghost sm" id="logCapQuickSave">保存</button></span>
       </div>
       <div class="logsum" id="logSummary"></div>
       <div class="loglist" id="logList" hidden></div>
       <pre class="logbox" id="logBox">读取中…</pre>
-      <div class="dtip" id="logTip">普通管理员看账号日志，不能看系统日志；普通账号看不到这个入口。</div>
+      <div class="dtip logfoot" id="logTip">按时间倒序，新的在最上面；「看谁的」选全部账号就是所有人，选具体一个号就只看他的。普通管理员只能看账号日志。</div>
     </div>
 
-    <div class="dgroup" data-sec="basic">
+    <div class="dgroup" data-sec="ovw">
       <div class="dlabel">跳到</div>
       <div class="jumps" id="setJump">
         <button data-v="lib">影视库</button>
@@ -1023,7 +1029,7 @@
       </div>
     </div>
 
-    <div class="dgroup" data-sec="basic">
+    <div class="dgroup" data-sec="acc">
       <div class="dlabel">说明</div>
       <div class="dtip">只操作自己的「影视库」目录和台账里记过的条目，不会清空 115 回收站，也不会碰你自己的文件。</div>
       <div class="ditem"><span class="dk">本地服务</span><span class="dv">127.0.0.1:7788</span></div>
@@ -1218,7 +1224,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=337f679cdf85" defer></script>
+  <script src="/js/app.build.js?v=8a076a491570" defer></script>
 </body>
 </html>
 

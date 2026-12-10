@@ -855,9 +855,9 @@
   .drawer.on{transform:none}
   .dhead{display:flex;align-items:center;justify-content:space-between;padding:.85rem 1.1rem;border-bottom:1px solid var(--line);flex:none}
   .dhead h3{margin:0;font-size:1rem;font-weight:600}
-  .dbody{overflow:auto;padding:1.05rem 1.1rem 2.4rem;display:flex;flex-direction:column;gap:1.35rem}
+  .dbody{overflow:auto;padding:.9rem 1rem 1.2rem;display:flex;flex-direction:column;gap:.8rem;flex:1;min-height:0}
   /* 设置分区：13 组设置不再一次性全铺开 */
-  .setnav{display:flex;gap:.3rem;overflow-x:auto;padding:.55rem 1.1rem;border-bottom:1px solid var(--line);flex:none;scrollbar-width:none}
+  .setnav{display:flex;flex-wrap:wrap;gap:.18rem;padding:.5rem .8rem;border-bottom:1px solid var(--line);flex:none}
   .setnav::-webkit-scrollbar{display:none}
   .setnav button{flex:none;background:transparent;border:1px solid transparent;color:var(--sub);font-size:.84rem;padding:.38rem .72rem;border-radius:.5rem;white-space:nowrap;transition:color .2s ease,background-color .2s ease,border-color .2s ease}
   .setnav button:hover{background:var(--hover);color:var(--txt)}
@@ -879,7 +879,61 @@
   .apcard .apt{font-weight:600;font-size:.9rem}
   .apcard .apt em{font-style:normal;color:var(--danger)}
   .urow.pending{background:var(--accent-soft);border:1px solid var(--accent-line)}
-  .dgroup{display:flex;flex-direction:column;gap:.62rem}
+  .dgroup{display:flex;flex-direction:column;gap:.55rem;background:var(--card2);border:1px solid var(--line);border-radius:.8rem;padding:.85rem .95rem}
+.dgroup>.dlabel{font-size:.9rem;letter-spacing:0;color:var(--txt);font-weight:600}
+.dgroup>.dgroup{background:transparent;border:0;padding:0}
+.dgroup>.dtip{font-size:.82rem;color:var(--sub);line-height:1.65}
+.dgroup>.ditem{font-size:.9rem}
+#ovwGroup{order:-2}
+#logsGroup{order:-1}
+.logtop{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.logtop .logrole{font-size:.72rem;color:var(--sub);margin-right:auto}
+.logfilter{gap:.45rem}
+.logfilter .dk{min-width:0}
+#logsGroup .loglist{max-height:calc(100vh - 15rem);gap:.35rem}
+#logsGroup .loglist[hidden]{display:none}
+#logsGroup .logbox{max-height:calc(100vh - 13rem);background:var(--bg)}
+#logsGroup .logsum{padding:.1rem 0 0}
+#logsGroup .logfoot{font-size:.76rem;line-height:1.55;margin-top:.1rem}
+#logsGroup .logrow{display:flex;flex-direction:column;gap:.14rem;padding:.4rem .55rem;border-radius:.5rem;background:var(--card);border:1px solid var(--line2)}
+#logsGroup .logline{display:flex;align-items:center;gap:.4rem;min-width:0}
+#logsGroup .logtime{font-size:.7rem;padding-top:0;flex:none}
+#logsGroup .logact{min-height:1.15rem;padding:0 .3rem;font-size:.68rem;border-radius:.3rem;flex:none}
+#logsGroup .logmain{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.84rem;line-height:1.5;color:var(--txt)}
+#logsGroup .logsubl{display:flex;align-items:center;gap:.45rem;min-width:0;font-size:.72rem;line-height:1.4;color:var(--sub)}
+#logsGroup .logwho{flex:0 1 auto;max-width:56%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#logsGroup .logip{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+#logsGroup .logip:hover{color:var(--accent)}
+#logsGroup .logsum{display:flex;flex-wrap:wrap;align-items:center;gap:.28rem;padding:.1rem 0 0}
+#logsGroup .lsum{color:var(--sub);font-size:.74rem;margin-right:.1rem}
+#logsGroup .lchip{background:transparent;border:1px solid var(--line);color:var(--sub);font-size:.72rem;padding:.14rem .48rem;border-radius:99px;font-family:inherit;line-height:1.4}
+#logsGroup .lchip:hover{background:var(--hover);color:var(--txt);filter:none}
+#logsGroup .lchip.on{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent);font-weight:600}
+#logsGroup .loglist{gap:.28rem}
+/* 系统日志：级别胶囊 + 内容两行，点一行复制原文 */
+#logsGroup .sysrow{cursor:copy}
+#logsGroup .sysrow:hover{border-color:var(--accent-line);background:var(--hover)}
+#logsGroup .sysmsg{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;word-break:break-word;color:var(--txt);font-size:.8rem;line-height:1.45}
+#logsGroup .lsrc{flex:none;font-size:.68rem;color:var(--sub);border:1px solid var(--line);border-radius:99px;padding:.02rem .42rem;line-height:1.4}
+#logsGroup .lchip.lvl{font-size:.66rem;padding:.02rem .4rem;border-radius:.32rem;line-height:1.4;font-weight:600}
+#logsGroup .lchip.lv-error{color:var(--danger);background:var(--danger-soft);border-color:var(--line);border-color:color-mix(in srgb, var(--danger) 38%, transparent)}
+#logsGroup .lchip.lv-warn{color:var(--warn);background:var(--warn-soft);border-color:var(--line);border-color:color-mix(in srgb, var(--warn) 38%, transparent)}
+#logsGroup .lchip.lv-info{color:var(--accent);background:var(--accent-soft);border-color:var(--line);border-color:color-mix(in srgb, var(--accent) 32%, transparent)}
+#logsGroup .lchip.lv-error.on{background:var(--danger-soft);border-color:var(--danger);color:var(--danger)}
+#logsGroup .lchip.lv-warn.on{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
+#logsGroup .lchip.lv-info.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+/* 手机上工具栏压成一行：角色提示收进底部说明，别把「刷新」挤到第二行 */
+@media (max-width:640px){
+  #logsGroup .logtop{flex-wrap:nowrap;gap:.35rem}
+  #logsGroup .logtop .logrole{display:none}
+  #logsGroup .log-kinds button{padding-inline:.5rem;font-size:.78rem}
+  #logsGroup #logReload{padding-inline:.6rem}
+}
+.ovwgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem}
+.ovwcell{display:flex;flex-direction:column;gap:.12rem;background:var(--card);border:1px solid var(--line2);border-radius:.55rem;padding:.5rem .6rem;min-width:0}
+.ovwk{font-size:.72rem;color:var(--sub)}
+.ovwv{font-size:.84rem;color:var(--txt);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ovwacts{display:flex;flex-wrap:wrap;gap:.4rem}
   .dlabel{font-size:.84rem;letter-spacing:.1em;color:var(--sub);font-weight:600}
   .ditem{display:flex;align-items:center;gap:.6rem;font-size:.97rem;flex-wrap:wrap}
   .dk{color:var(--sub);font-size:.95rem;flex:none;min-width:4.6rem}
@@ -1317,7 +1371,7 @@
   .logbox{margin:.15rem 0 0;padding:.75rem .85rem;border:1px solid var(--line);border-radius:.6rem;background:var(--card2);color:var(--txt);font-family:ui-monospace,Consolas,monospace;font-size:.76rem;line-height:1.65;max-height:24rem;overflow:auto;white-space:pre-wrap;word-break:break-all}
   .logsum{padding:.45rem .15rem .1rem;color:var(--sub);font-size:.78rem;line-height:1.5}
   .loglist{display:flex;flex-direction:column;gap:.45rem;max-height:26rem;overflow:auto;padding:.1rem 0 .2rem}
-  .logrow{display:grid;grid-template-columns:4.1rem 4.2rem minmax(0,1fr);gap:.45rem;align-items:start;padding:.55rem .65rem;border:1px solid var(--line);border-radius:.6rem;background:var(--card2)}
+  .logrow{display:grid;grid-template-columns:4.1rem 4.2rem minmax(0,1fr);gap:.45rem;align-items:start;padding:.55rem .65rem;border:1px solid var(--line2);border-radius:.6rem;background:var(--card)}
   .logtime{color:var(--sub);font-family:ui-monospace,Consolas,monospace;font-size:.72rem;line-height:1.45;padding-top:.12rem;white-space:nowrap}
   .logact{display:inline-flex;align-items:center;justify-content:center;min-height:1.45rem;padding:0 .35rem;border-radius:.35rem;font-size:.72rem;font-weight:600;line-height:1.35;white-space:nowrap;background:var(--hover);color:var(--sub)}
   .logact.act-login{background:rgba(90,160,255,.14);color:#8ec0ff}

@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261211a';
+  const V = '20261211c';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -792,10 +792,10 @@ function paintMeAccount() {
       chip.hidden = true;
     }
   }
-
+  const edit = $('#meEditProfile');
   if (edit) edit.style.display = (ME_ROLE && ME_ROLE !== 'guest') ? '' : 'none';
-  // 没登录时「退出登录」和「登录」结果是同一件事，看着像两个重复按钮：
-  // 未登录只留「登录」，登录后按钮改叫「切换账号」，这时才出现「退出登录」。
+  // 「切换账号」和「退出登录」都是跳登录页，摆两个等于重复；只留一个入口：
+  // 没登录叫「登录」，登录后叫「切换 / 退出账号」，退出动作放在登录页里。
   const logged = !!ME_ROLE && ME_ROLE !== 'guest';
   const loginBtn = $('#meLogin');
   if (loginBtn) {
@@ -1477,7 +1477,14 @@ try {
 } catch (e) { /* 忽略 */ }
 let pTipV = null, pTipHls = null, pTipBusy = false, pTipLast = -99, pTipOk = true;
 let pTipPending = null, pTipBucket = -1, pTipTimer = null, pWarmT = null;
+let pTipHover = false, pTipPc = '';
 const pTipCache = new Map();
+const pTipBad = new Map();
+// 预览面板：没抓到画面时只留时间，不要挂一块黑框
+function tipFrame(has) {
+  const tip = $('#pTip');
+  if (tip) tip.classList.toggle('noframe', has !== true);
+}
 let pHideT = null, pDrag = false, pPosAt = 0, pRecAt = 0, pCurItem = null, pSwitchAt = 0;
 let pIntroData = null, pIntroKey = '', pIntroPollT = null, pOutroDonePc = '';
 // 自动片头/片尾识别当前不可靠，先整体停用：不请求识别、不自动跳、不显示跳过入口。
@@ -2151,8 +2158,8 @@ function startDirect(pc) {
   const pcE = encodeURIComponent(pc);
   const q = pDirectQ ? '&q=' + encodeURIComponent(pDirectQ) : '';
   const t = Date.now();
-  // 外网：先问边缘（Worker 直签，完全不经本机），2~3 秒内拿不到再回本机签，
-  // 最后再让本机重试一次。本机那条跨境隧道丢包时，用户才不会一上来就干等。
+  // 外网：先问边缘（Worker 直签，完全不经家里电脑），2~3 秒内拿不到再回家里签，
+  // 最后再让家里重试一次。家里那条跨境隧道丢包时，用户才不会一上来就干等。
   const eb = String(window.EDGE_BASE || '');
   const remote = window.IS_LOCAL === false;
   let edgeBadAt = 0;
@@ -2194,7 +2201,7 @@ function tryDirectNext() {
   } catch (e) { /* 忽略 */ }
   clearTimeout(pWatchdog);
   // 边缘这条线是「Cloudflare 边缘再回 115 取地址」，跨境两跳，实测稳定在 5~7 秒，
-  // 3.5 秒必然判超时，一判超时就退回本机代理——4K 立刻卡成幻灯片。
+  // 3.5 秒必然判超时，一判超时就退回家里代理——4K 立刻卡成幻灯片。
   // 这里给边缘 8 秒；站内那条只要 4 秒（本地直取，正常不到 1 秒）。
   // 拉黑也改成「连续两次」才记，单次抖动不算数。
   const isEdgeCand = /^https:\/\//.test(pCurM3u8);
@@ -2287,13 +2294,13 @@ function startSlowUI() {
       return;
     }
     if (el >= 10 && !window.__pTsHint) {
-      // 十秒还没画面：多半是不在同一网络、只能走外网慢路。别让人干等，直接给安装包。
+      // 十秒还没画面：多半是人不在家、又在走外网这条慢路。别让人干等，直接给安装包。
       window.__pTsHint = true;
       const tip = $('#pSlowTs'), dl = $('#pSlowDl');
       if (tip && dl) {
         const android = /Android/i.test(navigator.userAgent || '');
         dl.href = android ? 'https://tailscale.com/download/android' : 'https://tailscale.com/download/windows';
-        dl.setAttribute('download', android ? 'tailscale-android.apk' : 'tailscale-setup.exe');
+if (dl.hasAttribute('download')) dl.removeAttribute('download');
         tip.style.display = 'block';
       }
     }
@@ -2633,7 +2640,7 @@ function attachHls(pc) {
   const v = PV();
   try { v.setAttribute('crossorigin', 'anonymous'); } catch (e) { /* 忽略 */ }
   // 外网一律走边缘线路：主列表、子列表、分片全由 Worker 转发，
-  // 不经过本机、也不占本地上行。本机那条跨境隧道丢包时，外面才不会一直转圈。
+  // 不经过家里电脑、也不占家里上行。家里那条跨境隧道丢包时，外面才不会一直转圈。
   // 本机/局域网/Tailscale 直接用本机代理（0.002s），不必绕边缘。
   const hn = location.hostname;
   const privateHost = hn === '127.0.0.1' || hn === 'localhost'
@@ -2947,6 +2954,9 @@ async function playItem(id, dir, title, opt) {
 // ---- 事件绑定 ----
 (() => {
   const v = $('#pv');
+  // 细条靠提示文字的实际底边定位：文字换行、字号变大、手机窄屏都不会被压住。
+  // 以前写死 translate(-50%,3.95rem)，大屏上文字起始位置是 2.55rem、两行就顶到 4.8rem，
+  // 细条正好横穿字面，看着像把提示划掉了。
   const placeLoadBar = () => {
     const bar = $('#pLoadBar'), msg = $('#pMsg');
     if (!bar || !msg) return;
@@ -2998,7 +3008,7 @@ async function playItem(id, dir, title, opt) {
       if (bar) { bar.classList.remove('on'); cancelAnimationFrame(barRaf); barRaf = 0; }
     }
   };
-
+  let pFrameNeed = false;
   let pFrameToken = 0;
   // 真正「出画面」才收加载态。playing 只代表播放时钟开始走，
   // 不代表浏览器已经把第一帧解码到屏幕上；手机上经常 playing 之后
@@ -4084,6 +4094,7 @@ function hashHue(s) {
         const again = img.cloneNode(false);
         again.removeAttribute('style');
         again.setAttribute('src', src0 + (src0.indexOf('?') >= 0 ? '&' : '?') + '_r=' + Date.now());
+        again.addEventListener('load', () => { if (again.parentNode) again.classList.remove('lazy-wait'); });
         if (ph.parentNode) ph.parentNode.replaceChild(again, ph);
       };
     } else if (retry) retry.remove();
@@ -4334,6 +4345,7 @@ document.addEventListener('input', (e) => {
   if (el && el.classList && el.classList.contains('bad')) fieldErr(el, '');
 }, true);
 
+
 // 通用确认框：返回 Promise<boolean>
 function confirmBox({ title, rows = [], samples = [], note = '', okText = '确认' }) {
   return new Promise((resolve) => {
@@ -4445,6 +4457,7 @@ function openSet() {
   // 设置里那些「安全日志 / 重复检测」改成打开抽屉时才拉，首屏不再为它们发请求
   // 每一项单独兜住：某一块没权限或接口挂了，不该把整个设置抽屉带崩（尤其每日热门的时间）
   drawSetInfo();
+  if (CUR_SEC === 'ovw') { paintOverview(); setTimeout(paintOverview, 800); }
   const usersP = loadUsers();
   if (window.IS_OWNER) {
     loadDaily();
@@ -4547,7 +4560,7 @@ function drawCodeBackup(o) {
   const st = $('#codeBackupState');
   if (st) {
     if (!o.cliReady) st.textContent = '上传组件缺失（tools/115driver）';
-    else if (o.cliReady === false) st.textContent = '未检测到 115driver（tools/115driver/115driver.exe），无法上传整包';
+    else if (!o.deployReady) st.textContent = '缺少一键部署 exe，需要重新打包';
     else if (o.busy) st.textContent = '正在打包上传…';
     else if (o.lastOk) st.textContent = '上次成功 · ' + (o.lastFile || '') + (o.lastAt ? ' · ' + codeBackupTime(o.lastAt) : '');
     else if (o.lastMsg) st.textContent = '上次失败：' + o.lastMsg;
@@ -4642,6 +4655,7 @@ async function loadStorage() {
     ['storageTotal', 'offsiteState', 'codeBackupState'].forEach((id) => set(id, '读取失败'));
   }
 }
+
 /* ---------------- 网盘目录：影视库根目录 / 云下载目录 ----------------
  * 别人的 115 目录名不一定叫「影视库」「云下载」，这里让人自己选；
  * 没选过就按默认名字找，选了以后立刻按新目录读库。 */
@@ -4964,7 +4978,7 @@ async function loadAccess() {
   try {
     const s = await getAuthState();
     // 本机 = 同一个 Wi-Fi 里直连；远程（隧道/外网）就按低码率起播。
-    // Tailscale 只有在双方 P2P 直连时才接近局域网；当前本机到服务器常常落到
+    // Tailscale 只有在双方 P2P 直连时才接近局域网；当前家里到服务器常常落到
     // 洛杉矶/纽伦堡中继，再按“本地”抢 4K 会一直停在 0:00。所以 tailscale
     // 一律按远程慢链路处理，先出画面、再交给 ABR 升档。
     window.IS_LOCAL = s.scope === 'local' || s.scope === 'lan';
@@ -5256,63 +5270,82 @@ $('#edgeCookie').onclick = async () => {
 };
 
 /* ---------------- 设置分区导航 ---------------- */
-let CUR_SEC = 'basic';
+// 一级分区：概览 / 媒体库 / 找片与刮削 / 账号与权限 / 访问与安全 / 日志
+// 日志不再藏进「高级设置」，账号筛选（看全部 / 看某个号）就在日志页第一行
+const SET_SECS = ['ovw', 'lib', 'media', 'acct', 'acc', 'logs'];
+const SET_SEC_OLD = { basic: 'ovw', media: 'media', acct: 'acct', adv: 'acc', net: 'acc', tools: 'logs', logs: 'logs' };
+let CUR_SEC = 'ovw';
 try {
   const last = localStorage.getItem('wb-set-sec');
-  if (['basic', 'media', 'acct', 'adv', 'net', 'tools', 'logs'].includes(last)) {
-    // 旧版本把网络/工具/日志拆成独立标签，现在统一收进「高级设置」
-    CUR_SEC = ['net', 'tools', 'logs'].includes(last) ? 'adv' : last;
-  }
+  if (last) CUR_SEC = SET_SECS.includes(last) ? last : (SET_SEC_OLD[last] || 'ovw');
 } catch (e) { /* 忽略 */ }
+function paintOverview() {
+  const pick = (id) => { const el = $(id); return el ? (el.textContent || '').trim() : ''; };
+  const set = (id, v) => { const el = $(id); if (el && v) el.textContent = v; };
+  set('ovw115', pick('d115txt'));
+  const cache = pick('storageTotal');
+  set('ovwCache', cache && cache !== '读取中…' ? cache : '—');
+}
 function applySetSec() {
-  if (!['basic', 'media', 'acct', 'adv', 'net', 'tools', 'logs'].includes(CUR_SEC)) CUR_SEC = 'basic';
+  if (!SET_SECS.includes(CUR_SEC)) CUR_SEC = 'ovw';
   // 没有权限的分区连标签都不显示，避免“点进去全是空的”或看到不该看的系统项。
   const canSee = {
-    basic: true,
+    ovw: true,
+    lib: !!window.IS_OWNER,
     media: !!window.IS_OWNER,
     acct: !!window.IS_OWNER,
-    adv: !!(window.IS_OWNER || window.IS_ADMIN),
-    net: !!window.IS_OWNER,
-    tools: !!window.IS_ADMIN,
+    acc: !!window.IS_OWNER,
     logs: !!window.IS_ADMIN,
   };
-  if (!canSee[CUR_SEC]) CUR_SEC = window.IS_ADMIN ? 'adv' : 'basic';
-  document.querySelectorAll('#setNav button').forEach((b) => {
-    if (!b.dataset.sec) return; // 日志切换那两颗按钮挂在这一行，但不是分区，别被藏掉
+  if (!canSee[CUR_SEC]) CUR_SEC = window.IS_ADMIN ? 'logs' : 'ovw';
+  document.querySelectorAll('#setNav button[data-sec]').forEach((b) => {
     b.style.display = canSee[b.dataset.sec] ? '' : 'none';
     b.classList.toggle('on', b.dataset.sec === CUR_SEC);
   });
   document.querySelectorAll('.dbody > .dgroup[data-sec]').forEach((g) => {
     const noAdmin = g.getAttribute('data-noAdmin') === '1' && !window.IS_ADMIN;
     const noOwner = g.getAttribute('data-noOwner') === '1' && !window.IS_OWNER;
-    // 高级设置是一个入口，里面同时展开网络、工具、日志三组；不再让它们各占一个主标签。
-    const inAdv = CUR_SEC === 'adv' && ['net', 'tools', 'logs'].includes(g.dataset.sec);
-    g.style.display = ((g.dataset.sec === CUR_SEC || inAdv) && !noAdmin && !noOwner) ? '' : 'none';
+    g.style.display = ((g.dataset.sec === CUR_SEC) && !noAdmin && !noOwner) ? '' : 'none';
     g.querySelectorAll('[data-noOwner]').forEach((el) => {
       el.style.display = window.IS_OWNER ? '' : 'none';
     });
   });
   try { localStorage.setItem('wb-set-sec', CUR_SEC); } catch (e) {}
-  // 日志类型切换放进了标签行：只有「高级设置」展开、而且能看日志（管理员）时才露出来
+  // 账号日志 / 系统日志的切换放在「日志」页里面，不再挂在标签行上
   const lk = $('#logKinds');
   if (lk) {
-    lk.hidden = !(CUR_SEC === 'adv' && canSee.logs);
+    lk.hidden = !(CUR_SEC === 'logs' && canSee.logs);
     const sysTab = $('#logSysTab');
     if (sysTab) sysTab.style.display = window.IS_OWNER ? '' : 'none';
   }
   paintTabPills();
+  // 概览里的「日志 / 运行统计 / 源健康」是管理员才有的排查入口，普通成员不显示
+  document.querySelectorAll('#ovwGroup [data-jump]').forEach((b) => {
+    b.style.display = window.IS_ADMIN ? '' : 'none';
+  });
+  if (CUR_SEC === 'ovw') paintOverview();
 }
 function setSec(sec, focusSel) {
-  // 老代码/深链如果还在传 net/tools/logs，统一落到高级设置入口
-  if (['net', 'tools', 'logs'].includes(sec)) sec = 'adv';
-  if (!['basic', 'media', 'acct', 'adv'].includes(sec)) return;
+  // 老的深链还在传 basic/adv/net/tools，统一换算到新分区
+  if (SET_SEC_OLD[sec]) sec = SET_SEC_OLD[sec];
+  if (!SET_SECS.includes(sec)) return;
   CUR_SEC = sec; applySetSec();
   const groups = [...document.querySelectorAll('.dbody > .dgroup[data-sec]')].filter((g) => g.style.display !== 'none');
   replayPaneSwap(groups[0]);
   const body = document.querySelector('.dbody'); if (body) body.scrollTop = 0;
-  if (sec === 'adv') { loadTools(); loadLogs(); }
+  if (sec === 'logs') { loadTools(); loadLogs(); }
+  if (sec === 'acc') loadAccess();
+  if (sec === 'ovw') paintOverview();
   if (focusSel) setTimeout(() => { const el = $(focusSel); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
 }
+// 概览里的「看日志 / 运行统计 / 源健康」：切到日志分区再滚到对应卡片
+document.querySelectorAll('#ovwGroup [data-jump]').forEach((b) => {
+  b.onclick = () => {
+    const target = b.dataset.jump === 'logs-src' ? '#srcHealth' : (b.dataset.jump === 'logs-diagnose' ? '#toolsGroup' : '#logsGroup');
+    setSec('logs');
+    setTimeout(() => { const el = $(target); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120);
+  };
+});
 $('#setNav').onclick = (e) => { const b = e.target.closest('button[data-sec]'); if (b) setSec(b.dataset.sec); };
 applySetSec();
 
@@ -5328,8 +5361,8 @@ async function refreshPending(state, force) {
   window.IS_OWNER = isOwner;
   window.ME_ID = (s && s.user && s.user.id) || '';
   document.body.dataset.owner = window.IS_OWNER ? '1' : '0';
-  if (!window.IS_ADMIN && CUR_SEC === 'logs') CUR_SEC = 'basic';
-  if (!window.IS_OWNER && CUR_SEC === 'acct') CUR_SEC = window.IS_ADMIN ? 'logs' : 'basic';
+  if (!window.IS_ADMIN && CUR_SEC === 'logs') CUR_SEC = 'ovw';
+  if (!window.IS_OWNER && ['lib', 'media', 'acct', 'acc'].includes(CUR_SEC)) CUR_SEC = window.IS_ADMIN ? 'logs' : 'ovw';
   const logNav = $('#navLogs');
   if (logNav) logNav.style.display = window.IS_ADMIN ? '' : 'none';
   // 非管理员一开始就不该看到审批区（不用等他打开设置才纠正）
@@ -5406,7 +5439,7 @@ $('#nuCreate').onclick = async () => {
     fieldErr($('#nuName'), name ? '' : '称呼要填，家里人认得出就行');
     fieldErr($('#nuPhone'), phone ? '' : '手机号要填，这是登录名');
     fieldErr($('#nuPass'), password ? '' : '登录密码要填，至少 6 位');
-    $('#nuName').focus();
+  $('#nuName').focus();
     toast('还有没填的，看框下面');
     return;
   }
@@ -5468,6 +5501,12 @@ function renderUsers() {
 }
 let LOG_KIND = 'account';
 let LOG_LIMIT = 160;
+// 日志列表缓存 + 类型筛选（点「播放 20」这种小胶囊就只看播放）
+let LOG_ROWS = [];
+let LOG_FILTER = '';
+// 系统日志：解析成行 + 按级别筛选（错误置顶）
+let SYS_ROWS = [];
+let SYS_FILTER = '';
 const LOG_ACTIONS = {
   login: '登录', 'login:admin': '管理员登录', logout: '退出登录', register: '注册申请',
   'admin:create': '创建账号', 'admin:approve': '通过申请', 'admin:reject': '拒绝申请',
@@ -5482,6 +5521,8 @@ const LOG_ACTIONS = {
 function logActionName(a) {
   const s = String(a || '');
   if (LOG_ACTIONS[s]) return LOG_ACTIONS[s];
+  if (s === 'star') return '收藏';
+  if (s === 'unstar') return '取消收藏';
   if (s.startsWith('admin:')) return '账号操作';
   return s || '—';
 }
@@ -5515,9 +5556,34 @@ function localizeLogLine(line) {
   if (typeof line !== 'string') return String(line || '');
   return line.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, (m) => logTime(m));
 }
-function logRowNode(x, allAccounts) {
+function logShortDetail(s) {
+  let t = String(s || '').trim();
+  t = t.replace(/\.(mp4|mkv|avi|ts|mov|rmvb|flv|wmv|m2ts|iso)$/i, '');
+  // 「剧名 · 文件名」只留剧名，集号从文件名补进来，别把片名写两遍
+  const cut = t.indexOf(' · ');
+  if (cut > 0) {
+    const a = t.slice(0, cut).trim();
+    const b = t.slice(cut + 3).trim();
+    const ep = (b.match(/S\d{1,2}\s*E\d{1,3}/i) || b.match(/第\s*\d+\s*[集话期]/) || [])[0] || '';
+    if (!ep) return a;
+    const epClean = ep.replace(/\s+/g, '');
+    const season = a.match(/S\d{1,2}(\s*E\d{1,3})?/i);
+    if (season) return a.replace(season[0], epClean);
+    return a + ' · ' + epClean;
+  }
+  return t;
+}
+function logShortIp(ip) {
+  const s = String(ip || '');
+  if (!s) return '';
+  if (s.indexOf(':') >= 0) return s.split(':').slice(0, 2).join(':') + '…';
+  return s;
+}
+function logRowNode(x) {
   const row = document.createElement('div');
   row.className = 'logrow';
+  const line1 = document.createElement('div');
+  line1.className = 'logline';
   const time = document.createElement('span');
   time.className = 'logtime';
   time.textContent = logTimeShort(x.at);
@@ -5525,10 +5591,6 @@ function logRowNode(x, allAccounts) {
   const act = document.createElement('span');
   act.className = 'logact act-' + logKind(x.action);
   act.textContent = logActionName(x.action);
-  const body = document.createElement('div');
-  body.className = 'logbody';
-  const main = document.createElement('div');
-  main.className = 'logmain';
   const detail = (() => {
     if (!String(x.action || '').startsWith('login')) return x.detail || logActionName(x.action);
     if (!x.detail || x.detail === '登录成功' || x.detail === x.name) return '登录成功';
@@ -5536,25 +5598,38 @@ function logRowNode(x, allAccounts) {
     if (!x.name && !x.uid) return '登录成功';
     return x.detail;
   })();
-  main.textContent = detail;
-  const meta = document.createElement('div');
-  meta.className = 'logsub';
+  const main = document.createElement('span');
+  main.className = 'logmain';
+  main.textContent = logShortDetail(detail) || logActionName(x.action);
+  main.title = detail;
+  line1.appendChild(time);
+  line1.appendChild(act);
+  line1.appendChild(main);
+
+  const line2 = document.createElement('div');
+  line2.className = 'logsubl';
   const roleName = x.role === 'owner' ? '超级管理员' : (x.role === 'admin' ? '管理员' : (x.role === 'member' ? '普通账号' : ''));
   const oldLoginWho = String(x.action || '').startsWith('login') && x.detail && x.detail !== '登录成功' ? x.detail : '';
   const who = (x.name || x.uid || oldLoginWho) ? (x.name || x.uid || oldLoginWho) + (roleName ? '（' + roleName + '）' : '') : '未知账号';
+  const meta = document.createElement('span');
+  meta.className = 'logwho';
   meta.textContent = who + ' · ' + (x.device || '设备未记录');
-  const place = document.createElement('div');
-  place.className = 'logsub';
-  const bits = [];
-  if (x.geo) bits.push('IP 归属地（参考）：' + x.geo);
-  if (x.ip) bits.push(x.ip);
-  place.textContent = bits.join(' · ') || '位置未记录';
-  body.appendChild(main);
-  body.appendChild(meta);
-  body.appendChild(place);
-  row.appendChild(time);
-  row.appendChild(act);
-  row.appendChild(body);
+  line2.appendChild(meta);
+  const geo = x.geo ? String(x.geo) : '';
+  const ip = logShortIp(x.ip);
+  if (geo || ip) {
+    const place = document.createElement('span');
+    place.className = 'logip';
+    place.textContent = '· ' + [geo, ip].filter(Boolean).join(' · ');
+    place.title = [(x.geo ? 'IP 归属地（参考）：' + x.geo : ''), x.ip || ''].filter(Boolean).join(' · ') + '（点击复制）';
+    place.onclick = () => {
+      const full = [x.geo, x.ip].filter(Boolean).join(' ');
+      if (navigator.clipboard) navigator.clipboard.writeText(full).then(() => toast('已复制：' + full)).catch(() => {});
+    };
+    line2.appendChild(place);
+  }
+  row.appendChild(line1);
+  row.appendChild(line2);
   return row;
 }
 function logSummaryText(rows) {
@@ -5570,21 +5645,154 @@ function logSummaryText(rows) {
   const parts = labels.filter(([k]) => counts[k]).map(([k, n]) => n + ' ' + counts[k]);
   return '共 ' + (rows || []).length + ' 条' + (parts.length ? ' · ' + parts.join(' · ') : '');
 }
+function logSummaryHtml(rows) {
+  const counts = {};
+  (rows || []).forEach((x) => {
+    const k = logKind(x.action);
+    counts[k] = (counts[k] || 0) + 1;
+  });
+  const labels = [
+    ['login', '登录'], ['search', '搜索'], ['play', '播放'], ['download', '下载'],
+    ['star', '收藏'], ['trash', '删除'], ['settings', '改设置'], ['admin', '账号操作'],
+  ];
+  let h = '<span class="lsum">共 ' + (rows || []).length + ' 条</span>';
+  h += '<button type="button" class="lchip' + (LOG_FILTER ? '' : ' on') + '" data-k="">全部</button>';
+  for (const [k, name] of labels) {
+    if (!counts[k]) continue;
+    h += '<button type="button" class="lchip' + (LOG_FILTER === k ? ' on' : '') + '" data-k="' + k + '">' + name + ' ' + counts[k] + '</button>';
+  }
+  return h;
+}
 function renderAccountLogs(rows) {
   const list = $('#logList');
   const sum = $('#logSummary');
   if (!list) return;
+  LOG_ROWS = rows || [];
+  const view = LOG_FILTER ? LOG_ROWS.filter((x) => logKind(x.action) === LOG_FILTER) : LOG_ROWS;
   list.innerHTML = '';
-  const all = !($('#logUser') && $('#logUser').value);
-  if (!rows.length) {
+  if (!view.length) {
     const empty = document.createElement('div');
     empty.className = 'logempty';
-    empty.textContent = '这个范围还没有账号动作。新的搜索、播放、下载、收藏、删除、改设置会记在这里。';
+    empty.textContent = LOG_ROWS.length
+      ? '这个类型暂时没有记录，点上面的「全部」看所有动作。'
+      : '这个范围还没有账号动作。新的搜索、播放、下载、收藏、删除、改设置会记在这里。';
     list.appendChild(empty);
   } else {
-    rows.forEach((x) => list.appendChild(logRowNode(x, all)));
+    view.forEach((x) => list.appendChild(logRowNode(x)));
   }
-  if (sum) sum.textContent = logSummaryText(rows);
+  if (sum) sum.innerHTML = LOG_ROWS.length ? logSummaryHtml(LOG_ROWS) : '';
+}
+// ---- 系统日志：把每组纯文本行解析成「级别 + 来源 + 内容」 ----
+const SYS_LEVELS = [['error', '错误'], ['warn', '警告'], ['info', '信息']];
+function sysLevelName(k) {
+  const hit = SYS_LEVELS.find(([v]) => v === k);
+  return hit ? hit[1] : '信息';
+}
+function sysLevelGuess(text, key) {
+  if (key === 'err' || key === 'tunnelErr') return 'error';
+  const t = String(text || '');
+  if (/(^|[^\w])(ERROR|FATAL|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EADDRINUSE|EACCES|ENOSPC)([^\w]|$)/i.test(t)) return 'error';
+  if (/(失败|错误|异常|崩溃|报错)/.test(t)) return 'error';
+  if (/(^|[^\w])(WARN|WARNING)([^\w]|$)/i.test(t)) return 'warn';
+  if (/(警告|超时|重试|断开|连不上)/.test(t)) return 'warn';
+  return 'info';
+}
+function parseSysLine(raw, g) {
+  let text = String(raw || '').replace(/\u001b\[[0-9;]*m/g, '').replace(/\r/g, '');
+  let at = '';
+  let level = '';
+  const cols = text.split('\t');
+  if (/^\d{4}-\d{2}-\d{2}T/.test(cols[0] || '') && cols.length >= 5) {
+    // 访问日志：时间 / IP / 方法 / 路径 / 状态码 / 耗时
+    at = cols[0];
+    const st = Number(cols[4]);
+    text = [cols[2], cols[3]].filter(Boolean).join(' ') + '  ' + cols[4] + (cols[5] ? ' · ' + cols[5] : '');
+    if (cols[1] && cols[1] !== '-') text += ' · ' + cols[1];
+    level = st >= 500 ? 'error' : (st >= 400 ? 'warn' : 'info');
+  } else {
+    const m = text.match(/^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\s*(.*)$/);
+    if (m) { at = m[1]; text = m[2]; }
+  }
+  if (!level) level = sysLevelGuess(text, g.key);
+  return { at, level, msg: text, src: g.name || g.key || '系统', key: g.key || '' };
+}
+function parseSysGroups(groups) {
+  const rows = [];
+  for (const g of (groups || [])) {
+    for (const line of (g.lines || [])) {
+      const s = String(line || '');
+      // 堆栈/续行并到上一条，免得一行一条刷屏
+      if (rows.length && (/^\s+at\s/.test(s) || /^\s{2,}\S/.test(s))) {
+        rows[rows.length - 1].msg += ' ' + s.trim();
+        continue;
+      }
+      if (!s.trim()) continue;
+      rows.push(parseSysLine(s, g));
+    }
+  }
+  return rows;
+}
+function sysRowNode(x) {
+  const row = document.createElement('div');
+  row.className = 'logrow sysrow';
+  const line1 = document.createElement('div');
+  line1.className = 'logline';
+  if (x.at) {
+    const time = document.createElement('span');
+    time.className = 'logtime';
+    time.textContent = logTimeShort(x.at);
+    time.title = logTime(x.at);
+    line1.appendChild(time);
+  }
+  const lv = document.createElement('span');
+  lv.className = 'lchip lvl lv-' + x.level;
+  lv.textContent = sysLevelName(x.level);
+  line1.appendChild(lv);
+  const src = document.createElement('span');
+  src.className = 'lsrc';
+  src.textContent = x.src;
+  line1.appendChild(src);
+  const line2 = document.createElement('div');
+  line2.className = 'logsubl sysmsg';
+  line2.textContent = x.msg;
+  row.title = x.msg + '（点击复制）';
+  row.appendChild(line1);
+  row.appendChild(line2);
+  row.onclick = () => {
+    const full = [x.at ? logTime(x.at) : '', x.src, x.msg].filter(Boolean).join(' ');
+    if (navigator.clipboard) navigator.clipboard.writeText(full).then(() => toast('已复制这行日志')).catch(() => {});
+  };
+  return row;
+}
+function sysSummaryHtml(rows) {
+  const n = (rows || []).length;
+  let h = '<span class="lsum">共 ' + n + ' 行</span>';
+  h += '<button type="button" class="lchip' + (SYS_FILTER ? '' : ' on') + '" data-k="">全部</button>';
+  for (const [k, name] of SYS_LEVELS) {
+    const c = (rows || []).filter((x) => x.level === k).length;
+    if (!c) continue;
+    h += '<button type="button" class="lchip lv-' + k + (SYS_FILTER === k ? ' on' : '') + '" data-k="' + k + '">' + name + ' ' + c + '</button>';
+  }
+  return h;
+}
+function renderSystemLogs(groups) {
+  const list = $('#logList');
+  const sum = $('#logSummary');
+  if (!list) return;
+  if (groups) SYS_ROWS = parseSysGroups(groups);
+  // 错误置顶，其余保持服务端给的「新的在前」
+  const ordered = SYS_ROWS.filter((x) => x.level === 'error').concat(SYS_ROWS.filter((x) => x.level !== 'error'));
+  const view = SYS_FILTER ? ordered.filter((x) => x.level === SYS_FILTER) : ordered;
+  list.innerHTML = '';
+  if (!view.length) {
+    const empty = document.createElement('div');
+    empty.className = 'logempty';
+    empty.textContent = SYS_ROWS.length ? '这一类暂时没有记录，点「全部」看所有行。' : '还没有系统日志。服务跑起来、有请求之后这里就会有内容。';
+    list.appendChild(empty);
+  } else {
+    view.forEach((x) => list.appendChild(sysRowNode(x)));
+  }
+  if (sum) sum.innerHTML = SYS_ROWS.length ? sysSummaryHtml(SYS_ROWS) : '';
 }
 function updateLogUsers() {
   const sel = $('#logUser');
@@ -5604,7 +5812,7 @@ function setLogKind(kind) {
   if (userRow) userRow.style.display = LOG_KIND === 'account' ? '' : 'none';
   const tip = $('#logTip');
   if (tip) tip.textContent = LOG_KIND === 'system'
-    ? '系统日志只有超级管理员能看到；账号日志仍在上一个标签。'
+    ? '系统日志只有超级管理员能看到；错误的行自动顶到最上面，点「错误 / 警告 / 信息」只看某一类，点某一行复制原文。'
     : (window.IS_OWNER
       ? '超级管理员：可看全部账号日志；切到「系统日志」看运行、错误、访问和隧道。IP 归属地只作参考，运营商出口可能显示成别的城市，街道门牌无法从 IP 得到。'
       : '普通管理员只能看账号日志，不能看系统日志；普通账号看不到这个入口。IP 归属地只作参考，街道门牌无法从 IP 得到。');
@@ -5674,16 +5882,11 @@ async function loadLogs() {
       const r = await api('GET', '/api/logs/system?lines=' + LOG_LIMIT);
       if (!r.ok) { box.textContent = r.msg || '读取失败'; return; }
       const groups = r.groups || [];
-      const out = [];
-      for (const g of groups) {
-        out.push('=== ' + g.name + '（' + (g.lines || []).length + ' 条）===');
-        out.push((g.lines || []).length ? (g.lines || []).map(localizeLogLine).join('\n') : '（暂无）');
-        out.push('');
-      }
-      box.textContent = out.join('\n') || '（还没有系统日志）';
-      box.hidden = false;
-      if (list) list.hidden = true;
-      if (sum) sum.hidden = true;
+      box.textContent = '';
+      box.hidden = true;
+      if (sum) sum.hidden = false;
+      if (list) list.hidden = false;
+      renderSystemLogs(groups);
     }
   } catch (e) {
     box.hidden = false;
@@ -5696,10 +5899,24 @@ $('#logKinds').onclick = (e) => {
   const b = e.target.closest('button[data-log]');
   if (!b) return;
   if (b.dataset.log === 'system' && !window.IS_OWNER) return;
+  LOG_FILTER = '';
+  SYS_FILTER = '';
   setLogKind(b.dataset.log);
   loadLogs();
 };
-if ($('#logUser')) $('#logUser').onchange = () => loadLogs();
+// 汇总行做成筛选胶囊：点「播放 20」就只看播放，再点「全部」回来
+if ($('#logSummary')) $('#logSummary').onclick = (e) => {
+  const b = e.target.closest('button[data-k]');
+  if (!b) return;
+  if (LOG_KIND === 'system') {
+    SYS_FILTER = b.dataset.k || '';
+    renderSystemLogs();
+    return;
+  }
+  LOG_FILTER = b.dataset.k || '';
+  renderAccountLogs(LOG_ROWS);
+};
+if ($('#logUser')) $('#logUser').onchange = () => { LOG_FILTER = ''; loadLogs(); };
 if ($('#logReload')) $('#logReload').onclick = () => loadLogs();
 if ($('#logLines')) $('#logLines').onchange = () => {
   LOG_LIMIT = Math.max(20, Math.min(300, Number($('#logLines').value) || 160));
@@ -6230,6 +6447,7 @@ function paintD115(ok) {
     btn.style.color = 'var(--sub)';
     btn.title = '暂时读不到 115 状态，点一下看账号详情';
   }
+  if (CUR_SEC === 'ovw') paintOverview();
 }
 // 已登录 → 去账号分区看详情；已掉线 → 直接扫码；还没结果 → 点一下当场重查（不再点了没反应）
 $('#d115').onclick = () => {
@@ -8704,7 +8922,7 @@ async function loadLibrary(fresh, silentBg) {
   }
   if (!LIB) $('#library').innerHTML = '<div class="empty">正在加载影视库…</div>';
   if (fresh && !silentBg && !libSyncOn) libSyncStart();   // 已经在同步中就不重新计时
-  // 只要有快照就先铺满：不管它放了多久，都不让访客/成员对着「正在加载影视库…」等网络。
+  // 只要有快照就先铺满：不管它放了多久，都不让访客/家人对着「正在加载影视库…」等网络。
   // 快照新的（10 分钟内）等 15 秒再后台核对；旧的就在 2 秒后核对一次，
   // 页面这时已经能滚能点了，网慢也只是数据晚一点刷新，不会空白。
   // 以前超过 10 分钟就整库重拉一遍，跨境链路上就是一次 8 秒的白等。
@@ -10083,7 +10301,7 @@ function renderRequests(r) {
   const box = $('#reqList');
   if (!box) return;
   const items = r.items || [];
-  if (!items.length) { box.innerHTML = '<div class="empty">还没有申请；成员想看什么，让他们在这里写片名</div>'; return; }
+  if (!items.length) { box.innerHTML = '<div class="empty">还没有申请；家里人想看什么，让他们在这里写片名</div>'; return; }
   box.innerHTML = items.map((x) => {
     const admin = !!r.admin;
     const acts = [];
@@ -10616,6 +10834,7 @@ $('#meAccounts').onclick = () => {
   openSet();
   setSec('acct', '#secUsers');
 };
+// 退出登录的按钮已并进「切换 / 退出账号」，入口在登录页底部；旧 id 仍兼容，不存在就跳过
 const logoutBtn2 = $('#meLogout2');
 if (logoutBtn2) logoutBtn2.onclick = async () => {
   if (!confirm('退出登录？下次要用手机号和密码重新登录。')) return;
@@ -10688,7 +10907,7 @@ window.addEventListener('scroll', () => { if (appHeader) appHeader.classList.tog
 /* ---- 首屏：只做「看片」必须的三件事，并行发出去，互不等待 ----
    以前是 loadStatus → loadQueue → loadSettings().then(loadLibrary).then(loadDup)
    再叠 8 个次要接口，远程链路上光「读状态」就转半天。 */
-loadProgress();      // 当前账号的「继续观看 / 最近观看」
+loadProgress();      // 我自己这个账号的「继续观看 / 最近观看」
 loadLibrary();       // 影片列表（服务端落盘缓存，秒回）
 loadSettings();      // 外观 / 容量，不阻塞列表
 loadMe();            // 当前账号名
@@ -10928,7 +11147,7 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
 
 
 
-/* 顶栏「远程看」入口：给成员看的连接说明，地址从 /api/net 现取，不写死 */
+/* 顶栏「远程看」入口：给家人看的连接说明，地址从 /api/net 现取，不写死 */
 (function tsGuide() {
   const btn = $('#tsBtn'), panel = $('#tsPanel'), mask = $('#tsMask'), el = $('#tsAddr');
   if (!btn || !panel) return;
@@ -10981,6 +11200,14 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
   const cp = $('#tsCopy'); if (cp) cp.addEventListener('click', () => {
     const v = addr || (el ? el.textContent : '');
     copyText(v, '已复制地址：' + v);
+  });
+  const cu = $('#tsCopyUser'); if (cu) cu.addEventListener('click', () => {
+    const v = ($('#tsUser') && $('#tsUser').textContent || '').trim();
+    if (v) copyText(v, '已复制账号：' + v);
+  });
+  const cw = $('#tsCopyPwd'); if (cw) cw.addEventListener('click', () => {
+    const v = ($('#tsPwd') && $('#tsPwd').textContent || '').trim();
+    if (v) copyText(v, '已复制密码，粘到密码栏就行');
   });
   const op = $('#tsOpen'); if (op) op.addEventListener('click', () => { if (addr) location.href = addr; });
   document.addEventListener('click', (e) => {
@@ -11087,6 +11314,7 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
     e.preventDefault();
   });
 })();
+
 
 /* 控制条真实高度交给 CSS：字幕靠它让位，换字号/换机型都不会压上去 */
 (function pctlHeightVar() {
