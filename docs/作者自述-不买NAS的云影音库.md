@@ -27,9 +27,15 @@
 4、第一次用，打开 `http://127.0.0.1:7788/setup.html` 登录资源站，按页面提示填账号密码、按顺序点图里的字。
 5、打开「影视库」，先点「刷新」读网盘目录；没海报就点「🖼 刮削」，后台慢慢补，不用守着。
 
-界面截图（演示数据，不含真实账号和片库）：
+界面截图（作者本机真实运行，账号、域名等个人信息已隐去）：
 
-![海报墙](screenshots/poster-wall.png)
+![影视库海报墙](screenshots/library.jpg)
+
+![全网找片](screenshots/search.jpg)
+
+![网页播放](screenshots/player.jpg)
+
+![手机端](screenshots/mobile.jpg)
 
 ![容量守则设置](screenshots/capacity-rules.png)
 

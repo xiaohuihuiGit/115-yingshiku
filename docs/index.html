@@ -9,7 +9,7 @@
 <meta property="og:title" content="115 影视库助手 · 不买 NAS 的云影音库">
 <meta property="og:description" content="用 115 网盘当硬盘：自动搜片、刮削整理、网页播放、DLNA 投屏，容量守则自动腾空间。零依赖，双击启动。">
 <meta property="og:type" content="website">
-<meta property="og:image" content="screenshots/poster-wall.png">
+<meta property="og:image" content="screenshots/library.jpg">
 <style>
 :root{--bg:#0d0f13;--card:#161a21;--line:#242a34;--text:#e8eaee;--dim:#9aa3b2;--acc:#4f8cff}
 *{box-sizing:border-box}
@@ -33,10 +33,18 @@ h2{font-size:24px;margin:0 0 18px}
 .shot{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
 .shot img{display:block;width:100%;height:auto}
 .cap{color:var(--dim);font-size:13px;padding:10px 14px;border-top:1px solid var(--line)}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.shots figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.shots img{display:block;width:100%;height:auto}
+.shots figure.wide{grid-column:1/-1}
+.shots figcaption{color:var(--dim);font-size:13px;padding:9px 13px;border-top:1px solid var(--line)}
+.phone-shot{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;text-align:center}
+.phone-shot img{display:block;width:auto;max-width:100%;max-height:520px;margin:0 auto}
+.phone-shot figcaption{color:var(--dim);font-size:13px;padding:9px 13px;border-top:1px solid var(--line);text-align:center}
 ul.plain{margin:0;padding-left:20px;color:var(--dim)}
 ul.plain li{margin:6px 0}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media(max-width:720px){.two{grid-template-columns:1fr}h1{font-size:30px}header{padding:48px 0 28px}}
+@media(max-width:720px){.two,.shots{grid-template-columns:1fr}h1{font-size:30px}header{padding:48px 0 28px}}
 footer{padding:36px 0 56px;color:var(--dim);font-size:14px;text-align:center;border-top:1px solid var(--line);margin-top:24px}
 code{background:#20262f;border-radius:6px;padding:2px 6px;font-size:.92em}
 </style>
@@ -55,10 +63,12 @@ code{background:#20262f;border-radius:6px;padding:2px 6px;font-size:.92em}
 
 <main class="wrap">
   <section>
-    <div class="shot">
-      <img src="screenshots/poster-wall.png" alt="海报墙界面，演示数据" loading="lazy">
-      <div class="cap">海报墙 · 演示数据，不含真实账号与片库</div>
+    <div class="shots">
+      <figure><img src="screenshots/library.jpg" alt="115 网盘影视库海报墙：豆瓣评分、电影 / 剧集 / 动画 / 4K 原盘分类、每部占用空间" loading="lazy"><figcaption>影视库海报墙：豆瓣评分、分类、占用空间一眼看清</figcaption></figure>
+      <figure><img src="screenshots/search.jpg" alt="全网找片：多个资源站的磁力结果，标注 4K / 1080P、体积、做种数" loading="lazy"><figcaption>全网找片：多源磁力、体积、做种一眼看清，可一键入库</figcaption></figure>
+      <figure class="wide"><img src="screenshots/player.jpg" alt="网页播放器：4K 片源、字幕、音轨、选集、倍速和投屏" loading="lazy"><figcaption>网页播放：4K 片源、字幕、音轨、选集、倍速、投屏</figcaption></figure>
     </div>
+    <div class="cap" style="border:0;padding:12px 2px 0">截图来自作者本机真实运行，账号、域名等个人信息已隐去。</div>
   </section>
 
   <section>
@@ -70,6 +80,17 @@ code{background:#20262f;border-radius:6px;padding:2px 6px;font-size:.92em}
       <div class="card"><h3>订阅追更</h3><p>在追的剧按间隔去查，只把缺的那几集搬进原文件夹，重复文件和花絮直接清掉。</p></div>
       <div class="card"><h3>网页播放 + 投屏</h3><p>网页播放器带字幕、倍速、切集，支持 DLNA 投到电视；手机连同一 Wi-Fi 就能看。</p></div>
       <div class="card"><h3>手机在外面也能看</h3><p>局域网、Tailscale、Cloudflare Tunnel 三种方式，域名自己买、自己配，仓库里只放占位符。</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>手机上也能看</h2>
+    <div class="two">
+      <div class="card">
+        <p>同一个网址，手机浏览器打开就能用：海报墙、找片、播放、投屏都在，不用装 App。<br><br>
+        在家连同一 Wi-Fi 就能看；出门在外用 Tailscale 或 Cloudflare Tunnel。域名自己买、自己配，仓库里只放占位符，不绑定任何人的域名。</p>
+      </div>
+      <figure class="phone-shot"><img src="screenshots/mobile.jpg" alt="手机浏览器打开 115 影视库海报墙" loading="lazy"><figcaption>手机竖屏：海报墙、分类、找片都能用</figcaption></figure>
     </div>
   </section>
 
