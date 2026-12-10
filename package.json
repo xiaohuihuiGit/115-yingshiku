@@ -19,5 +19,22 @@
   "license": "MIT",
   "engines": {
     "node": ">=18"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaohuihuiGit/115-yingshiku.git"
+  },
+  "bugs": {
+    "url": "https://github.com/xiaohuihuiGit/115-yingshiku/issues"
+  },
+  "keywords": [
+    "115",
+    "115网盘",
+    "影音库",
+    "nas",
+    "dlna",
+    "windows",
+    "portable",
+    "media-library"
+  ]
 }

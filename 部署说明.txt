@@ -1,12 +1,15 @@
-﻿115 影视库 · 部署说明
+﻿115 影视库 · 部署说明（速查卡）
 ========================
+
+完整说明在 README.md，远程访问和域名在 REMOTE.md，版本变更在 CHANGELOG.md。
+这份文件只留最常用的几步，细节以 README 为准。
 
 一、环境
   Node.js 18 或更高（本项目只用 Node 内置模块，不需要 npm install）
   Windows 10/11 双击批处理即可；macOS / Linux 在项目目录执行 node server.js
 
 二、跑起来
-  1) 把整个文件夹解压到任意目录，路径尽量不含空格
+  1) 把整个文件夹解压到任意目录，路径尽量不含中文和空格
   2) 双击「启动.bat」，或在项目目录执行 node server.js
   3) 浏览器打开 http://127.0.0.1:7788
      黑窗口要一直开着，关掉窗口就等于停止服务
@@ -20,7 +23,11 @@
   A. 局域网：手机连同一个 Wi-Fi，打开 http://电脑局域网IP:7788
   B. Tailscale：电脑和手机都装 Tailscale，用 http://100.x.x.x:7788
   C. Cloudflare 隧道：把 cloudflared.exe 放进 tools/，再双击「手机远程访问.bat」
-  三种方式的完整说明见 README.md 与 REMOTE.md。
+  三种方式的完整步骤、自己买域名怎么绑，见 REMOTE.md。
+
+  注意：要让它对公网开放，必须先设访问密码，并且启动服务时带 ALLOW_PUBLIC=1，
+  否则只监听本机/局域网。正确顺序是先设 ALLOW_PUBLIC，再启动「启动.bat」，
+  两段命令在 REMOTE.md 的「方案 B：Cloudflare Tunnel」里。
 
 五、数据放在哪
   data/config    设置（访问密码、源、邮件、刮削、隧道）
@@ -39,3 +46,5 @@
      data/cache 里有缓存，没网也能先显示；新片需要联网抓一次
   Q: 想开机自启
      把 tools\start-service.bat 的快捷方式放进启动文件夹（Win+R 输入 shell:startup）
+  Q: 手机在外面打不开
+     先看 REMOTE.md：局域网 → Tailscale → Cloudflare Tunnel，按顺序试
