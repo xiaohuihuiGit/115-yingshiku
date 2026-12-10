@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=5">
+  <link rel="stylesheet" href="/css/app.css?v=6">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -1086,7 +1086,7 @@
       <div class="pmsg" id="pMsg">正在连接 115…</div>
       <div class="pgest" id="pGest" aria-hidden="true"></div>
       <div class="pslow" id="pSlow">
-        <div>正在自动加速，已等 <b id="pSlowSec">0</b> 秒</div>
+        <div><span id="pSlowHead">正在加载</span>，已等 <b id="pSlowSec">0</b> 秒<span id="pSlowAlt" style="display:block;margin-top:.2em;opacity:.68;font-size:.82em"></span></div>
         <div id="pSlowMsg" style="opacity:.72;font-size:.82em;margin-top:.25em;word-break:break-all"></div>
         <div id="pSlowTs" style="display:none;margin-top:.45rem;font-size:.82em;opacity:.9">走的是外网，装 Tailscale 能快很多：<a id="pSlowDl" href="https://tailscale.com/download/android" target="_blank" rel="noopener" style="color:#7ea6ff;text-decoration:underline">点这下载安装包</a></div>
         <div class="row">
@@ -1120,7 +1120,7 @@
         <button class="pic" id="pPrev" title="上一集（←）" style="display:none">⏮</button>
         <button class="pic" id="pToggle" title="播放 / 暂停（空格）">▶</button>
         <button class="pic" id="pNext" title="下一集（→）" style="display:none">⏭</button>
-        <span class="ptime" id="pTime">0:00 / 0:00</span>
+        <span class="ptime" id="pTime">0:00 / --:--</span>
         <button class="pic" id="pMute" title="静音（M）">🔊</button>
         <input type="range" id="pVol" class="pvol" min="0" max="100" value="100" title="音量">
         <span class="pgrow"></span>
@@ -1196,7 +1196,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=df2fa8d25640" defer></script>
+  <script src="/js/app.build.js?v=8a4a95070902" defer></script>
 </body>
 </html>
 

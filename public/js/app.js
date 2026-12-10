@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261210d';
+  const V = '20261210e';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -1221,7 +1221,8 @@ function revivePlayback() {
   const m = $('#pMsg');
   if (m) { m.onclick = null; m.textContent = '播放器没起来，正在自动重连…'; m.classList.remove('hide', 'err'); }
   const s = $('#pSpin'); if (s) s.classList.add('on');
-  startPlayback(pCurPc, pMode);
+  // 自动重连也算接着等：秒数别倒回 1，不然还是"原地打转"那个观感
+  startPlayback(pCurPc, pMode, true);
   return true;
 }
 
@@ -1318,6 +1319,8 @@ function kickPlay(v) {
 }
 // 秒播直连：direct = 浏览器原生 HLS 直连 115 CDN；proxy = hls.js 经本机/Worker 代理
 let pMode = 'proxy', pDirectQ = directPref(), pPlayAt = 0, pGotMedia = false;
+// 「已等 N 秒」的总起点：自动换线路不重置它，只有重新起播 / 换片 / 断线重连才重置
+let pWaitFrom = 0, pAutoN = 0;
 // 手机 / 平板（触摸优先）走另一套控制条交互：点画面呼出，不自作主张暂停
 const IS_TOUCH = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window);
 let pWasIdle = false;
@@ -1636,13 +1639,16 @@ function syncSeek() {
   $('#pKnob').style.left = pct + '%';
   const b = v.buffered;
   $('#pBuf').style.width = (b && b.length && d ? (b.end(b.length - 1) / d) * 100 : 0) + '%';
-  $('#pTime').textContent = fmtT(v.currentTime) + ' / ' + fmtT(d);
+  // 时长还没读到的时候别显示 0:00 / 0:00，看着像片长为零
+  $('#pTime').textContent = fmtT(v.currentTime) + ' / ' + (isFinite(d) && d > 0 ? fmtT(d) : '--:--');
   $('#pToggle').textContent = v.paused ? '▶' : '⏸';
   $('#pStage').classList.toggle('paused', v.paused);
   // 记忆播放位置（每 5 秒存一次）
   if (pCurPc && d > 60 && v.currentTime > 10 && Date.now() - pPosAt > 5000) {
     pPosAt = Date.now();
-    savePos(pCurPc, v.currentTime);
+    // 差 90 秒就到结尾，当这一集已经看完：把进度清掉。
+    // 不清的话下次再点开这一集，会直接跳到片尾，用户以为「一打开就播完了」。
+    savePos(pCurPc, d - v.currentTime <= 90 ? 0 : v.currentTime);
     // 顺便更新「继续观看」（只写本地，不重画，免得边看边闪）
     if (pCurItem && v.currentTime > 20 && Date.now() - pRecAt > 15000) {
       pRecAt = Date.now();
@@ -1933,14 +1939,24 @@ function loadByPc(pc, title, fromSwitch) {
 }
 
 // ---------- 起播总入口：先试秒播直连，不行自动回退兼容代理 ----------
-function startPlayback(pc, forceMode) {
+function startPlayback(pc, forceMode, auto) {
   if (!pc) return;
   const pcChanged = pCurPc !== pc;
+  // 进来之前画面出过没有：出过再断线重连，算新的一次等待，秒数重新数
+  const wasPlaying = pGotMedia;
   pCurPc = pc;
   // 换集/换片时字幕要重新匹配，不能把上一部的外挂字幕留在画面上
   if (pcChanged) { resetSubs(); loadSubList(pc); }
   pMode = forceMode || preferredMode();
   pGotMedia = false; pRetryDone = false; pPlayAt = Date.now();
+  // 自动换线路只是换个源再起一次，"已等 N 秒"要接着往上数。
+  // 以前这里一律重置，每换一条线就从 1 重数，看着像永远在原地打转。
+  if (pcChanged || wasPlaying || !auto || !pWaitFrom) {
+    pWaitFrom = pPlayAt; pAutoN = 0;
+    window.__pTriedDirect = false;   // 用户重新起播后，「换秒播再试一次」要重新给机会
+  } else {
+    pAutoN += 1;
+  }
   window.__pGaveUp = false;
   window.__pTsHint = false;
   { const tip = $('#pSlowTs'); if (tip) tip.style.display = 'none'; }
@@ -2074,7 +2090,7 @@ function switchPlayMode(m, auto) {
   if (!auto) { setPlayModePref(m); window.__pAutoProxy = false; }
   clearTimeout(pWatchdog);
   try { PV().pause(); } catch (e) { /* 忽略 */ }
-  startPlayback(pCurPc, m);
+  startPlayback(pCurPc, m, !!auto);
   if (!auto) toast('已切换播放线路');
 }
 
@@ -2105,11 +2121,13 @@ function stopSlowUI() {
   const w = $('#pWrap'); if (w) w.classList.remove('slow');
 }
 function startSlowUI() {
+  const prevBox = $('#pSlow');
+  const keep = !!(prevBox && prevBox.classList.contains('on'));   // 自动换线时浮层本来就在，别消失一秒再弹回来
   stopSlowUI();
   const box = $('#pSlow'); if (!box) return;
-  pSlowTimer = setInterval(() => {
+  const tick = () => {
     if (pGotMedia || !$('#player').classList.contains('on')) { stopSlowUI(); return; }
-    const el = Math.round((Date.now() - pPlayAt) / 1000);
+    const el = Math.max(0, Math.round((Date.now() - (pWaitFrom || pPlayAt)) / 1000));
     if (el < 4) return;
     box.classList.add('on');
     // 浮层在屏幕中间，左右切集大圆钮会露在它两边、像乱入的箭头，先藏起来
@@ -2118,6 +2136,9 @@ function startSlowUI() {
     $('#pSpin').classList.remove('on');
     $('#pMsg').classList.add('hide');
     const s = $('#pSlowSec'); if (s) s.textContent = String(el);
+    // 没换过线就别说「自动加速」，换过才说，并把换了几条线写清楚
+    const hd = $('#pSlowHead'); if (hd) hd.textContent = pAutoN > 0 ? '正在自动加速' : '正在加载';
+    const alt = $('#pSlowAlt'); if (alt) alt.textContent = pAutoN > 0 ? '（已换 ' + pAutoN + ' 条线路）' : '';
     // 把底层真实进度/报错写进浮层，别让「正在自动加速」一句话盖掉真正的原因
     const sm = $('#pSlowMsg');
     if (sm) {
@@ -2151,7 +2172,9 @@ function startSlowUI() {
       window.__pGaveUp = true;
       sm.textContent = '这条线路一直没数据，点「重试」或「切换线路」';
     }
-  }, 1000);
+  };
+  pSlowTimer = setInterval(tick, 1000);
+  if (keep) tick();   // 自动换线：浮层留在原处，秒数接着数，不闪
 }
 
 // ---------- 字幕 / 音轨 / 截屏 ----------
