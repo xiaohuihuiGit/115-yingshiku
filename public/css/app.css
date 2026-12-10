@@ -1,5 +1,5 @@
   :root{
-    --wb-css-v:20261210b;
+    --wb-css-v:20261210c;
     --bg:#131417; --card:#1b1c20; --card2:#22242a; --line:#2e3038; --line2:#262831;
     --txt:#eceef3; --sub:#9aa1ad; --accent:#4e9ff0; --accent-soft:#152a41; --accent-line:#25507d;
     --ok:#4bc98c; --ok-soft:#12301f; --warn:#e6a942; --warn-soft:#33260f; --danger:#f0736b; --danger-soft:#3a1d1c;
@@ -1979,3 +1979,32 @@ html[data-theme="light"] header.stuck::before{box-shadow:0 14px 30px -22px rgba(
 #detail .dbox .tag.n{background:transparent;border-color:transparent;color:var(--sub);padding:0 .06rem;font-weight:400}
 #detail .dbox #dTags{gap:.05rem .3rem}
 #detail .dbox #dTags .tag.n+.tag.n::before{content:"·";margin-right:.28rem;color:var(--sub);opacity:.5}
+
+/* ===== 20261210c · 弹窗排版兜底：内容再长也不顶出屏幕，标题和按钮永远看得见 ===== */
+/* 0) 层级：顶栏(z30)和它里面的底部导航都盖在弹窗上面，把弹窗顶掉一截 —— 抬到 500 */
+.modal{z-index:500}
+/* 1) 通用对话框（确认框、扫码框）：内容比屏幕高就从顶上开始、整层可滚；不高还是居中 */
+.modal{align-items:flex-start;overflow-y:auto;overflow-x:hidden}
+.modal > .mbox{margin-block:auto;max-height:calc(100vh - 2rem);max-height:calc(100dvh - 2rem);display:flex;flex-direction:column}
+.modal > .mbox > h3{flex:none}
+.modal > .mbox > .mfoot{flex:none;padding-top:.2rem}
+#mBody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+
+/* 2) 在外面看提示：桌面居中但限高；手机改成底部抽屉，标题固定在上、正文自己滚 */
+.tsh-box{max-height:calc(100vh - 2rem);max-height:calc(100dvh - 2rem);justify-content:flex-start}
+.tsh-box > h3{flex:none;margin:.1rem 0 .75rem}
+.tsh-body{flex:1 1 auto;min-height:0;overflow-y:auto}
+@media (max-width:820px),(pointer:coarse),(max-height:560px){
+  #tsHint{align-items:flex-end;padding:0}
+  #tsHint > .mbox{margin-block:0}
+  #tsHint .tsh-box{max-width:none;width:100%;border-radius:1.1rem 1.1rem 0 0;border-bottom:0;
+    max-height:calc(100vh - 1.2rem);max-height:calc(100dvh - 1.2rem);
+    padding:1.05rem 1.05rem calc(1rem + env(safe-area-inset-bottom))}
+  #tsHint .tsh-body{padding-top:0}
+  #tsHint .tsh-box .mfoot{position:sticky;bottom:0;padding-top:.6rem;background:var(--card)}
+  #tsHint .tsh-box .mfoot button{padding-block:.72rem}
+}
+
+/* 3) 底部动作面板（长按菜单）：条目多时自己滚，别把上面截掉 */
+.asbox{max-height:calc(100vh - 1.5rem);max-height:calc(100dvh - 1.5rem);overflow-y:auto;overscroll-behavior:contain}
+.asheet.asctx .asbox{max-height:calc(100vh - 1.5rem);max-height:calc(100dvh - 1.5rem);overflow-y:auto}
