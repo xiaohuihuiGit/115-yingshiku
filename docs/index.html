@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>115 影视库助手 · 不买 NAS 的云影音库</title>
+<meta name="description" content="115 影视库助手：用 115 网盘当硬盘，不买 NAS、不用 Docker、不用 Emby/Jellyfin，Windows 双击就能跑。自动搜片、离线下载、刮削改名、海报墙、网页播放、DLNA 投屏、容量守则自动腾空间。">
+<meta name="keywords" content="115网盘,115影视库,影音库,NAS平替,不用Docker,Windows便携,DLNA,媒体库,网盘影音">
+<meta property="og:title" content="115 影视库助手 · 不买 NAS 的云影音库">
+<meta property="og:description" content="用 115 网盘当硬盘：自动搜片、刮削整理、网页播放、DLNA 投屏，容量守则自动腾空间。零依赖，双击启动。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="screenshots/poster-wall.png">
+<style>
+:root{--bg:#0d0f13;--card:#161a21;--line:#242a34;--text:#e8eaee;--dim:#9aa3b2;--acc:#4f8cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:960px;margin:0 auto;padding:0 20px}
+header{padding:72px 0 40px;text-align:center}
+h1{font-size:40px;line-height:1.25;margin:0 0 14px;letter-spacing:-.5px}
+.sub{color:var(--dim);font-size:18px;margin:0 auto 28px;max-width:640px}
+.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-block;padding:12px 22px;border-radius:10px;border:1px solid var(--line);color:var(--text);background:var(--card);font-size:15px}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn:hover{text-decoration:none;filter:brightness(1.08)}
+section{padding:36px 0}
+h2{font-size:24px;margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.card h3{margin:0 0 8px;font-size:16px}
+.card p{margin:0;color:var(--dim);font-size:14.5px}
+.shot{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
+.shot img{display:block;width:100%;height:auto}
+.cap{color:var(--dim);font-size:13px;padding:10px 14px;border-top:1px solid var(--line)}
+ul.plain{margin:0;padding-left:20px;color:var(--dim)}
+ul.plain li{margin:6px 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:720px){.two{grid-template-columns:1fr}h1{font-size:30px}header{padding:48px 0 28px}}
+footer{padding:36px 0 56px;color:var(--dim);font-size:14px;text-align:center;border-top:1px solid var(--line);margin-top:24px}
+code{background:#20262f;border-radius:6px;padding:2px 6px;font-size:.92em}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <h1>把 115 网盘变成你的影音库</h1>
+  <p class="sub">不用买 NAS，不用 Docker，不用装 Emby / Jellyfin。解压、装个 Node、双击 <code>启动.bat</code>，115 负责存，整理、刮削、播放、腾空间都在你自己的 Windows 上跑。</p>
+  <div class="btns">
+    <a class="btn primary" href="https://github.com/xiaohuihuiGit/115-yingshiku/releases/latest">下载最新版</a>
+    <a class="btn" href="https://github.com/xiaohuihuiGit/115-yingshiku">GitHub 仓库</a>
+    <a class="btn" href="https://github.com/xiaohuihuiGit/115-yingshiku/blob/main/README.md">使用说明</a>
+    <a class="btn" href="https://github.com/xiaohuihuiGit/115-yingshiku/discussions">讨论区</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section>
+    <div class="shot">
+      <img src="screenshots/poster-wall.png" alt="海报墙界面，演示数据" loading="lazy">
+      <div class="cap">海报墙 · 演示数据，不含真实账号与片库</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>它能替你做什么</h2>
+    <div class="grid">
+      <div class="card"><h3>搜片 → 入库，一条链</h3><p>输入片名，自动找种子、推 115 离线下载、按片名和年份改名、归到电影 / 剧集 / 动画 / 4K 原盘对应目录。</p></div>
+      <div class="card"><h3>刮削和海报墙</h3><p>多源合并海报、评分、简介；海报墙、列表、收藏、继续观看、每个账号各自的进度。</p></div>
+      <div class="card"><h3>容量守则，不会撑爆</h3><p>每天自动入库的那批次日自己清；超过上限按最早入库顺序移进 115 回收站，星标和追更中的目录跳过。</p></div>
+      <div class="card"><h3>订阅追更</h3><p>在追的剧按间隔去查，只把缺的那几集搬进原文件夹，重复文件和花絮直接清掉。</p></div>
+      <div class="card"><h3>网页播放 + 投屏</h3><p>网页播放器带字幕、倍速、切集，支持 DLNA 投到电视；手机连同一 Wi-Fi 就能看。</p></div>
+      <div class="card"><h3>手机在外面也能看</h3><p>局域网、Tailscale、Cloudflare Tunnel 三种方式，域名自己买、自己配，仓库里只放占位符。</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>容量守则</h2>
+    <div class="shot">
+      <img src="screenshots/capacity-rules.png" alt="容量守则设置界面，演示数据" loading="lazy">
+      <div class="cap">每天自动入库、单日上限、回收站到期清理都在这一页</div>
+    </div>
+  </section>
+
+  <section class="two">
+    <div class="card"><h3>适合谁</h3><ul class="plain"><li>硬盘、内存涨价，不想为看片专门买 NAS</li><li>已经有 115 大空间，主要用网页播放和投屏</li><li>能接受 115 账号、会员和接口规则会变</li></ul></div>
+    <div class="card"><h3>不适合谁</h3><ul class="plain"><li>要求数据完全本地自主、RAID 备份、断网也能看</li><li>把 115 当唯一备份</li><li>不能接受 115 风控或接口变化</li></ul></div>
+  </section>
+
+  <section>
+    <h2>三分钟上手</h2>
+    <div class="card">
+      <p>1、下载最新版 zip，解压到不含中文和空格的英文路径，例如 <code>D:\115-yingshiku</code>。<br>
+         2、装 Node.js 18 或更高版本，双击 <code>启动.bat</code>，黑窗口别关。<br>
+         3、浏览器打开 <code>http://127.0.0.1:7788</code>，扫码登录 115，设访问密码，填资源站账号。</p>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  115 影视库助手 · 作者 小灰灰 · MIT 许可证 ·
+  <a href="https://github.com/xiaohuihuiGit/115-yingshiku/blob/main/CHANGELOG.md">更新日志</a> ·
+  <a href="https://github.com/xiaohuihuiGit/115-yingshiku/issues">反馈问题</a>
+</footer>
+</body>
+</html>
