@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261210e';
+  const V = '20261210j';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -6404,10 +6404,10 @@ async function doSearch(q, opts) {
     const sURL = '/api/search/stream?q=' + encodeURIComponent(q)
       + (curZy ? '&zy=' + encodeURIComponent(curZy) : '')
       + (nofix ? '&nofix=1' : '');
-    let es; let sseDone = false; let sseIdle = null;
+    let es; let sseDone = false; let sseIdle = null; let sseHard = null; let doneN = 0;
     // 手机走热点/隧道时，SSE 常常既不报错也不来 done，人就一直停在半截列表上。
     // 所以给流装个「静默 12 秒」的看门狗：真断了就自己拉一次完整结果，别干等。
-    const sseStopTimer = () => { if (sseIdle) { clearTimeout(sseIdle); sseIdle = null; } };
+    const sseStopTimer = () => { if (sseIdle) { clearTimeout(sseIdle); sseIdle = null; } if (sseHard) { clearTimeout(sseHard); sseHard = null; } };
     const sseGiveUp = () => {
       if (sseDone || !alive()) return;
       sseDone = true;
@@ -6422,9 +6422,13 @@ async function doSearch(q, opts) {
     if (es) {
       SEARCH_ES = es;
       ssePoke();
+      // 硬上限 25 秒：服务端一直发状态、流却没死也没 done（慢源在重试）时，
+      // 到点就自己收尾去拉完整结果，不让界面永远停在「已先显示 N 条」。
+      sseHard = setTimeout(sseGiveUp, 25000);
       es.addEventListener('open', () => { ssePoke(); });
       es.addEventListener('partial', (ev) => {
         ssePoke();
+        if (sseDone) return;
         if (!alive()) return;
         try {
           const d = JSON.parse(ev.data || '{}');
@@ -6434,6 +6438,7 @@ async function doSearch(q, opts) {
       });
       es.addEventListener('status', (ev) => {
         ssePoke();
+        if (sseDone) return;
         if (!alive()) return;
         try {
           const d = JSON.parse(ev.data || '{}');
@@ -6444,12 +6449,21 @@ async function doSearch(q, opts) {
       });
       es.addEventListener('done', (ev) => {
         sseDone = true;
+        doneN++;
         sseStopTimer();
         if (!alive()) return;
         let r = null;
         try { r = JSON.parse(ev.data || '{}'); } catch (e) { r = null; }
-        // 不在这里 close：服务端紧接着还会补一条 facets，先关会把分面丢掉。
+        // 不在这里立刻 close：服务端紧接着还会补一条 facets，先关会把分面丢掉。
         if (r) applyFinal(r); else finishSearch();
+        // 服务端发完就 res.end()，浏览器会自动重连；重连再回一次 done 会把已经画好的结果
+        // （尤其重连命中的空缓存）又盖一遍，手机上看就是「刚才明明有结果，一会儿变没找到」。
+        // 所以：给 facets 留 3 秒，然后自己关掉这条流，不再重连。
+        setTimeout(() => {
+          if (SEARCH_ES !== es) return;
+          try { es.close(); } catch (e) { /* 忽略 */ }
+          SEARCH_ES = null;
+        }, 3000);
       });
       es.addEventListener('facets', (ev) => {
         ssePoke();

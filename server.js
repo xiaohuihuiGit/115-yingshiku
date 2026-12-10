@@ -3552,6 +3552,7 @@ async function findWithFix(q, opt = {}) {
   // 5) 都不行：把相近片名丢给前端点选
   r.suggest = c.suggest || [];
   if ((r.suggest || []).length) r.notes = [...(r.notes || []), '没直接命中，下面是作品库里最接近的几个片名'];
+  else if (r.siteFailed) r.notes = [...(r.notes || []), '资源站这次没回应（超时），磁力源也没拿到；等几秒再点一次搜索'];
   else r.notes = [...(r.notes || []), '资源站和磁力源都搜过了，没找到相关资源，换个片名或加年份再试'];
   return finish(r);
 }
