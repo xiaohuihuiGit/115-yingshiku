@@ -405,7 +405,8 @@ function openDetail(id, dir, name) {
   // 详情和设置抽屉是互斥的：开详情先把设置/通知收掉，避免两层叠在一起。
   try { dismissSetVisual(); } catch (e) { /* 忽略 */ }
   try { if ($('#notifPanel') && $('#notifPanel').classList.contains('on') && typeof notifClose === 'function') notifClose(); } catch (e) { /* 忽略 */ }
-  dCur = { id, dir, name };
+  // inLib=null 表示还没问清楚；src 是「未入库时能直接入库并播」的那条资源
+  dCur = { id, dir, name, inLib: null, src: null, libHit: null };
   const seq = ++detailSeq;            // 快速连续打开两部时，旧请求回来不能盖掉新的
   const d = $('#detail');
   d.classList.remove('off', 'settled');
@@ -436,6 +437,11 @@ function openDetail(id, dir, name) {
   $('#dNoImg').textContent = name || '';
   $('#dNoImg').style.background = `linear-gradient(150deg,hsl(${hashHue(name)} 26% 26%),hsl(${(hashHue(name) + 40) % 360} 30% 16%))`;
   $('#dPlay').textContent = '▶ 播放';
+  $('#dPlay').classList.remove('qp', 'is-qp');
+  $('#dPlay').removeAttribute('aria-disabled');
+  $('#dPlay').title = '';
+  $('#dStar').removeAttribute('aria-disabled');
+  $('#dStar').title = '';
 
   loadDetailBundle(id, dir, name).then((b) => {
     if (seq !== detailSeq) return;
@@ -493,12 +499,59 @@ function openDetail(id, dir, name) {
       ? b.rel.items
       : (LIB && LIB.items ? LIB.items.filter((x) => x.dir === r.item.dir && x.name !== name && !String(x.name).startsWith('ZZ')).slice(0, 10) : []);
     paintRelated(rel);
+    // 这里开的常常只是「资源站的作品资料」，库里一份文件都没有。以前不管有没有都挂「▶ 播放」，
+    // 点下去 /api/play/info 根本找不到这个 id，只能报错。现在按库里有没有来定：
+    // 有 → 播放/继续观看；没有但有可入库资源 → 入库并播；都没有 → 老实说没入库。
+    const inLib = r.item.inLib === true
+      || !!(((LIB && LIB.items) || []).find((x) => String(x.id) === String(id)));
+    dCur.inLib = inLib;
+    const playBtn = $('#dPlay');
+    if (!inLib) {
+      const src = pickSourceFor(name || r.item.name);
+      const hit = src && src.dup && src.dup.hits && src.dup.hits[0];
+      if (hit && hit.id) {
+        // 同名资源其实已经有一份在库里（作品 id 和文件 id 不一样），那就照播库里那份
+        dCur.libHit = { id: String(hit.id), dir: String(hit.dir || ''), name: String(hit.name || (src && src.title) || name || '') };
+        dCur.inLib = true;
+        playBtn.textContent = '▶ 播放';
+      } else if (src) {
+        dCur.src = src;
+        playBtn.textContent = '⚡ 入库并播';
+        playBtn.classList.add('is-qp');
+        playBtn.title = '库里还没有这部片，点了会先把这条资源入库，下完自动起播';
+      } else {
+        playBtn.textContent = '未入库';
+        playBtn.setAttribute('aria-disabled', '1');
+        playBtn.title = '库里没有这部片，当前搜索结果里也没有可入库的资源';
+      }
+      // 收藏是「别被自动清理」用的，库里没有这份文件时收藏没有意义，先挡住
+      $('#dStar').setAttribute('aria-disabled', '1');
+      $('#dStar').title = '这部片还没入库，入库后才能收藏';
+    }
     // 只有 id 精确命中才显示继续观看：原盘镜像（同名 ISO/nfo）不能在线播，
     // 不能让它顶着同名 mkv 的进度显示「继续观看」，那是串台。
-    const rec = isDiskImage(r.item) ? null : recentList().find((x) => String(x.id) === String(id));
-    if (rec && rec.pos > 30) $('#dPlay').textContent = '▶ 继续观看（' + fmtT(rec.pos) + '）';
-    if (isDiskImage(r.item)) $('#dPlay').textContent = '↧ 原盘 · 需下载观看';
+    if (dCur.inLib) {
+      const rec = isDiskImage(r.item) ? null : recentList().find((x) => String(x.id) === String(id));
+      if (rec && rec.pos > 30) playBtn.textContent = '▶ 继续观看（' + fmtT(rec.pos) + '）';
+      if (isDiskImage(r.item)) playBtn.textContent = '↧ 原盘 · 需下载观看';
+    }
   }).catch((e) => { if (seq === detailSeq) $('#dSyn').textContent = '资料读取失败：' + e.message; });
+}
+
+// 详情页开的是「作品」，库里可能一份文件都没有。这里从当前搜索结果里挑一条能入库的
+// （同名前缀优先，其次名字包含），给「入库并播」用；挑不到就说明这部片暂时没资源。
+function pickSourceFor(name) {
+  const base = String(name || '').replace(/^\[[^\]]+\]\s*/, '').trim();
+  const norm = (s) => String(s || '').replace(/[\s:：·・\-—_/\\]+/g, '').toLowerCase();
+  const key = norm(base);
+  if (!key) return null;
+  const list = (lastResults || []).filter((x) => x && x.title && x.kind !== 'pan');
+  // 已经在库里那份（dup 命中）不算「要入库的资源」，优先推没入库的那条
+  const fresh = list.filter((x) => !(x.dup && x.dup.hits && x.dup.hits.length));
+  const pool = fresh.length ? fresh.concat(list.filter((x) => fresh.indexOf(x) < 0)) : list;
+  let hit = pool.find((x) => norm(x.title).startsWith(key));
+  if (!hit) hit = pool.find((x) => norm(x.title).includes(key) || (x.q && norm(x.q).includes(key)));
+  return hit || null;
 }
 
 
@@ -9986,6 +10039,28 @@ $('#detail').addEventListener('click', (e) => { if (e.target.id === 'detail') cl
 $('#dPlay').onclick = () => {
   const c = dCur;
   if (!c) return;
+  // 资料还没回来时先按库里的数据判一次（库里有的片不该因为豆瓣慢就点不动）
+  if (c.inLib === null) {
+    c.inLib = !!(((LIB && LIB.items) || []).find((x) => String(x.id) === String(c.id)));
+  }
+  // 库里没有这份文件：走「入库并播」，别再拿作品 id 去假播放（只会报打不开）
+  if (c.inLib === false) {
+    if (!c.src) { toast('库里没有这部片，当前搜索结果里也没找到能入库的资源'); return; }
+    quickPlay(c.src, $('#dPlay'));
+    return;
+  }
+  // 作品 id 和文件 id 不一致、但同名资源已经在库里：直接播库里那份
+  if (c.libHit && c.libHit.id) {
+    playItem(c.libHit.id, c.libHit.dir, c.libHit.name, { fromDetail: true });
+    posterExpandToPlayer();
+    dPlayPending = true;
+    clearTimeout(dPlayHideT);
+    dPlayHideT = setTimeout(() => {
+      dPlayPending = false;
+      if (dCur && dCur.id === c.id && $('#player').classList.contains('on')) hideDetailNow(true);
+    }, 460);
+    return;
+  }
   // 从详情去播放：不要再走 closeDetail() 的反向 View Transition，
   // 否则会先缩回原来那张卡片，再弹出播放器，两段动画接不上。
   // 让播放器黑底先淡入并把详情压暗，等它盖住了再收起详情；
@@ -10003,6 +10078,7 @@ $('#dPlay').onclick = () => {
 };
 $('#dStar').onclick = async () => {
   if (!dCur) return;
+  if ($('#dStar').getAttribute('aria-disabled') === '1') { toast('这部片还没入库，入库后才能收藏'); return; }
   const on = $('#dStar').dataset.on !== '1';
   const r = await api('POST', '/api/star', { id: dCur.id, name: dCur.name, dir: dCur.dir, on });
   if (r.ok) {
