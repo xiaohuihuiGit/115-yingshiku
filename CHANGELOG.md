@@ -2,6 +2,21 @@
 
 版本号跟 `package.json` 走。1.0.10～1.0.13 是发布前攒下的改动，统一随 1.0.14 的第一个安装包一起发；再往前看完整历史请点对应 Release。
 
+## 1.0.20 · 2026-12-11
+
+**WebDAV 基础加固：能挂、能列、能播**
+- 补 OPTIONS，声明 DAV 1,2 / PROPFIND / GET / HEAD；客户端先探测方法时不再直接失败
+- PROPFIND 支持 Depth: 0 / 1，根目录、分类、条目、单文件都能正常列
+- 分类改为读库里真实 dir；只有文件夹、没有媒体文件的条目不再被当成可播放文件列出来
+- 只暴露可播放条目：已删除、回收站、下载失败、未完成的条目不列
+- 文件夹条目直接列 115 实际文件，每集 pickcode 一次拿准；缓存落 `data/cache/dav-pickcodes.json`（30 天 / 5000 条），不再拿库里可能被改过的文件名去猜
+- 新增 `GET /api/dav/info`、`POST /api/dav/reset`（仅超级管理员），给后续设置页显示地址/密码和重置用
+- 115 对超过限额的文件不给 /files/download 直链时，自动回退 /files/video 的 origin_file_url，由本机代拉并转发 Range；大文件也能拖进度
+- README / REMOTE 补 WebDAV 章节：爆米花添加步骤、局域网、Tailscale、TV 同 LAN、不能切清晰度
+- 公开版 `npm test` 共 19 项
+
+说明：这一版还不含 STRM 生成；STRM 需要单独设计鉴权和双 base URL，留到后续版本。
+
 ## 1.0.19 · 2026-12-11
 
 **重复入库：并发锁补边界 + 近期去重**

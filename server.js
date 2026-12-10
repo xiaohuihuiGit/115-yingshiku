@@ -4158,6 +4158,8 @@ Object.assign(routes, GRAB({
 // ---------------- 只读 WebDAV（lib/routes/dav.js）：给爆米花挂库用 ----------------
 try { Object.assign(routes, require('./lib/routes/dav')({})); }
 catch (e) { console.error('[dav] 装配失败（不影响主站）:', e && e.message); }
+try { Object.assign(routes, require('./lib/routes/dav-admin')()); }
+catch (e) { console.error('[dav-admin] 装配失败（不影响主站）:', e && e.message); }
 
 // ffmpeg 只认 .ts 结尾的分片地址；给同一个处理器加一个带扩展名的别名
 // ---------------- 回收站（lib/routes/trash.js）：删除 / 找回 / 彻底删除 ----------------
@@ -4237,6 +4239,7 @@ function ownerOnlyKey(method, p) {
   if (/^\/api\/trash\/(plan|run)/.test(p)) return true;
   if (/^\/api\/(storage|backup|security)(\/|$)/.test(p)) return true;
   if (p === '/api/admin/users') return true;
+  if (/^\/api\/dav(\/|$)/.test(p)) return true;
   if (/^\/api\/(sources|site)(\/|$)/.test(p)) return true;
   if (/^\/api\/(scrape|edge)(\/|$)/.test(p)) return true;
   if (p === '/api/settings' && method === 'POST') return true;
