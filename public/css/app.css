@@ -1,5 +1,5 @@
   :root{
-    --wb-css-v:20261210c;
+    --wb-css-v:20261210d;
     --bg:#131417; --card:#1b1c20; --card2:#22242a; --line:#2e3038; --line2:#262831;
     --txt:#eceef3; --sub:#9aa1ad; --accent:#4e9ff0; --accent-soft:#152a41; --accent-line:#25507d;
     --ok:#4bc98c; --ok-soft:#12301f; --warn:#e6a942; --warn-soft:#33260f; --danger:#f0736b; --danger-soft:#3a1d1c;
@@ -2008,3 +2008,53 @@ html[data-theme="light"] header.stuck::before{box-shadow:0 14px 30px -22px rgba(
 /* 3) 底部动作面板（长按菜单）：条目多时自己滚，别把上面截掉 */
 .asbox{max-height:calc(100vh - 1.5rem);max-height:calc(100dvh - 1.5rem);overflow-y:auto;overscroll-behavior:contain}
 .asheet.asctx .asbox{max-height:calc(100vh - 1.5rem);max-height:calc(100dvh - 1.5rem);overflow-y:auto}
+
+/* ===== 20261210d · 手机端排版 + 播放器遮挡（转圈看不清/字幕压控制条/按钮截字/作品卡挤成条） ===== */
+
+/* 1) 载入转圈：加一圈深色底盘 + 更亮的弧，亮画面里也一眼看见 */
+.pspin{width:3rem;height:3rem;margin:-1.5rem 0 0 -1.5rem;border-width:3.5px;
+  border-color:rgba(255,255,255,.24);border-top-color:#fff;
+  background:radial-gradient(circle at 50% 50%,rgba(10,13,18,.74),rgba(10,13,18,.52));
+  box-shadow:0 0 0 1px rgba(255,255,255,.22),0 10px 26px rgba(0,0,0,.55)}
+.pmsg{transform:translate(-50%,2.55rem)}
+
+/* 2) 字幕永远排在控制条上方：控制条出现时不会再压住台词（--pctlh 由 JS 量真实高度） */
+.psub{bottom:calc(var(--pctlh,5.2rem) + 1.1rem + 2%)}
+.pwrap .psub.mid{bottom:38%}
+.pwrap .psub.top{bottom:66%}
+.pwrap:not(.idle) .psub{bottom:calc(var(--pctlh,5.2rem) + 1.3rem + 2%)}
+.pwrap:not(.idle) .psub.mid{bottom:40%}
+.pwrap:not(.idle) .psub.top{bottom:68%}
+.pwrap.idle .psub{bottom:3%}
+.pwrap.idle .psub.mid{bottom:34%}
+.pwrap.idle .psub.top{bottom:64%}
+@media (max-width:640px),(pointer:coarse){
+  .psub{bottom:calc(var(--pctlh,4.4rem) + .9rem + 1.5%)}
+  .pwrap:not(.idle) .psub{bottom:calc(var(--pctlh,4.4rem) + 1rem + 1.5%)}
+}
+
+/* 3) 「正在自动加速」浮层：放宽一点、文案不再挤成两截，左右切集大圆钮让位 */
+.pslow{width:min(94%,26rem);padding:1rem .95rem 1.05rem;z-index:14}
+.pslow #pSlowMsg{word-break:break-word}
+.pslow #pSlowTs{line-height:1.6;margin-top:.5rem}
+.pslow #pSlowTs a{white-space:nowrap}
+.pslow .row{margin-top:.8rem;gap:.5rem}
+.pwrap.slow .pside{opacity:0;pointer-events:none}
+
+/* 4) 搜索结果行：按钮文字不再被截掉，一行放不下就整颗换行 */
+#results .row .racts{flex-wrap:wrap;row-gap:.4rem}
+#results .row .racts>button,#results .row .racts>a{flex:1 1 auto;min-width:max-content;max-width:100%}
+
+/* 5) 手机端作品卡：把「查看详情」挪到单独一行，标题和标签不再被挤成一根窄条 */
+@media (max-width:640px){
+  .wtop{gap:.75rem}
+  .wtop .wtmain{flex:1 1 9.5rem;min-width:9.5rem}
+  .wtop .wtacts{flex:1 1 100%;display:flex;justify-content:flex-end;padding-top:.15rem}
+  .wtop .wtacts .wtop-detail{min-height:2.4rem;padding-inline:.9rem}
+  .wtop .wcrew{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .wtop .wtags{gap:.3rem}
+}
+
+/* 6) 分类卡下面的「类型 · 体积」大字号时不再被横着裁掉，放不下换行 */
+.pcard .pmeta{flex-wrap:wrap;row-gap:.1rem}
+.pcard .pmeta>span{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}

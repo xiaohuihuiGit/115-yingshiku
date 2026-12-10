@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261210c';
+  const V = '20261210d';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -2101,6 +2101,8 @@ function setModeBtn() {
 function stopSlowUI() {
   if (pSlowTimer) { clearInterval(pSlowTimer); pSlowTimer = null; }
   const b = $('#pSlow'); if (b) b.classList.remove('on');
+  // 浮层收掉后，左右两个切集大圆钮再回来
+  const w = $('#pWrap'); if (w) w.classList.remove('slow');
 }
 function startSlowUI() {
   stopSlowUI();
@@ -2110,6 +2112,8 @@ function startSlowUI() {
     const el = Math.round((Date.now() - pPlayAt) / 1000);
     if (el < 4) return;
     box.classList.add('on');
+    // 浮层在屏幕中间，左右切集大圆钮会露在它两边、像乱入的箭头，先藏起来
+    { const w = $('#pWrap'); if (w) w.classList.add('slow'); }
     // 浮层一出来，底下的转圈和小字就收掉，只留一层提示
     $('#pSpin').classList.remove('on');
     $('#pMsg').classList.add('hide');
@@ -10620,3 +10624,16 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
   });
 })();
 
+/* 控制条真实高度交给 CSS：字幕靠它让位，换字号/换机型都不会压上去 */
+(function pctlHeightVar() {
+  const bar = document.getElementById('pCtl');
+  const wrap = document.getElementById('pWrap');
+  if (!bar || !wrap) return;
+  const set = () => {
+    const h = Math.round(bar.getBoundingClientRect().height || 0);
+    if (h > 0) wrap.style.setProperty('--pctlh', h + 'px');
+  };
+  set();
+  try { new ResizeObserver(set).observe(bar); } catch (e) { /* 老浏览器退化成只算一次 */ }
+  window.addEventListener('resize', set, { passive: true });
+})();
