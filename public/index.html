@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261211c">
+  <link rel="stylesheet" href="/css/app.css?v=20261211d">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -749,6 +749,11 @@
         </div>
         <div class="dtip" id="davTip">爆米花优先用 <b>STRM 目录</b>：只扫小文本，不会反复遍历 115 目录，风控少很多；播放器不认 .strm 再用原片目录；爆米花有的版本不会带路径，看到路径空着就手填 /strm；点开没跳 App 就用「复制手动填写信息」照填。</div>
       </div>
+      <div class="ditem">
+        <span class="dk">播放器日志</span>
+        <span class="dv">谁调了哪部片、成功还是失败</span>
+        <button class="ghost sm" id="davOpenLog">查看</button>
+      </div>
     </div>
 
     <div class="dgroup" data-sec="acc" data-noOwner="1">
@@ -982,8 +987,9 @@
     <div class="dgroup" data-sec="logs" id="logsGroup" data-noAdmin="1">
       <div class="logtop">
         <div class="seg log-kinds" id="logKinds">
-          <button data-log="account" class="on">账号日志</button>
-          <button data-log="system" id="logSysTab" data-noOwner="1">系统日志</button>
+          <button data-log="account" class="on"><span class="lg-full">账号日志</span><span class="lg-mini">账号</span></button>
+          <button data-log="system" id="logSysTab" data-noOwner="1"><span class="lg-full">系统日志</span><span class="lg-mini">系统</span></button>
+          <button data-log="player" id="logPlayerTab" data-noOwner="1"><span class="lg-full">播放器</span><span class="lg-mini">播放器</span></button>
         </div>
         <span class="hint logrole" id="logRoleHint"></span>
         <select id="logLines" class="num" style="width:5.4rem" title="显示多少条">
@@ -1259,7 +1265,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=8e9ff9cef020" defer></script>
+  <script src="/js/app.build.js?v=784a28c71f07" defer></script>
 </body>
 </html>
 

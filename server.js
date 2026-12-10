@@ -4303,6 +4303,8 @@ const ACC = [];
 let ACC_T = null;
 // 日志滚动交给 lib/logrot（可单测）：超 8MB 切档，老档留 14 天
 const LOGROT = require('./lib/logrot');
+// 播放器日志：WebDAV / STRM / 播放直链单独记一份，10MB 上限，超了删最旧的行
+const PLAYERLOG = require('./lib/player-log');
 
 // 读日志尾部：只取最后 N 行，最多读 512KB，日志再大也不会把内存和页面拖死
 function readLogs(lines = 60) {
@@ -4382,6 +4384,21 @@ const handleReq = async (req, res) => {
       } catch (e3) { /* 忽略 */ }
     });
   } catch (e4) { /* 忽略 */ }
+
+  // 播放器日志：爆米花 / Infuse 通过 WebDAV、STRM 或播放直链调片，单独记一份，方便查谁在播什么
+  try {
+    if (/^\/(dav|strm|play)(\/|$)/.test(u.pathname)) {
+      const pt0 = Date.now();
+      const proute = u.pathname.split('/')[1];
+      res.on('finish', () => {
+        PLAYERLOG.write({
+          req, res, ip: ipOf(req), route: '/' + proute,
+          path: u.pathname + (u.search || '').slice(0, 80),
+          ms: Date.now() - pt0,
+        });
+      });
+    }
+  } catch (e5) { /* 日志不能影响播放 */ }
 
   // ---- 网络边界：公网来源直接拒绝（本机 / 局域网 / Tailscale / 你自己开的隧道 才放行） ----
   const srcIp = ipOf(req);

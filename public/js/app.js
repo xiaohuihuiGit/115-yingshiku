@@ -5081,6 +5081,11 @@ $('#davCopyPass').onclick = () => davCopyText((DAV_INFO && DAV_INFO.password) ||
 $('#davCopyPopcorn').onclick = () => { const v = $('#davCopyPopcorn').dataset.davValue; if (v) davCopyText(v, '已复制爆米花一键链接'); };
 $('#davCopyManual').onclick = () => { const v = $('#davCopyManual').dataset.davValue; if (v) davCopyText(v, '已复制手动填写信息'); };
 $('#davOpenPopcorn').onclick = () => { const v = $('#davOpenPopcorn').dataset.davValue; if (v) window.open(v, '_blank', 'noopener'); };
+if ($('#davOpenLog')) $('#davOpenLog').onclick = () => {
+  PLY_FILTER = '';
+  setLogKind('player');
+  setSec('logs');
+};
 ['#davStrmUrl', '#davOriginUrl'].forEach((sel) => {
   const el = $(sel);
   if (el) el.onclick = () => { const v = el.dataset.davUrl; if (v) davCopyText(v, '已复制：' + v); };
@@ -5637,6 +5642,10 @@ let LOG_FILTER = '';
 // 系统日志：解析成行 + 按级别筛选（错误置顶）
 let SYS_ROWS = [];
 let SYS_FILTER = '';
+// 播放器日志：爆米花 / Infuse 走 WebDAV 的请求，单文件 10MB 上限
+let PLY_ROWS = [];
+let PLY_FILTER = '';
+let PLY_CAP = 10;
 const LOG_ACTIONS = {
   login: '登录', 'login:admin': '管理员登录', logout: '退出登录', register: '注册申请',
   'admin:create': '创建账号', 'admin:approve': '通过申请', 'admin:reject': '拒绝申请',
@@ -5924,6 +5933,138 @@ function renderSystemLogs(groups) {
   }
   if (sum) sum.innerHTML = SYS_ROWS.length ? sysSummaryHtml(SYS_ROWS) : '';
 }
+// ---- 播放器日志：谁调了哪个文件、成没成 ----
+function plyKind(x) {
+  const m = String((x && x.method) || '').toUpperCase();
+  if (m === 'GET') return 'play';
+  if (m === 'PROPFIND') return 'browse';
+  return 'head';
+}
+function plyBytes(n) {
+  const v = Number(n) || 0;
+  if (v <= 0) return '';
+  if (v >= 1024 * 1024 * 1024) return (v / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  if (v >= 1024 * 1024) return (v / 1024 / 1024).toFixed(1) + ' MB';
+  if (v >= 1024) return Math.round(v / 1024) + ' KB';
+  return v + ' B';
+}
+function plyDecodeSeg(s) {
+  if (!/%[0-9A-Fa-f]{2}/.test(s)) return s;
+  let out = '';
+  let bytes = [];
+  const flush = () => {
+    if (!bytes.length) return;
+    try { out += new TextDecoder('utf-8').decode(new Uint8Array(bytes)); } catch (e) { out += String.fromCharCode.apply(null, bytes); }
+    bytes = [];
+  };
+  for (let i = 0; i < s.length;) {
+    if (s[i] === '%' && /^[0-9A-Fa-f]{2}$/.test(s.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(s.slice(i + 1, i + 3), 16));
+      i += 3;
+    } else {
+      flush();
+      out += s[i];
+      i += 1;
+    }
+  }
+  flush();
+  return out;
+}
+function plyPath(x) {
+  const raw = String((x && x.path) || '');
+  const clean = raw.split('?')[0];
+  if (/^\/play\/?$/.test(clean)) return { label: '播放直链', full: raw || '/play' };
+  // 逐段解码：坏掉的 % 只影响那一段，不会把整条路径卡成编码串
+  const segs = clean.split('/').map(plyDecodeSeg).filter(Boolean);
+  return { label: segs[segs.length - 1] || clean || '/', full: '/' + segs.join('/') };
+}
+function plyRowNode(x) {
+  const row = document.createElement('div');
+  row.className = 'logrow plyrow';
+  const line1 = document.createElement('div');
+  line1.className = 'logline';
+  const time = document.createElement('span');
+  time.className = 'logtime';
+  time.textContent = logTimeShort(x.at);
+  time.title = logTime(x.at);
+  const act = document.createElement('span');
+  act.className = 'logact act-' + plyKind(x);
+  act.textContent = x.method || 'GET';
+  const info = plyPath(x);
+  const main = document.createElement('span');
+  main.className = 'logmain';
+  main.textContent = info.label;
+  main.title = info.full;
+  line1.appendChild(time);
+  line1.appendChild(act);
+  line1.appendChild(main);
+
+  const line2 = document.createElement('div');
+  line2.className = 'logsubl plysub';
+  const who = document.createElement('span');
+  who.className = 'plywho';
+  who.textContent = (x.client || '播放器') + (x.ip ? ' · ' + x.ip : '');
+  who.title = x.ua || who.textContent;
+  line2.appendChild(who);
+  const st = document.createElement('span');
+  st.className = 'plystat' + (Number(x.status) >= 400 ? ' bad' : '');
+  st.textContent = String(x.status || '—');
+  st.title = 'HTTP ' + (x.status || '—');
+  line2.appendChild(st);
+  const extra = [];
+  const sz = plyBytes(x.bytes);
+  if (sz) extra.push(sz);
+  if (Number(x.ms)) extra.push(x.ms + 'ms');
+  if (x.range) extra.push(x.range);
+  if (extra.length) {
+    const more = document.createElement('span');
+    more.className = 'plymore';
+    more.textContent = '· ' + extra.join(' · ');
+    line2.appendChild(more);
+  }
+  row.title = info.full + '（点击复制这行）';
+  row.appendChild(line1);
+  row.appendChild(line2);
+  row.onclick = () => {
+    const full = [logTime(x.at), x.method, info.full, x.status, x.client, x.ip].filter(Boolean).join(' ');
+    if (navigator.clipboard) navigator.clipboard.writeText(full).then(() => toast('已复制这行播放器日志')).catch(() => {});
+  };
+  return row;
+}
+function plySummaryHtml(rows) {
+  const list = rows || [];
+  const play = list.filter((x) => plyKind(x) === 'play').length;
+  const browse = list.filter((x) => plyKind(x) === 'browse').length;
+  const fail = list.filter((x) => Number(x.status) >= 400).length;
+  let h = '<span class="lsum">' + list.length + ' 条 · 上限 ' + PLY_CAP + 'MB</span>';
+  h += '<button type="button" class="lchip' + (PLY_FILTER ? '' : ' on') + '" data-k="">全部</button>';
+  if (play) h += '<button type="button" class="lchip' + (PLY_FILTER === 'play' ? ' on' : '') + '" data-k="play">播放 ' + play + '</button>';
+  if (browse) h += '<button type="button" class="lchip' + (PLY_FILTER === 'browse' ? ' on' : '') + '" data-k="browse">浏览 ' + browse + '</button>';
+  if (fail) h += '<button type="button" class="lchip lv-error' + (PLY_FILTER === 'fail' ? ' on' : '') + '" data-k="fail">失败 ' + fail + '</button>';
+  return h;
+}
+function renderPlayerLogs(items) {
+  const list = $('#logList');
+  const sum = $('#logSummary');
+  if (!list) return;
+  if (items) PLY_ROWS = items;
+  let view = PLY_ROWS;
+  if (PLY_FILTER === 'play') view = PLY_ROWS.filter((x) => plyKind(x) === 'play');
+  else if (PLY_FILTER === 'browse') view = PLY_ROWS.filter((x) => plyKind(x) === 'browse');
+  else if (PLY_FILTER === 'fail') view = PLY_ROWS.filter((x) => Number(x.status) >= 400);
+  list.innerHTML = '';
+  if (!view.length) {
+    const empty = document.createElement('div');
+    empty.className = 'logempty';
+    empty.textContent = PLY_ROWS.length
+      ? '这一类暂时没有记录，点「全部」看所有请求。'
+      : '还没有播放器请求。用网易爆米花或 Infuse 通过 WebDAV 打开一次影视库，这里就会出现谁调了哪部片、成功还是失败。';
+    list.appendChild(empty);
+  } else {
+    view.forEach((x) => list.appendChild(plyRowNode(x)));
+  }
+  if (sum) sum.innerHTML = PLY_ROWS.length ? plySummaryHtml(PLY_ROWS) : '';
+}
 function updateLogUsers() {
   const sel = $('#logUser');
   if (!sel) return;
@@ -5936,16 +6077,19 @@ function updateLogUsers() {
   if (cur && (USERS_CACHE || []).some((u) => String(u.id) === String(cur))) sel.value = cur;
 }
 function setLogKind(kind) {
-  LOG_KIND = (kind === 'system' && window.IS_OWNER) ? 'system' : 'account';
+  const okKind = (kind === 'system' || kind === 'player') && window.IS_OWNER;
+  LOG_KIND = okKind ? kind : 'account';
   document.querySelectorAll('#logKinds button').forEach((b) => b.classList.toggle('on', b.dataset.log === LOG_KIND));
   const userRow = $('#logUserRow');
   if (userRow) userRow.style.display = LOG_KIND === 'account' ? '' : 'none';
   const tip = $('#logTip');
   if (tip) tip.textContent = LOG_KIND === 'system'
     ? '系统日志只有超级管理员能看到；错误的行自动顶到最上面，点「错误 / 警告 / 信息」只看某一类，点某一行复制原文。'
-    : (window.IS_OWNER
-      ? '超级管理员：可看全部账号日志；切到「系统日志」看运行、错误、访问和隧道。IP 归属地只作参考，运营商出口可能显示成别的城市，街道门牌无法从 IP 得到。'
-      : '普通管理员只能看账号日志，不能看系统日志；普通账号看不到这个入口。IP 归属地只作参考，街道门牌无法从 IP 得到。');
+    : (LOG_KIND === 'player'
+      ? '播放器日志：爆米花、Infuse 这类走 WebDAV / STRM 的请求都记在这里，能看到谁、什么时候、调了哪部片、成功还是失败；文件到 10MB 自动删最旧的行。'
+      : (window.IS_OWNER
+        ? '超级管理员：可看全部账号日志；切到「系统日志」看运行、错误、访问和隧道。IP 归属地只作参考，运营商出口可能显示成别的城市，街道门牌无法从 IP 得到。'
+        : '普通管理员只能看账号日志，不能看系统日志；普通账号看不到这个入口。IP 归属地只作参考，街道门牌无法从 IP 得到。'));
 }
 async function syncLogCapQuick() {
   if (!window.IS_OWNER) return;
@@ -5987,12 +6131,17 @@ async function loadLogs() {
   const list = $('#logList');
   const sum = $('#logSummary');
   if (!box || !window.IS_ADMIN) return;
+  const kindAt = LOG_KIND;                       // 切标签很快时，旧请求回来不许盖掉新标签的内容
   if (!(USERS_CACHE || []).length) await loadUsers().catch(() => {});
+  if (LOG_KIND !== kindAt) return;
   updateLogUsers();
   setLogKind(LOG_KIND);
   syncLogCapQuick();
   const roleHint = $('#logRoleHint');
-  if (roleHint) roleHint.textContent = window.IS_OWNER ? '超级管理员' : '管理员';
+  if (roleHint) {
+    roleHint.textContent = window.IS_OWNER ? '超级管理员' : '管理员';
+    roleHint.style.display = LOG_KIND === 'player' ? 'none' : '';
+  }
   box.textContent = '读取中…';
   box.hidden = false;
   if (list) { list.hidden = true; list.innerHTML = ''; }
@@ -6001,15 +6150,28 @@ async function loadLogs() {
     if (LOG_KIND === 'account') {
       const uid = ($('#logUser') && $('#logUser').value) || '';
       const r = await api('GET', '/api/logs/account?uid=' + encodeURIComponent(uid) + '&limit=' + LOG_LIMIT);
+      if (LOG_KIND !== kindAt) return;
       if (!r.ok) { box.textContent = r.msg || '读取失败'; return; }
       const rows = r.items || [];
       box.hidden = true;
       if (sum) sum.hidden = false;
       if (list) list.hidden = false;
       renderAccountLogs(rows);
+    } else if (LOG_KIND === 'player') {
+      if (!window.IS_OWNER) { box.textContent = '只有超级管理员能看播放器日志'; return; }
+      const r = await api('GET', '/api/logs/player?lines=' + LOG_LIMIT);
+      if (LOG_KIND !== kindAt) return;
+      if (!r.ok) { box.textContent = r.msg || '读取失败'; return; }
+      PLY_CAP = Number(r.capMB) || 10;
+      box.textContent = '';
+      box.hidden = true;
+      if (sum) sum.hidden = false;
+      if (list) list.hidden = false;
+      renderPlayerLogs(r.items || []);
     } else {
       if (!window.IS_OWNER) { box.textContent = '只有超级管理员能看系统日志'; return; }
       const r = await api('GET', '/api/logs/system?lines=' + LOG_LIMIT);
+      if (LOG_KIND !== kindAt) return;
       if (!r.ok) { box.textContent = r.msg || '读取失败'; return; }
       const groups = r.groups || [];
       box.textContent = '';
@@ -6028,9 +6190,10 @@ async function loadLogs() {
 $('#logKinds').onclick = (e) => {
   const b = e.target.closest('button[data-log]');
   if (!b) return;
-  if (b.dataset.log === 'system' && !window.IS_OWNER) return;
+  if ((b.dataset.log === 'system' || b.dataset.log === 'player') && !window.IS_OWNER) return;
   LOG_FILTER = '';
   SYS_FILTER = '';
+  PLY_FILTER = '';
   setLogKind(b.dataset.log);
   loadLogs();
 };
@@ -6041,6 +6204,11 @@ if ($('#logSummary')) $('#logSummary').onclick = (e) => {
   if (LOG_KIND === 'system') {
     SYS_FILTER = b.dataset.k || '';
     renderSystemLogs();
+    return;
+  }
+  if (LOG_KIND === 'player') {
+    PLY_FILTER = b.dataset.k || '';
+    renderPlayerLogs();
     return;
   }
   LOG_FILTER = b.dataset.k || '';

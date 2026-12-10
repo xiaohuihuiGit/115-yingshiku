@@ -906,7 +906,7 @@
 #logsGroup .logip:hover{color:var(--accent)}
 #logsGroup .logsum{display:flex;flex-wrap:wrap;align-items:center;gap:.28rem;padding:.1rem 0 0}
 #logsGroup .lsum{color:var(--sub);font-size:.74rem;margin-right:.1rem}
-#logsGroup .lchip{background:transparent;border:1px solid var(--line);color:var(--sub);font-size:.72rem;padding:.14rem .48rem;border-radius:99px;font-family:inherit;line-height:1.4}
+#logsGroup .lchip{background:transparent;border:1px solid var(--line);color:var(--sub);font-size:.72rem;padding:.14rem .42rem;border-radius:99px;font-family:inherit;line-height:1.4}
 #logsGroup .lchip:hover{background:var(--hover);color:var(--txt);filter:none}
 #logsGroup .lchip.on{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent);font-weight:600}
 #logsGroup .loglist{gap:.28rem}
@@ -922,11 +922,26 @@
 #logsGroup .lchip.lv-error.on{background:var(--danger-soft);border-color:var(--danger);color:var(--danger)}
 #logsGroup .lchip.lv-warn.on{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
 #logsGroup .lchip.lv-info.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+#logsGroup .log-kinds .lg-mini{display:none}
+/* 播放器日志：GET/PROPFIND/HEAD 分色，状态码成功绿、失败红 */
+#logsGroup .plyrow{cursor:copy}
+#logsGroup .plyrow:hover{border-color:var(--accent-line);background:var(--hover)}
+#logsGroup .logact.act-play{background:rgba(75,201,140,.16);color:#6ee7b7}
+html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);color:var(--ok)}
+#logsGroup .logact.act-browse{background:var(--accent-soft);color:var(--accent)}
+#logsGroup .logact.act-head{background:var(--hover);color:var(--sub)}
+#logsGroup .plysub{align-items:center}
+#logsGroup .plywho{flex:0 1 auto;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#logsGroup .plystat{flex:none;font-weight:600;color:var(--ok)}
+#logsGroup .plystat.bad{color:var(--danger)}
+#logsGroup .plymore{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 手机上工具栏压成一行：角色提示收进底部说明，别把「刷新」挤到第二行 */
 @media (max-width:640px){
   #logsGroup .logtop{flex-wrap:nowrap;gap:.35rem}
   #logsGroup .logtop .logrole{display:none}
-  #logsGroup .log-kinds button{padding-inline:.5rem;font-size:.78rem}
+  #logsGroup .log-kinds button{padding-inline:.42rem;font-size:.78rem}
+  #logsGroup .log-kinds .lg-full{display:none}
+  #logsGroup .log-kinds .lg-mini{display:inline}
   #logsGroup #logReload{padding-inline:.6rem}
 }
 .ovwgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem}
