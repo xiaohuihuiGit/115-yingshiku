@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 装不上 / 不会配 / 想晒库
+    url: https://github.com/xiaohuihuiGit/115-yingshiku/discussions
+    about: 安装、配置、玩法交流、晒自己的库，去 Discussions 更快
+  - name: 手机在外面看 / 域名怎么配
+    url: https://github.com/xiaohuihuiGit/115-yingshiku/blob/main/REMOTE.md
+    about: 局域网、Tailscale、Cloudflare Tunnel，以及自己买域名怎么绑定
+  - name: 安全问题（别公开贴 Cookie）
+    url: https://github.com/xiaohuihuiGit/115-yingshiku/blob/main/SECURITY.md
+    about: 发现安全问题先看这里，不要在 Issue 里贴账号、Cookie 和密钥
