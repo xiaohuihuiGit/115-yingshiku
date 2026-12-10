@@ -2,6 +2,15 @@
 
 版本号跟 `package.json` 走。1.0.10～1.0.13 是发布前攒下的改动，统一随 1.0.14 的第一个安装包一起发；再往前看完整历史请点对应 Release。
 
+## 1.1.3 · 2026-12-11
+
+**WebDAV / STRM 原生播放：有声音、有 PGS 字幕**
+- 网易爆米花（Filmly）、Infuse、VLC、Kodi 等原生播放器通过 `/dav` 或 `/strm` 播放时优先取原片，不再被错误转去 115 HLS；115 HLS 会丢音轨和内封字幕
+- WebDAV 原片响应补正确的 `Content-Type` 和 inline 文件名，支持 Range 拖动；115 返回 403/429 时退避重试一次
+- 单文件 4K 原盘条目按 `finalName` 识别，不再因为显示名（如「4K测试」）被漏掉
+- 公开版补 `dav-dirs` / `hls-direct` 模块，修复 GitHub Actions `Cannot find module '../dav-dirs'`；测试改用独立临时库，不再受本机真实库影响
+- 已知边界：网页播放器仍受浏览器限制，不能解 PGS 图形字幕和 DTS-HD；这类片请用爆米花 / Infuse 等原生播放器
+
 ## 1.1.2 · 2026-12-11
 
 **播放器日志：爆米花 / Infuse 调了哪部片，一眼看到**
