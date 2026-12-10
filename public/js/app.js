@@ -1232,7 +1232,9 @@ function qualityNote() {
   toast('清晰度里列的是网盘提供的在线转码档位，最高 4K / 7.5 Mbps，音轨为 AAC；片源规格看左下角「片源」标签。');
 }
 // 把 115 返回的源片规格如实标出来，别让人把「4K 档」误当成 4K 母版
+let pSrcMeta = null;
 function paintSourceInfo(s) {
+  pSrcMeta = s || null;
   const el = $('#pSrc'); if (!el) return;
   if (!s) { el.style.display = 'none'; el.textContent = ''; return; }
   const bits = [];
@@ -1256,6 +1258,17 @@ function paintSourceInfo(s) {
 
 const PV = () => $('#pv');
 let pHls = null, pCurM3u8 = '', pCurPc = '', pEpsList = [], pEpsOpen = false;
+let pTracks = null, pTracksPc = '', pTracksLoading = false, pTrackReq = 0;
+
+// 有些手机浏览器/套壳 WebView 的 media query 不认 pointer:coarse，宽度也可能报成 980。
+// 用 JS 再兜一层：窄屏或触屏设备统一走「底部抽屉」样式。
+function syncMobilePlayerUI() {
+  const touch = ('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0;
+  const on = window.innerWidth <= 720 || (touch && window.innerWidth <= 1024);
+  document.body.classList.toggle('pm-mobile', on);
+}
+syncMobilePlayerUI();
+window.addEventListener('resize', syncMobilePlayerUI, { passive: true });
 // 手机浏览器默认禁止「带声音的自动播放」。以前直接 play() 被拦掉，视频就一直停在暂停态，
 // 安卓还会顺手掐掉暂停元素的拉流，表现成「进度 0:00 一直转圈」。这里先静音起播，出画面再还原声音。
 let pAutoMuted = false;
@@ -1417,7 +1430,9 @@ let pSwallow = false, pSwallowT = 0;   // 「叫出控制条」那一下点击�
 let pSlowTimer = null, pWatchdog = null, pRetryDone = false;
 let pDirectCands = [], pDirectIdx = 0, pDirectAt = 0;
 function playModePref() { try { return localStorage.getItem('wb-play-mode') || ''; } catch (e) { return ''; } }
-function setPlayModePref(m) { try { localStorage.setItem('wb-play-mode', m); } catch (e) { /* 忽略 */ } }
+function setPlayModePref(m) {
+  try { localStorage.setItem('wb-play-mode', m); localStorage.setItem('wb-play-mode-user', m); } catch (e) { /* 忽略 */ }
+}
 function canNativeHls() {
   // 不能只信 canPlayType：桌面 Edge/Chromium 对 m3u8 也返回 "maybe"，
   // 实测却直接 DEMUXER_ERROR_COULD_NOT_PARSE（连一个分片都不请求）。
@@ -1443,11 +1458,12 @@ function liteGlassUI() {
       || (matchMedia('(max-width: 1024px)').matches && matchMedia('(pointer: coarse)').matches);
   } catch (e) { return false; }
 }
-// 浏览器能不能直接吃 115 原片（HEVC Main10 / 10bit HDR）。
-// Edge/Chrome 在支持 HEVC 硬解的 Windows 机器上会返回 "probably"；返回空就老老实实走转码。
-function canPlayFile() {
+// 浏览器能不能直接吃 115 原片。MKV 容器在 Chromium/Edge 里本身就不支持，
+// 就算 HEVC 能硬解，标成 video/x-matroska 也会卡在“等第一帧”；所以 MKV 不再自动走原画。
+function canPlayFile(name) {
   try {
     const v = document.createElement('video');
+    if (/\.mkv$/i.test(String(name || '')) && !v.canPlayType('video/x-matroska; codecs="hvc1.2.4.L153.B0"')) return false;
     const codecs = ['hvc1.2.4.L153.B0', 'hev1.2.4.L153.B0', 'hvc1.2.4.L120.B0'];
     return codecs.some((c) => {
       const r = v.canPlayType('video/mp4; codecs="' + c + '"');
@@ -1457,22 +1473,22 @@ function canPlayFile() {
 }
 function preferredMode() {
   const f = playModePref();
-  if (f === 'file') return canPlayFile() ? 'file' : 'proxy';
-  if (f === 'direct') return canNativeHls() ? 'direct' : 'proxy';
+  const userPicked = (() => { try { return localStorage.getItem('wb-play-mode-user') === f; } catch (e) { return false; } })();
+  if (f === 'file' && userPicked && canPlayFile()) return 'file';
+  if (f === 'direct' && canNativeHls()) return 'direct';
   if (f === 'proxy') return 'proxy';
   if (window.__pAutoProxy) return 'proxy';   // 本次会话直连失败过，别每次都白等 7 秒
-  // 只要浏览器报能解 HEVC，就优先原片直连，不再按手机/外网/内网区别对待。
-  // 网络好不好交给用户自己的线路；真解不了或加载失败会自动退回兼容转码，不会黑屏。
-  if (canPlayFile()) return 'file';
-  // 不支持 HEVC 的设备才走原来的线路
+  // 网页播放器默认走兼容 HLS：115 的 4K 原片普遍是 MKV + HEVC + DTS-HD，
+  // 浏览器不是容器不支持，就是音轨解不了，自动选“原画”只会卡在等第一帧。
+  // 原画保留给用户手动点，并在失败时自动回退。
   return (window.IS_LOCAL === false && canNativeHls()) ? 'direct' : 'proxy';
 }
-// 老用户 localStorage 里可能还留着以前点过的「兼容」偏好；这次升级先切回原画一次，
-// 之后用户再手动切兼容就按用户的选择走。
+// 老版本自动把 wb-play-mode 写成 file；这次升级清掉自动值，
+// 只保留用户自己在播放器/设置里点过的选择。
 try {
-  if (!localStorage.getItem('wb-file-mode-v1')) {
-    localStorage.setItem('wb-file-mode-v1', '1');
-    if (canPlayFile()) localStorage.setItem('wb-play-mode', 'file');
+  if (!localStorage.getItem('wb-file-mode-v2')) {
+    localStorage.setItem('wb-file-mode-v2', '1');
+    if (playModePref() === 'file' && localStorage.getItem('wb-play-mode-user') !== 'file') localStorage.removeItem('wb-play-mode');
   }
 } catch (e) { /* 忽略 */ }
 let pTipV = null, pTipHls = null, pTipBusy = false, pTipLast = -99, pTipOk = true;
@@ -2083,6 +2099,7 @@ function startPlayback(pc, forceMode, auto) {
   pCurPc = pc;
   // 换集/换片时字幕要重新匹配，不能把上一部的外挂字幕留在画面上
   if (pcChanged) { resetSubs(); loadSubList(pc); }
+  loadTracks(pc);
   pMode = forceMode || preferredMode();
   pGotMedia = false; pRetryDone = false; pPlayAt = Date.now();
   // 自动换线路只是换个源再起一次，"已等 N 秒"要接着往上数。
@@ -2300,7 +2317,7 @@ function startSlowUI() {
       if (tip && dl) {
         const android = /Android/i.test(navigator.userAgent || '');
         dl.href = android ? 'https://tailscale.com/download/android' : 'https://tailscale.com/download/windows';
-if (dl.hasAttribute('download')) dl.removeAttribute('download');
+        if (dl.hasAttribute('download')) dl.removeAttribute('download');
         tip.style.display = 'block';
       }
     }
@@ -2429,6 +2446,7 @@ function useSubCues(cues, name) {
   pSubLast = '\u0000';
   $('#pSubLayer').classList.toggle('on', pSubOn);
   $('#pSub').classList.toggle('act', pSubOn);
+  $('#pSub').textContent = pSubOn ? '字幕·开' : '字幕';
   paintSubLine();
   buildSubMenu();
 }
@@ -2438,11 +2456,76 @@ function resetSubs() {
   const layer = $('#pSubLayer');
   if (layer) { layer.classList.remove('on'); $('#pSubLine').textContent = ''; }
   $('#pSub').classList.remove('act');
+  $('#pSub').textContent = '字幕';
   setAudioMenu();
 }
 
-async function loadSubList(pc) {
+function trackLangName(t) {
+  const raw = String((t && (t.langIETF || t.lang || '')) || '').toLowerCase();
+  const name = String((t && t.name) || '');
+  const code = (raw.match(/\b(chi|zho|cmn|zh|yue|eng|en|jpn|ja|kor|ko|fra|fre|deu|ger|spa|rus|por|ita|tha|vie)\b/) || [])[1];
+  if (code) return AUDIO_LANG[code] || code;
+  if (/英|english/i.test(name)) return '英语';
+  if (/粤|cantonese/i.test(name)) return '粤语';
+  if (/日|japanese/i.test(name)) return '日语';
+  if (/韩|korean/i.test(name)) return '韩语';
+  if (/中|国|mandarin|chinese/i.test(name)) return '国语';
+  return raw && raw !== 'und' ? raw : '原声';
+}
+function trackCodecName(codec) {
+  const c = String(codec || '').toUpperCase();
+  if (/PGS/.test(c)) return 'PGS 图形字幕';
+  if (/S_TEXT\/ASS|S_TEXT\/SSA/.test(c)) return 'ASS 字幕';
+  if (/S_TEXT\/UTF8|S_TEXT\/UTF-8/.test(c)) return 'SRT 字幕';
+  if (/S_HDMV\/TEXTST/.test(c)) return '蓝光文本字幕';
+  if (/A_DTS/.test(c)) return 'DTS';
+  if (/A_EAC3/.test(c)) return 'E-AC3';
+  if (/A_AC3/.test(c)) return 'AC3';
+  if (/A_AAC/.test(c)) return 'AAC';
+  if (/A_TRUEHD/.test(c)) return 'TrueHD';
+  if (/A_FLAC/.test(c)) return 'FLAC';
+  if (/A_OPUS/.test(c)) return 'Opus';
+  return c.replace(/^[AS]_/, '').replace(/\//g, ' ') || '未知';
+}
+function trackLabel(t) {
+  const lang = trackLangName(t);
+  const codec = trackCodecName(t.codec);
+  const ch = Number(t && t.channels) || 0;
+  const chName = ch >= 8 ? '7.1' : ch === 6 ? '5.1' : ch === 2 ? '立体声' : ch === 1 ? '单声道' : '';
+  const bits = [lang, codec];
+  if (chName) bits.push(chName);
+  const name = String((t && t.name) || '').trim();
+  if (name && !/^(mandarin|english|chinese|cantonese|japanese|korean|audio|main|default|und)$/i.test(name)
+    && !bits.some((x) => name.includes(x))) bits.push(name);
+  return bits.join(' · ');
+}
+function origAudioLabels(orig) {
+  const base = orig.map((t) => trackLabel(t));
+  return base.map((x, i) => (base.indexOf(x) !== base.lastIndexOf(x) ? x + ' · 音轨' + (i + 1) : x));
+}
+function embeddedTracks(type) {
+  return ((pTracks && pTracks.tracks) || []).filter((t) => t.type === type);
+}
+async function loadTracks(pc) {
   if (!pc) return;
+  if (pTracksPc === pc && ((pTracks && pTracks.ok) || pTracksLoading)) return;
+  const req = ++pTrackReq;
+  pTracksPc = pc; pTracks = null; pTracksLoading = true;
+  try {
+    const r = await api('GET', '/api/play/tracks?pc=' + encodeURIComponent(pc));
+    if (req === pTrackReq && pTracksPc === pc) pTracks = r && r.ok ? r : { ok: false, tracks: [] };
+  } catch (e) {
+    if (req === pTrackReq && pTracksPc === pc) pTracks = { ok: false, tracks: [] };
+  }
+  if (req !== pTrackReq) return;
+  pTracksLoading = false;
+  if (pTracksPc === pc) {
+    if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
+    setAudioMenu();
+  }
+}
+
+async function loadSubList(pc) {  if (!pc) return;
   pSubLoading = true;
   buildSubMenu();
   try {
@@ -2504,8 +2587,19 @@ function setSubOn(on) {
   pSubLast = '\u0000';
   $('#pSubLayer').classList.toggle('on', pSubOn);
   $('#pSub').classList.toggle('act', pSubOn);
+  $('#pSub').textContent = pSubOn ? '字幕·开' : '字幕';
   paintSubLine();
   buildSubMenu();
+}
+
+function subBadge(name) {
+  const n = String(name || '');
+  if (/\.ass$/i.test(n)) return 'ASS';
+  if (/\.srt$/i.test(n)) return 'SRT';
+  if (/\.vtt$/i.test(n)) return 'VTT';
+  if (/简|中|chs|chi|zh/i.test(n)) return '中';
+  if (/英|eng|en/i.test(n)) return '英';
+  return '字';
 }
 
 function buildSubMenu() {
@@ -2513,27 +2607,59 @@ function buildSubMenu() {
   if (!box) return;
   const p = subPref();
   const size = p.size || 'm', color = p.color || 'w', pos = p.pos || 'b';
-  let html = '<div class="pmh">字幕</div>';
-  html += `<div data-s="off" class="${pSubOn ? '' : 'on'}">关闭字幕</div>`;
-  if (pSubLoading) html += '<div class="pmd">正在找这部片的字幕…</div>';
-  else if (!pSubList.length) html += '<div class="pmd">这部片没有现成字幕，可以打开本地字幕文件</div>';
+  const embSubs = embeddedTracks('subtitle');
+  const allCount = pSubList.length + embSubs.length;
+  let html = '<div class="pmtop"><div class="pmh">字幕' + (allCount ? `<span class="pmcount">${allCount} 条</span>` : '') + '</div>'
+    + '<button class="pmx" data-s="close" aria-label="关闭">×</button></div>';
+  html += `<div class="pmitem ${pSubOn ? '' : 'on'}" data-s="off"><span class="pmico">关</span><span class="pmmain"><b>关闭字幕</b><em>不显示任何字幕</em></span><i class="pmcheck">${pSubOn ? '' : '✓'}</i></div>`;
+  if (pSubLoading) html += '<div class="pmnote">正在找这部片的字幕…</div>';
   else {
-    html += pSubList.map((s, i) => `<div data-s="${i}" class="${pSubOn && pSubName === s.name ? 'on' : ''}">${esc(s.name)}${s.auto ? ' · 已匹配' : ''}</div>`).join('');
+    if (embSubs.length) {
+      html += '<div class="pmgroup">内封字幕（原片）</div>';
+      // PGS 是图形字幕，浏览器画不出来；只在分组上说一次，避免每条重复把菜单撑高。
+      if (embSubs.some((t) => /PGS/i.test(t.codec))) {
+        html += '<div class="pmnote">PGS 图形字幕网页端显示不了；要选字幕，请用网易爆米花 / Infuse 播放原片。</div>';
+      }
+      html += embSubs.map((t, i) => {
+        const name = t.name || (trackLangName(t) + ' 字幕');
+        const pgs = /PGS/i.test(t.codec);
+        // PGS 每条只留一行名字，语言/图形字幕说明放分组提示里，避免 4 条字幕把浮层撑高。
+        const sub = pgs ? '' : `<em>${esc(trackLangName(t))} · 内封字幕</em>`;
+        return `<div class="pmitem locked" data-emb="${i}"><span class="pmico">${pgs ? 'PGS' : '字'}</span><span class="pmmain"><b>${esc(name)}</b>${sub}</span><i class="pmcheck">原</i></div>`;
+      }).join('');
+    }
+    if (pSubList.length) {
+      html += '<div class="pmgroup">外挂字幕</div>';
+      html += pSubList.map((s, i) => {
+        const on = pSubOn && pSubName === s.name;
+        const from = s.kind === '115file' ? '115 挂载' : '同目录文件';
+        return `<div class="pmitem ${on ? 'on' : ''}" data-s="${i}"><span class="pmico">${esc(subBadge(s.name))}</span><span class="pmmain"><b>${esc(s.name)}</b><em>${from}${s.auto ? ' · 自动匹配' : ''}</em></span><i class="pmcheck">${on ? '✓' : ''}</i></div>`;
+      }).join('');
+    }
+    if (!pSubList.length) {
+      if (!embSubs.length) {
+        html += '<div class="pmgroup">字幕来源</div>'
+          + '<div class="pmempty"><b>没有找到可用的文本字幕</b><span>115 转码不带字幕，原片里的 PGS 图形字幕网页也显示不了；要选用网易爆米花 / Infuse 播放原片。</span></div>';
+      }
+    }
   }
   if (pSubOn && pSubName && !pSubList.some((s) => s.name === pSubName)) {
-    html += `<div class="on">${esc(pSubName)} · 本地</div>`;
+    html += `<div class="pmitem on"><span class="pmico">${esc(subBadge(pSubName))}</span><span class="pmmain"><b>${esc(pSubName)}</b><em>本地文件</em></span><i class="pmcheck">✓</i></div>`;
   }
-  html += '<div data-s="file">打开本地字幕…</div>';
-  html += '<div class="pmsep"></div>';
-  html += '<div class="pmrow"><span>字号</span>'
-    + [['s', '小'], ['m', '中'], ['l', '大']].map(([v, n]) => `<button data-k="size" data-v="${v}" class="${size === v ? 'on' : ''}">${n}</button>`).join('') + '</div>';
-  html += '<div class="pmrow"><span>颜色</span>'
-    + [['w', '白'], ['yellow', '黄'], ['cyan', '青']].map(([v, n]) => `<button data-k="color" data-v="${v}" class="${color === v ? 'on' : ''}">${n}</button>`).join('') + '</div>';
-  html += '<div class="pmrow"><span>位置</span>'
-    + [['b', '下'], ['mid', '中'], ['top', '上']].map(([v, n]) => `<button data-k="pos" data-v="${v}" class="${pos === v ? 'on' : ''}">${n}</button>`).join('') + '</div>';
-  html += '<div class="pmrow"><span>同步</span>'
-    + '<button data-k="off" data-v="-0.5">-0.5s</button><button data-k="off" data-v="0">归零</button><button data-k="off" data-v="0.5">+0.5s</button>'
-    + `<b class="pmoff">${pSubOff ? (pSubOff > 0 ? '+' : '') + pSubOff.toFixed(1) + 's' : ''}</b></div>`;
+  html += '<div class="pmitem" data-s="file"><span class="pmico">＋</span><span class="pmmain"><b>打开本地字幕…</b><em>.srt / .ass / .vtt</em></span><i class="pmcheck"></i></div>';
+  // 只有能真正显示的文字字幕才给样式/同步，PGS-only 时少一截面板，不占满屏。
+  if (pSubList.length || pSubName) {
+    html += '<div class="pmsep"></div><div class="pmgroup">字幕样式</div>';
+    html += '<div class="pmrow"><span>字号</span><span class="pmseg">'
+      + [['s', '小'], ['m', '中'], ['l', '大']].map(([v, n]) => `<button data-k="size" data-v="${v}" class="${size === v ? 'on' : ''}">${n}</button>`).join('') + '</span></div>';
+    html += '<div class="pmrow"><span>颜色</span><span class="pmseg">'
+      + [['w', '白'], ['yellow', '黄'], ['cyan', '青']].map(([v, n]) => `<button data-k="color" data-v="${v}" class="${color === v ? 'on' : ''}">${n}</button>`).join('') + '</span></div>';
+    html += '<div class="pmrow"><span>位置</span><span class="pmseg">'
+      + [['b', '下'], ['mid', '中'], ['top', '上']].map(([v, n]) => `<button data-k="pos" data-v="${v}" class="${pos === v ? 'on' : ''}">${n}</button>`).join('') + '</span></div>';
+    html += '<div class="pmrow"><span>同步</span><span class="pmseg">'
+      + '<button data-k="off" data-v="-0.5">-0.5s</button><button data-k="off" data-v="0">归零</button><button data-k="off" data-v="0.5">+0.5s</button>'
+      + `</span><b class="pmoff">${pSubOff ? (pSubOff > 0 ? '+' : '') + pSubOff.toFixed(1) + 's' : ''}</b></div>`;
+  }
   box.innerHTML = html;
   box.querySelectorAll('div[data-s]').forEach((d) => {
     d.onclick = (e) => {
@@ -2544,6 +2670,14 @@ function buildSubMenu() {
       else applySubEntry(pSubList[Number(v)]);
     };
   });
+  box.querySelectorAll('div[data-emb]').forEach((d) => {
+    d.onclick = (e) => {
+      e.stopPropagation();
+      const t = embSubs[Number(d.dataset.emb)];
+      toast((t && /PGS/i.test(t.codec) ? '内封 PGS 是图形字幕，' : '内封字幕，') + '网页端显示不了；用网易爆米花 / Infuse 播放原片可以直接选。');
+    };
+  });
+  box.querySelector('[data-s="close"]').onclick = (e) => { e.stopPropagation(); box.classList.remove('on'); };
   box.querySelectorAll('button[data-k]').forEach((b) => {
     b.onclick = (e) => {
       e.stopPropagation();
@@ -2555,44 +2689,107 @@ function buildSubMenu() {
   });
 }
 
+const AUDIO_LANG = {
+  chi: '国语', zho: '国语', cmn: '国语', zh: '国语', yue: '粤语', eng: '英语', en: '英语',
+  jpn: '日语', ja: '日语', kor: '韩语', ko: '韩语', fra: '法语', fre: '法语', deu: '德语', ger: '德语',
+  spa: '西班牙语', rus: '俄语', por: '葡萄牙语', ita: '意大利语', tha: '泰语', vie: '越南语',
+};
 function audioLabel(t, i) {
   const lang = String((t && t.lang) || '').trim();
-  const m = lang.match(/^音轨\s*(\d+)$/);
-  const base = m ? '音轨 ' + (Number(m[1]) + 1) : (lang || '音轨 ' + (i + 1));
-  const nm = String((t && t.name) || '');
-  const extra = nm && !/^(stereo|audio|und|main)$/i.test(nm) ? ' · ' + nm : '';
-  return base + extra;
+  const nm = String((t && t.name) || '').trim();
+  const raw = (lang + ' ' + nm).trim();
+  const code = (raw.match(/\b(chi|zho|cmn|zh|yue|eng|en|jpn|ja|kor|ko|fra|fre|deu|ger|spa|rus|por|ita|tha|vie)\b/i) || [])[1];
+  let langName = code ? (AUDIO_LANG[code.toLowerCase()] || code) : '';
+  // 有些播放列表只给中文/英文名，没有 ISO 语言码；这里补一层人话映射。
+  if (!langName) {
+    if (/国语|中文原声|普通话|mandarin|chinese/i.test(raw)) langName = '国语';
+    else if (/粤语|cantonese/i.test(raw)) langName = '粤语';
+    else if (/英语|英文|english/i.test(raw)) langName = '英语';
+    else if (/日语|日文|japanese/i.test(raw)) langName = '日语';
+    else if (/韩语|韩文|korean/i.test(raw)) langName = '韩语';
+  }
+  const ch = (raw.match(/\b(5\.1|7\.1|2\.0|stereo|mono)\b/i) || [])[1];
+  const chName = ch ? (/stereo/i.test(ch) ? '立体声' : /mono/i.test(ch) ? '单声道' : ch) : '';
+  const clean = nm.replace(/\b(chi|zho|cmn|zh|yue|eng|en|jpn|ja|kor|ko|fra|fre|deu|ger|spa|rus|por|ita|tha|vie)\b/ig, '')
+    .replace(/\b(5\.1|7\.1|2\.0|stereo|mono)\b/ig, '').replace(/^[\s·|/-]+|[\s·|/-]+$/g, '').trim();
+  const base = langName || (/^音轨\s*\d+$/.test(lang) ? '音轨 ' + (Number(lang.match(/\d+/)[0]) + 1) : (lang || '音轨 ' + (i + 1)));
+  const bits = [base];
+  if (chName) bits.push(chName);
+  if (clean && !/^(audio|main|und|default)$/i.test(clean) && !bits.some((x) => clean.includes(x))) bits.push(clean);
+  return bits.join(' · ');
 }
 function setAudioMenu() {
   const wrap = $('#pAudioWrap');
   if (!wrap) return;
   const h = pHls;
   const list = (h && h.audioTracks) || [];
+  const orig = embeddedTracks('audio');
+  const fileMode = pMode === 'file';
   wrap.style.display = '';
-  // 只有一条也照实说清楚，别让按钮凭空消失（片子里有国语+英语，转码流却只给一条 AAC）
-  if (list.length < 2) {
-    $('#pAudioMenu').innerHTML = '<div class="pmh">音轨</div>'
-      + `<div class="on">${list.length ? esc(audioLabel(list[0], 0)) : '默认音轨'}</div>`
-      + '<div class="pmh" style="border:0">'
-      + (list.length
-        ? '网盘在线转码只输出这一条音轨（AAC 立体声）；原片里的其他语种要下载后本地播放才能切'
-        : '正在读取音轨信息，稍等一下')
-      + '</div>';
+  const closeBtn = '<button class="pmx" data-a="close" aria-label="关闭">×</button>';
+  const origLabels = origAudioLabels(orig);
+  const labels = list.map((t, i) => audioLabel(t, i));
+  // 转码流有时给出多条同名的 chi · 5.1，光看名字分不清；重名时补音轨序号。
+  const shown = labels.map((x, i) => (labels.indexOf(x) !== labels.lastIndexOf(x) ? x + ' · 音轨' + (i + 1) : x));
+  const origRows = orig.length
+    ? '<div class="pmgroup">原片音轨（原片可选，网页不能切）</div>'
+      + orig.map((t, i) => `<div class="pmitem locked" data-ao="${i}"><span class="pmico">原</span><span class="pmmain"><b>${esc(origLabels[i])}</b><em>${t.default ? '原片默认 · ' : ''}${esc(trackCodecName(t.codec))}${Number(t.channels) === 6 ? ' 5.1' : ''}</em></span><i class="pmcheck">原</i></div>`).join('')
+    : '';
+  const head = '<div class="pmtop"><div class="pmh">音轨' + (list.length + orig.length ? `<span class="pmcount">${list.length + orig.length} 条</span>` : '') + '</div>' + closeBtn + '</div>';
+
+  if (!list.length) {
+    $('#pAudio').textContent = '音轨·无';
+    $('#pAudioMenu').innerHTML = head
+      + '<div class="pmitem on"><span class="pmico">静</span><span class="pmmain"><b>这条转码流没有音轨</b><em>网页端播放没有声音</em></span><i class="pmcheck">!</i></div>'
+      + origRows
+      + `<div class="pmnote">${fileMode
+        ? '浏览器解不了 MKV 里的 DTS-HD 音轨；要选国语/英语，用网易爆米花 / Infuse 播放原片。'
+        : '115 转码没把音轨转出来，网页端没声音；原片的国语/英语要用网易爆米花 / Infuse 播放。'}</div>`;
+    $('#pAudioMenu').querySelector('[data-a="close"]').onclick = (e) => { e.stopPropagation(); $('#pAudioMenu').classList.remove('on'); };
+    $('#pAudioMenu').querySelectorAll('[data-ao]').forEach((d) => {
+      d.onclick = (e) => { e.stopPropagation(); toast('原片音轨要在网易爆米花 / Infuse 里选，网页端没有这条音轨。'); };
+    });
     return;
   }
+
+  if (list.length < 2) {
+    const only = shown[0] || '';
+    $('#pAudio').textContent = only ? ('音轨·' + only.split(' · ')[0]) : '音轨';
+    const why = fileMode
+      ? '当前播的是 115 原文件，浏览器只认默认音轨，切不了第 2、3 条；要选国语/英语，用网易爆米花 / Infuse 播放原片。'
+      : '网盘在线转码只输出这一条音轨。原片里的其他语种、DTS-HD 原声，要用网易爆米花 / Infuse 播放原片。';
+    $('#pAudioMenu').innerHTML = head
+      + `<div class="pmitem on"><span class="pmico">音</span><span class="pmmain"><b>${esc(only || '默认音轨')}</b><em>${fileMode ? '当前播放的原片默认音轨' : '当前播放的转码音轨'}</em></span><i class="pmcheck">✓</i></div>`
+      + origRows
+      + `<div class="pmnote">${why}</div>`;
+    $('#pAudioMenu').querySelector('[data-a="close"]').onclick = (e) => { e.stopPropagation(); $('#pAudioMenu').classList.remove('on'); };
+    $('#pAudioMenu').querySelectorAll('[data-ao]').forEach((d) => {
+      d.onclick = (e) => { e.stopPropagation(); toast('原片音轨要在网易爆米花 / Infuse 里选，网页端只能播在线转码的这一条。'); };
+    });
+    return;
+  }
+
   const cur = Number(h.audioTrack);
-  $('#pAudioMenu').innerHTML = '<div class="pmh">音轨</div>'
-    + list.map((t, i) => `<div data-a="${i}" class="${i === cur ? 'on' : ''}">${esc(audioLabel(t, i))}</div>`).join('');
+  $('#pAudio').textContent = '音轨·' + (shown[cur] || shown[0] || '选择').split(' · ')[0];
+  $('#pAudioMenu').innerHTML = head
+    + '<div class="pmgroup">转码音轨（可切换）</div>'
+    + list.map((t, i) => `<div class="pmitem ${i === cur ? 'on' : ''}" data-a="${i}"><span class="pmico">${i === cur ? '▶' : '音'}</span><span class="pmmain"><b>${esc(shown[i])}</b><em>${i === cur ? '正在播放' : '点击切换'}</em></span><i class="pmcheck">${i === cur ? '✓' : ''}</i></div>`).join('')
+    + origRows
+    + (orig.length > list.length ? '<div class="pmnote">原片里的其他语种/多声道音轨，网页端切不了；要听原声，用网易爆米花 / Infuse 播放原片。</div>' : '');
   $('#pAudioMenu').querySelectorAll('div[data-a]').forEach((d) => {
     d.onclick = (e) => {
       e.stopPropagation();
       const i = Number(d.dataset.a);
       try { h.audioTrack = i; } catch (er) { /* 忽略 */ }
       try { sessionStorage.setItem('wb-audio-' + pCurPc, String(i)); } catch (er) { /* 忽略 */ }
-      $('#pAudioMenu').querySelectorAll('div[data-a]').forEach((x) => x.classList.toggle('on', Number(x.dataset.a) === i));
+      setAudioMenu();
       $('#pAudioMenu').classList.remove('on');
-      toast('已切到 ' + audioLabel(list[i], i));
+      toast('已切到 ' + shown[i]);
     };
+  });
+  $('#pAudioMenu').querySelector('[data-a="close"]').onclick = (e) => { e.stopPropagation(); $('#pAudioMenu').classList.remove('on'); };
+  $('#pAudioMenu').querySelectorAll('[data-ao]').forEach((d) => {
+    d.onclick = (e) => { e.stopPropagation(); toast('原片音轨要在网易爆米花 / Infuse 里选，网页端只能播在线转码的音轨。'); };
   });
   // 默认挑回上次在这部片里选的音轨
   let want = -1;
@@ -3594,16 +3791,27 @@ async function playItem(id, dir, title, opt) {
   };
 
   // 清晰度菜单
-  $('#pQual').onclick = () => $('#pQualMenu').classList.toggle('on');
+  $('#pQual').onclick = () => {
+    $('#pSubMenu').classList.remove('on');
+    $('#pAudioMenu').classList.remove('on');
+    $('#pQualMenu').classList.toggle('on');
+  };
 
   // 字幕 / 音轨 / 截屏
   applySubPref();
   $('#pSub').onclick = (e) => {
     e.stopPropagation();
+    $('#pAudioMenu').classList.remove('on');
+    $('#pQualMenu').classList.remove('on');
     const on = $('#pSubMenu').classList.toggle('on');
     if (on) buildSubMenu();
   };
-  $('#pAudio').onclick = (e) => { e.stopPropagation(); $('#pAudioMenu').classList.toggle('on'); };
+  $('#pAudio').onclick = (e) => {
+    e.stopPropagation();
+    $('#pSubMenu').classList.remove('on');
+    $('#pQualMenu').classList.remove('on');
+    $('#pAudioMenu').classList.toggle('on');
+  };
   // 拍照键已从两端去掉（2026-11-16）：不再给 #pShot 绑事件，元素不存在时也不报错
   $('#pSubFile').onchange = (e) => {
     const f = e.target.files && e.target.files[0];
@@ -11627,3 +11835,4 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
   try { new ResizeObserver(set).observe(bar); } catch (e) { /* 老浏览器退化成只算一次 */ }
   window.addEventListener('resize', set, { passive: true });
 })();
+

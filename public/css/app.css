@@ -2160,3 +2160,162 @@ html[data-theme="light"] header.stuck::before{box-shadow:0 14px 30px -22px rgba(
 /* 6) 分类卡下面的「类型 · 体积」大字号时不再被横着裁掉，放不下换行 */
 .pcard .pmeta{flex-wrap:wrap;row-gap:.1rem}
 .pcard .pmeta>span{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+
+
+/* 20261211 UI：本地播放器浮层与紧凑菜单（从便携版同步） */
+  /* 播放器菜单：照着爆米花的浮层做，分组、图标、选中态、说明都摆清楚 */
+  .pmenu{background:linear-gradient(180deg,rgba(30,32,38,.98),rgba(15,17,21,.99));border:1px solid rgba(255,255,255,.13);border-radius:.9rem;padding:.5rem;min-width:17rem;box-shadow:0 1.1rem 3rem rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06);backdrop-filter:blur(18px)}
+  .pmenu.wide{min-width:18rem;max-height:70vh;overflow:auto;scrollbar-width:thin}
+  .pmenu .pmtop{display:flex;align-items:center;justify-content:space-between;padding:.15rem .3rem .45rem}
+  .pmenu .pmh{display:flex;align-items:center;gap:.4rem;padding:0;margin:0;border:0;font-size:.8rem;font-weight:700;color:#f4f5f7;letter-spacing:.02em;cursor:default}
+  .pmenu .pmh:hover{background:transparent}
+  .pmenu .pmcount{font-size:.62rem;font-weight:500;color:#9aa1ad;background:rgba(255,255,255,.08);border-radius:999px;padding:.1rem .4rem}
+  .pmenu .pmx{width:1.45rem;height:1.45rem;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:#c9ced8;font-size:1rem;line-height:1;cursor:pointer;font-family:inherit}
+  .pmenu .pmx:hover{background:rgba(255,255,255,.16);color:#fff}
+  .pmenu .pmgroup{padding:.45rem .45rem .25rem;font-size:.62rem;font-weight:600;color:#7f8794;letter-spacing:.08em;cursor:default;white-space:nowrap}
+  .pmenu .pmgroup:hover{background:transparent}
+  .pmenu .pmitem{display:flex;align-items:center;gap:.55rem;padding:.5rem .45rem!important;border-radius:.55rem;white-space:normal;color:#dfe3ea}
+  .pmenu .pmitem:hover{background:rgba(255,255,255,.08)}
+  .pmenu .pmitem.on{background:rgba(64,132,255,.16);color:#fff!important}
+  .pmenu .pmico{flex:none;width:1.7rem;height:1.7rem;border-radius:.45rem;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.08);font-size:.62rem;font-weight:700;color:#aeb6c4;letter-spacing:0}
+  .pmenu .pmitem.on .pmico{background:rgba(64,132,255,.28);color:#dbe8ff}
+  .pmenu .pmmain{display:flex;flex-direction:column;gap:.08rem;min-width:0;flex:1}
+  .pmenu .pmmain b{font-size:.76rem;font-weight:600;color:inherit;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pmenu .pmmain em{font-style:normal;font-size:.63rem;font-weight:400;color:#868e9b;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pmenu .pmcheck{flex:none;width:1rem;text-align:center;font-style:normal;font-size:.78rem;color:#6ea8ff;font-weight:700}
+  .pmenu .pmempty{padding:.35rem .5rem .55rem;white-space:normal}
+  .pmenu .pmempty b{display:block;font-size:.74rem;color:#d9dde4;margin-bottom:.2rem}
+  .pmenu .pmempty span{display:block;font-size:.65rem;line-height:1.55;color:#8b93a0}
+  .pmenu .pmnote{padding:.35rem .5rem .5rem;font-size:.65rem;line-height:1.55;color:#8b93a0;white-space:normal}
+  .pmenu .pmrow>span.pmseg{min-width:0;display:inline-flex;gap:.12rem;padding:.12rem;border-radius:.45rem;background:rgba(255,255,255,.06)}
+  .pmenu .pmseg button{padding:.2rem .55rem!important;border:0!important;border-radius:.34rem!important;background:transparent!important;color:#aab2bf!important;font-size:.7rem!important}
+  .pmenu .pmseg button.on{background:#f4f6fa!important;color:#14161a!important;font-weight:700}
+  @media (max-width:640px){
+    .pmenu{min-width:0;width:min(19rem,calc(100vw - 1.2rem));max-height:68vh}
+    .pmenu.wide{min-width:0;width:min(20rem,calc(100vw - 1.2rem))}
+    .pmenu .pmitem{padding:.6rem .5rem!important}
+    .pmenu .pmmain b{font-size:.82rem}
+    .pmenu .pmmain em{font-size:.68rem}
+  }
+/* 7) 播放器音轨/字幕浮层：桌面端给足宽度，别被后面的小屏规则压回 13rem */
+#pSubMenu.pmenu.wide{min-width:19.5rem;max-height:70vh}
+#pAudioMenu.pmenu{min-width:17.5rem}
+@media (max-width:640px){
+  #pSubMenu.pmenu.wide,#pAudioMenu.pmenu{min-width:0;width:min(20rem,calc(100vw - 1.2rem))}
+}
+#pSubMenu .pmsep,#pAudioMenu .pmsep{padding:0;height:1px;margin:.5rem .35rem;background:rgba(255,255,255,.08)}
+
+/* 8) 手机端适配：音轨/字幕改成底部抽屉，别再跟着控制条左右跑 */
+@media (max-width:640px), (pointer:coarse){
+  #pSubMenu.pmenu,#pAudioMenu.pmenu{
+    position:fixed;
+    left:max(.6rem,env(safe-area-inset-left,0px));
+    right:max(.6rem,env(safe-area-inset-right,0px));
+    bottom:calc(4.9rem + env(safe-area-inset-bottom,0px));
+    width:auto;
+    min-width:0;
+    max-width:none;
+    max-height:min(62vh,32rem);
+    overflow:auto;
+    overscroll-behavior:contain;
+    border-radius:1rem;
+    padding:.55rem .6rem calc(.65rem + env(safe-area-inset-bottom,0px));
+    z-index:60;
+    transform:none;
+    box-shadow:0 1.4rem 4rem rgba(0,0,0,.72);
+  }
+  #pSubMenu.pmenu.wide,#pAudioMenu.pmenu{min-width:0;width:auto}
+  #pSubMenu .pmitem,#pAudioMenu .pmitem{padding:.72rem .55rem!important;border-radius:.7rem}
+  #pSubMenu .pmmain b,#pAudioMenu .pmmain b{font-size:.9rem}
+  #pSubMenu .pmmain em,#pAudioMenu .pmmain em{font-size:.72rem}
+  #pSubMenu .pmgroup,#pAudioMenu .pmgroup{font-size:.7rem;padding:.6rem .55rem .3rem}
+  #pSubMenu .pmnote,#pAudioMenu .pmnote,#pSubMenu .pmempty span{font-size:.74rem;line-height:1.6}
+  #pSubMenu .pmempty b{font-size:.84rem}
+  #pSubMenu .pmx,#pAudioMenu .pmx{width:2rem;height:2rem;font-size:1.15rem}
+  #pSubMenu .pmseg button,#pAudioMenu .pmseg button{min-height:2.2rem;padding:.3rem .7rem!important;font-size:.8rem!important}
+  #pSubMenu .pmrow,#pAudioMenu .pmrow{padding:.35rem .55rem}
+  #pSubMenu .pmrow>span,#pAudioMenu .pmrow>span{font-size:.76rem}
+  /* 等待浮层也按视口居中，避免播放器容器被撑宽后偏到屏幕外 */
+  .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);transform:translate(-50%,-50%)}
+}
+
+/* 9) JS 兜底：套壳 WebView 不认 media query 时，body.pm-mobile 仍然走底部抽屉 */
+body.pm-mobile #pSubMenu.pmenu,body.pm-mobile #pAudioMenu.pmenu{
+  position:fixed;
+  left:max(.6rem,env(safe-area-inset-left,0px));
+  right:max(.6rem,env(safe-area-inset-right,0px));
+  bottom:calc(4.9rem + env(safe-area-inset-bottom,0px));
+  width:auto;min-width:0;max-width:none;max-height:min(62vh,32rem);
+  overflow:auto;overscroll-behavior:contain;border-radius:1rem;
+  padding:.55rem .6rem calc(.65rem + env(safe-area-inset-bottom,0px));
+  z-index:60;transform:none;box-shadow:0 1.4rem 4rem rgba(0,0,0,.72);
+}
+body.pm-mobile #pSubMenu.pmenu.wide,body.pm-mobile #pAudioMenu.pmenu{min-width:0;width:auto}
+body.pm-mobile #pSubMenu .pmitem,body.pm-mobile #pAudioMenu .pmitem{padding:.72rem .55rem!important;border-radius:.7rem}
+body.pm-mobile #pSubMenu .pmmain b,body.pm-mobile #pAudioMenu .pmmain b{font-size:.9rem}
+body.pm-mobile #pSubMenu .pmmain em,body.pm-mobile #pAudioMenu .pmmain em{font-size:.72rem}
+body.pm-mobile #pSubMenu .pmgroup,body.pm-mobile #pAudioMenu .pmgroup{font-size:.7rem;padding:.6rem .55rem .3rem}
+body.pm-mobile #pSubMenu .pmnote,body.pm-mobile #pAudioMenu .pmnote,body.pm-mobile #pSubMenu .pmempty span{font-size:.74rem;line-height:1.6}
+body.pm-mobile #pSubMenu .pmempty b{font-size:.84rem}
+body.pm-mobile #pSubMenu .pmx,body.pm-mobile #pAudioMenu .pmx{width:2rem;height:2rem;font-size:1.15rem}
+body.pm-mobile #pSubMenu .pmseg button,body.pm-mobile #pAudioMenu .pmseg button{min-height:2.2rem;padding:.3rem .7rem!important;font-size:.8rem!important}
+body.pm-mobile #pSubMenu .pmrow,body.pm-mobile #pAudioMenu .pmrow{padding:.35rem .55rem}
+body.pm-mobile #pSubMenu .pmrow>span,body.pm-mobile #pAudioMenu .pmrow>span{font-size:.76rem}
+body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);transform:translate(-50%,-50%)}
+
+/* 20261211 播放器菜单收口：浮层不铺满屏幕，桌面窄卡、手机小抽屉，内容超高只滚动菜单本身 */
+.pmenu{max-width:calc(100vw - 1.2rem)}
+#pQualMenu{width:min(16rem,calc(100vw - 1.2rem));max-height:min(52vh,22rem);overflow:auto;overscroll-behavior:contain}
+#pSubMenu.pmenu,#pAudioMenu.pmenu{width:min(23rem,calc(100vw - 2rem));min-width:0;max-width:calc(100vw - 2rem);max-height:min(58vh,32rem);overflow:auto;overscroll-behavior:contain}
+#pSubMenu .pmnote,#pAudioMenu .pmnote,#pSubMenu .pmempty span{max-width:100%}
+
+@media (max-width:640px),(pointer:coarse){
+  #pQualMenu,#pSubMenu.pmenu,#pAudioMenu.pmenu{
+    position:fixed;left:50%;right:auto;bottom:calc(4.4rem + env(safe-area-inset-bottom,0px));
+    transform:translateX(-50%);width:min(18.5rem,calc(100vw - 2rem));max-width:calc(100vw - 2rem);
+    max-height:min(48vh,24rem);overflow:auto;overscroll-behavior:contain;
+    border-radius:.95rem;padding:.5rem .55rem calc(.55rem + env(safe-area-inset-bottom,0px));
+    z-index:60;box-shadow:0 1.2rem 3rem rgba(0,0,0,.68)
+  }
+  #pQualMenu{width:min(15rem,calc(100vw - 2rem));max-height:min(42vh,18rem)}
+  #pSubMenu .pmitem,#pAudioMenu .pmitem{padding:.6rem .5rem!important}
+  #pSubMenu .pmmain b,#pAudioMenu .pmmain b{font-size:.86rem}
+  #pSubMenu .pmmain em,#pAudioMenu .pmmain em{font-size:.69rem}
+  #pSubMenu .pmgroup,#pAudioMenu .pmgroup{font-size:.66rem;padding:.5rem .5rem .25rem}
+  #pSubMenu .pmnote,#pAudioMenu .pmnote,#pSubMenu .pmempty span{font-size:.7rem;line-height:1.5}
+  #pSubMenu .pmx,#pAudioMenu .pmx{width:1.75rem;height:1.75rem;font-size:1rem}
+}
+@media (max-width:480px){
+  #pCast{display:none!important}
+  .prow{gap:.05rem}
+  .ptxt{font-size:.69rem;padding:.28rem .08rem;min-width:1.5rem}
+  .ptime{font-size:.64rem}
+}
+@media (max-width:640px),(pointer:coarse){
+  #pSubMenu.pmenu.wide{width:min(18.5rem,calc(100vw - 2rem))!important;max-width:calc(100vw - 2rem)!important}
+}
+
+
+/* 覆盖旧 .wide 的 70vh，真正把浮层压在屏幕内 */
+@media (min-width:641px) and (pointer:fine){
+  #pSubMenu.pmenu.wide,#pAudioMenu.pmenu{max-height:min(58vh,32rem)!important}
+}
+@media (max-width:640px),(pointer:coarse){
+  #pSubMenu.pmenu.wide,#pAudioMenu.pmenu{max-height:min(48vh,24rem)!important;left:50vw!important}
+}
+@media (max-width:640px),(pointer:coarse){
+  #pQualMenu,#pSubMenu.pmenu.wide,#pAudioMenu.pmenu{left:50vw!important;right:auto!important;transform:translateX(-50%)!important}
+}
+
+/* 20261211b 手机菜单改为控制条上方的居中卡片：不跟按钮左右跑，也不被播放器容器裁切 */
+@media (max-width:640px),(pointer:coarse){
+  .pmenu-wrap{position:static}
+  #pQualMenu,#pSubMenu.pmenu,#pAudioMenu.pmenu{
+    position:absolute!important;left:50%!important;right:auto!important;top:auto!important;
+    bottom:calc(100% + .45rem)!important;transform:translateX(-50%)!important;
+    width:min(18rem,calc(100vw - 2rem))!important;min-width:0!important;max-width:calc(100vw - 2rem)!important;
+    max-height:min(48vh,24rem)!important;overflow:auto;overscroll-behavior:contain;
+  }
+  #pQualMenu{width:min(17rem,calc(100vw - 2rem))!important;max-height:min(42vh,18rem)!important}
+}
+
