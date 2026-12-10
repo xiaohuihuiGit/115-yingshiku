@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261211a">
+  <link rel="stylesheet" href="/css/app.css?v=20261211b">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -580,7 +580,29 @@
       <div class="dtip">页面开着时会悄悄对齐一次；只有数据变动过或超过 8 分钟才会真读网盘，所以平时几乎不占时间。</div>
     </div>
 
-    <div class="dgroup" data-sec="basic" id="storageGroup" data-noOwner="1">
+<div class="dgroup" data-sec="basic" id="pathsGroup" data-noOwner="1">
+      <div class="dlabel">网盘目录 <span class="hint" id="pathsState" style="color:var(--sub)"></span></div>
+      <div class="dtip">影视库默认找 115 里叫<b>「影视库」</b>的文件夹，离线下载默认找<b>「云下载」</b>。你的名字不一样就在这选一下，保存后立刻按新目录读库，不影响已入库的记录。</div>
+      <div class="ditem">
+        <span class="dk">影视库根目录</span>
+        <span class="dv" id="pathLibName">—</span>
+        <button class="ghost sm" id="pathLibPick">选择</button>
+      </div>
+      <div class="ditem">
+        <span class="dk">云下载目录</span>
+        <span class="dv" id="pathCloudName">—</span>
+        <button class="ghost sm" id="pathCloudPick">选择</button>
+      </div>
+      <div class="src-add">
+        <div class="row2">
+          <button class="ghost sm" id="pathInit">一键建库</button>
+          <button class="ghost sm" id="pathReset">恢复默认</button>
+        </div>
+        <div class="dtip" id="pathTip">一键建库会在 115 顶层建「影视库」并补齐 电影 / 剧集 / 动画 / 4K原盘电影 / _回收站，已有的跳过。云下载目录要跟你 115 客户端里设置的离线下载目录一致，改名了就在这重新选。</div>
+      </div>
+    </div>
+
+        <div class="dgroup" data-sec="basic" id="storageGroup" data-noOwner="1">
       <div class="dlabel">存储与缓存 <span class="hint" id="storageState" style="color:var(--sub)"></span></div>
       <div class="dtip">这里只清本机的海报、刮削结果和访问日志，<b>不会动影视库台账、收藏、账号密钥，也不会删 115 上的片子</b>。海报和元数据清掉后会自动重新补。</div>
       <div class="ditem"><span class="dk">本机占用</span><span class="dv" id="storageTotal">读取中…</span></div>
@@ -1192,7 +1214,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=6b950c872f1a" defer></script>
+  <script src="/js/app.build.js?v=4204dc351bfa" defer></script>
 </body>
 </html>
 

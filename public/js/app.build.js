@@ -4449,7 +4449,7 @@ function openSet() {
   if (window.IS_OWNER) {
     loadDaily();
     loadDailyStatus();
-    [loadNet, loadAccess, loadSources, loadEdge, loadSecurity, loadDup, loadStorage, loadOps]
+    [loadNet, loadAccess, loadSources, loadEdge, loadSecurity, loadDup, loadStorage, loadOps, loadPaths]
       .forEach((fn) => { try { fn(); } catch (e) { /* 忽略 */ } });
   }
   if (CUR_SEC === 'logs') Promise.resolve(usersP).then(() => loadLogs()).catch(() => {});
@@ -4633,6 +4633,154 @@ async function loadStorage() {
     ['storageTotal', 'offsiteState', 'codeBackupState'].forEach((id) => set(id, '读取失败'));
   }
 }
+/* ---------------- 网盘目录：影视库根目录 / 云下载目录 ----------------
+ * 别人的 115 目录名不一定叫「影视库」「云下载」，这里让人自己选；
+ * 没选过就按默认名字找，选了以后立刻按新目录读库。 */
+let PATH_INFO = { lib: null, cloud: null };
+let PATH_PICK = null;   // { kind, cid, name, stack:[{cid,name}] }
+
+function drawPaths(r) {
+  const libEl = $('#pathLibName'), cloudEl = $('#pathCloudName'), st = $('#pathsState');
+  PATH_INFO = { lib: (r && r.lib) || null, cloud: (r && r.cloud) || null };
+  if (libEl) {
+    libEl.textContent = r && r.lib && r.lib.found
+      ? (r.lib.name || '已选目录') + (r.lib.dirs && r.lib.dirs.length ? ' · ' + r.lib.dirs.join(' / ') : ' · 还没分类文件夹')
+      : '没找到，可以点「一键建库」';
+  }
+  if (cloudEl) {
+    cloudEl.textContent = r && r.cloud && r.cloud.found ? (r.cloud.name || '已选目录') : '没找到，点「选择」指定';
+  }
+  if (st) st.textContent = r && r.err ? '（读不到：' + r.err + '）' : '';
+}
+
+async function loadPaths() {
+  try {
+    const r = await api('GET', '/api/paths', null, { noRetry: true, quiet: true });
+    if (!r || !r.ok) { const st = $('#pathsState'); if (st) st.textContent = (r && r.msg) || '读取失败'; return; }
+    drawPaths(r);
+  } catch (e) {
+    const st = $('#pathsState'); if (st) st.textContent = '读取失败';
+  }
+}
+
+function pathPickUi() {
+  let m = $('#pathPickMask');
+  if (m) return m;
+  m = document.createElement('div');
+  m.id = 'pathPickMask';
+  m.style.cssText = 'position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;padding:14px;background:rgba(4,6,10,.62)';
+  m.innerHTML = '<div style="width:100%;max-width:520px;max-height:82vh;display:flex;flex-direction:column;overflow:hidden;border-radius:16px;border:1px solid var(--line2,rgba(255,255,255,.13));background:var(--card,#10141c);color:var(--text,#f0f3f8);box-shadow:0 24px 60px rgba(0,0,0,.5)">'
+    + '<div style="padding:.8rem 1rem;border-bottom:1px solid var(--line,rgba(255,255,255,.07));display:flex;align-items:center;gap:.5rem">'
+    + '<b id="ppTitle" style="font-size:.95rem">选择文件夹</b>'
+    + '<button type="button" class="ghost sm" id="ppClose" style="margin-left:auto">关闭</button></div>'
+    + '<div id="ppCrumb" style="padding:.45rem 1rem;font-size:.78rem;color:var(--sub,#9aa4b5);word-break:break-all">115 根目录</div>'
+    + '<div id="ppList" style="flex:1;overflow:auto;padding:.3rem .5rem">读取中…</div>'
+    + '<div style="padding:.6rem 1rem;border-top:1px solid var(--line,rgba(255,255,255,.07));display:flex;align-items:center;gap:.6rem">'
+    + '<span id="ppTip" style="flex:1;font-size:.76rem;color:var(--sub,#9aa4b5);line-height:1.5">点文件夹可以进去看，确定是它就点右边</span>'
+    + '<button type="button" class="sm" id="ppPick">选这个文件夹</button></div></div>';
+  document.body.appendChild(m);
+  $('#ppClose').onclick = () => { m.style.display = 'none'; };
+  m.onclick = (e) => { if (e.target === m) m.style.display = 'none'; };
+  $('#ppPick').onclick = () => { pickPathHere(); };
+  return m;
+}
+
+async function pathBrowse(cid, push) {
+  const m = pathPickUi();
+  m.style.display = 'flex';
+  $('#ppTitle').textContent = PATH_PICK.kind === 'lib' ? '选择 影视库根目录' : '选择 云下载目录';
+  $('#ppTip').textContent = PATH_PICK.kind === 'lib'
+    ? '选存放电影/剧集的那个文件夹；确认后库就按它读'
+    : '选 115 离线下载的落点文件夹（跟你 115 客户端里设置的一致）';
+  if (push) PATH_PICK.stack.push({ cid: String(cid), name: '' });
+  PATH_PICK.cid = String(cid);
+  $('#ppCrumb').textContent = PATH_PICK.stack.map((x) => x.name || '115 根目录').join(' / ');
+  const box = $('#ppList');
+  box.textContent = '读取中…';
+  try {
+    const r = await api('GET', '/api/paths/browse?cid=' + encodeURIComponent(cid), null, { noRetry: true, quiet: true });
+    if (!r || !r.ok) { box.textContent = (r && r.msg) || '读取失败'; return; }
+    const items = r.items || [];
+    box.innerHTML = '';
+    if (PATH_PICK.stack.length > 1) {
+      const up = document.createElement('button');
+      up.type = 'button';
+      up.className = 'ghost sm';
+      up.style.cssText = 'width:100%;text-align:left;margin:.15rem 0';
+      up.textContent = '↑ 上一级';
+      up.onclick = () => {
+        PATH_PICK.stack.pop();
+        const prev = PATH_PICK.stack[PATH_PICK.stack.length - 1];
+        pathBrowse(prev.cid, false);
+      };
+      box.appendChild(up);
+    }
+    if (!items.length) {
+      const em = document.createElement('div');
+      em.style.cssText = 'padding:.9rem;color:var(--sub,#9aa4b5);font-size:.85rem';
+      em.textContent = '这个目录里没有子文件夹';
+      box.appendChild(em);
+    }
+    items.forEach((x) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:.5rem;padding:.5rem .6rem;border-radius:10px';
+      row.innerHTML = '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📁 ' + esc(x.name) + '</span>';
+      const go = document.createElement('button');
+      go.type = 'button'; go.className = 'ghost sm'; go.textContent = '进去';
+      go.onclick = () => { PATH_PICK.stack[PATH_PICK.stack.length - 1].name = x.name; pathBrowse(x.cid, true); };
+      row.appendChild(go);
+      box.appendChild(row);
+    });
+  } catch (e) {
+    box.textContent = '读取失败：' + e.message;
+  }
+}
+
+function pathPickStart(kind) {
+  PATH_PICK = { kind, cid: '0', name: '', stack: [{ cid: '0', name: '115 根目录' }] };
+  pathBrowse('0', false);
+}
+
+async function pickPathHere() {
+  if (!PATH_PICK) return;
+  const cur = PATH_PICK.stack[PATH_PICK.stack.length - 1] || { cid: '0', name: '' };
+  const cid = String(PATH_PICK.cid || '0');
+  const name = (cur && cur.name) || '';
+  if (cid === '0') return toast('请先进到具体文件夹，再点「选这个文件夹」');
+  const body = {
+    libCid: PATH_PICK.kind === 'lib' ? cid : (PATH_INFO.lib && PATH_INFO.lib.cid) || '',
+    libName: PATH_PICK.kind === 'lib' ? name : (PATH_INFO.lib && PATH_INFO.lib.name) || '',
+    cloudCid: PATH_PICK.kind === 'cloud' ? cid : (PATH_INFO.cloud && PATH_INFO.cloud.cid) || '',
+    cloudName: PATH_PICK.kind === 'cloud' ? name : (PATH_INFO.cloud && PATH_INFO.cloud.name) || '',
+  };
+  const r = await api('POST', '/api/paths', body);
+  if (!r || !r.ok) return toast((r && r.msg) || '保存失败');
+  const m = $('#pathPickMask'); if (m) m.style.display = 'none';
+  toast(r.msg || '已保存');
+  await loadPaths();
+  if (typeof loadLibrary === 'function') { try { loadLibrary(true); } catch (e) { /* 忽略 */ } }
+}
+
+async function pathInitLib() {
+  if (!window.confirm('会在 115 顶层建「影视库」并补齐 电影 / 剧集 / 动画 / 4K原盘电影 / _回收站，已有的不会动。继续？')) return;
+  const r = await api('POST', '/api/paths/init', { name: '影视库' });
+  if (!r || !r.ok) return toast((r && r.msg) || '建库失败');
+  toast(r.msg || '已建好');
+  await loadPaths();
+}
+
+async function pathResetDefault() {
+  if (!window.confirm('恢复成按名字找：影视库根目录找「影视库」，云下载找「云下载」。继续？')) return;
+  const r = await api('POST', '/api/paths', { libCid: '', libName: '', cloudCid: '', cloudName: '' });
+  if (!r || !r.ok) return toast((r && r.msg) || '恢复失败');
+  toast(r.msg || '已恢复默认');
+  await loadPaths();
+}
+
+if ($('#pathLibPick')) $('#pathLibPick').onclick = () => pathPickStart('lib');
+if ($('#pathCloudPick')) $('#pathCloudPick').onclick = () => pathPickStart('cloud');
+if ($('#pathInit')) $('#pathInit').onclick = () => pathInitLib();
+if ($('#pathReset')) $('#pathReset').onclick = () => pathResetDefault();
 async function saveStorageCaps() {
   const cacheCapMB = Number($('#cacheCapMB').value);
   const logCapMB = Number($('#logCapMB').value);

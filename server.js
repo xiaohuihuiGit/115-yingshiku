@@ -366,6 +366,21 @@ function saveSettings(patch) {
   return { ...DEF_SETTINGS, ...store.settings(patch || {}) };
 }
 
+// 115 目录配置：设置页选过的「影视库根目录 / 云下载目录」，启动和保存后都走这里生效。
+// 没配过就是空，n115 那边会自动按名字（影视库 / 云下载）找。
+function applyRoutes() {
+  try {
+    const st = getSettings();
+    N.setRoutes({ libCid: st.libCid || null, libName: st.libName || '' });
+    CACHE.cloudCid = st.cloudCid ? String(st.cloudCid) : null;
+    CACHE.cloudAt = 0;
+    // 目录换了就得重新解析：不清掉的话下次读库还是老目录，用户会以为没生效
+    CACHE.playhouse = null;
+    CACHE.playhouseAt = 0;
+  } catch (e) { /* 读不到就用默认名字找 */ }
+}
+applyRoutes();
+
 // 首页首屏要用的「当前设置」：随 HTML 一起发给浏览器，
 // 免得页面先渲染标签里写死的老默认值（比如 5120GB），等接口回来才纠正。
 // 只放便宜的字段，绝不在这里算体积/碰 115。
@@ -818,9 +833,19 @@ async function playhouse() {
 }
 
 async function cloudCid() {
+  // 设置里选过就用选的：10 分钟内直接复用，过期再确认一次目录还在（读不到就回退按名字找）
+  if (CACHE.cloudCid && CACHE.cloudAt && Date.now() - CACHE.cloudAt < 10 * 60 * 1000) return String(CACHE.cloudCid);
+  if (CACHE.cloudCid) {
+    try {
+      await N.listAll(String(CACHE.cloudCid), { retry: 0, gap: 0 });
+      CACHE.cloudAt = Date.now();
+      return String(CACHE.cloudCid);
+    } catch (e) { CACHE.cloudCid = null; }
+  }
   const root = await N.listAll(0);
   const hit = root.find((x) => !x.fid && x.n === '云下载');
   CACHE.cloudCid = hit ? String(hit.cid) : null;
+  CACHE.cloudAt = Date.now();
   return CACHE.cloudCid;
 }
 
@@ -4119,6 +4144,11 @@ Object.assign(routes, require('./lib/routes/trash')({
 // ---------------- 字幕（lib/routes/subtitles.js）：清单 / 取文本 ----------------
 Object.assign(routes, require('./lib/routes/subtitles')({
   N, is115SubUrl, subStem, toVtt, decodeSub, LIVE, isAdminReq,
+}));
+// ---------------- 网盘目录（lib/routes/paths.js）：影视库根目录 / 云下载目录 ----------------
+Object.assign(routes, require('./lib/routes/paths')({
+  N, getSettings, saveSettings, playhouse, cloudCid, applyRoutes, markLiveDirty,
+  audit, actorOf, ipOf,
 }));
 // ---------------- 台账周边（lib/routes/library-extra.js）：相似片 / 片头 / 去重 / 统计重建 ----------------
 Object.assign(routes, require('./lib/routes/library-extra')({
