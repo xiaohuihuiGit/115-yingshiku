@@ -6351,11 +6351,27 @@ async function doSearch(q, opts) {
     const sURL = '/api/search/stream?q=' + encodeURIComponent(q)
       + (curZy ? '&zy=' + encodeURIComponent(curZy) : '')
       + (nofix ? '&nofix=1' : '');
-    let es;
+    let es; let sseDone = false; let sseIdle = null;
+    // 手机走热点/隧道时，SSE 常常既不报错也不来 done，人就一直停在半截列表上。
+    // 所以给流装个「静默 12 秒」的看门狗：真断了就自己拉一次完整结果，别干等。
+    const sseStopTimer = () => { if (sseIdle) { clearTimeout(sseIdle); sseIdle = null; } };
+    const sseGiveUp = () => {
+      if (sseDone || !alive()) return;
+      sseDone = true;
+      sseStopTimer();
+      try { es.close(); } catch (e) { /* 忽略 */ }
+      if (SEARCH_ES === es) SEARCH_ES = null;
+      if (lastResults.length) $('#notes').textContent = `还在补结果，先显示已找到的 ${lastResults.length} 条`;
+      fallbackSearch();
+    };
+    const ssePoke = () => { sseStopTimer(); if (!sseDone) sseIdle = setTimeout(sseGiveUp, 12000); };
     try { es = new window.EventSource(sURL); } catch (e) { es = null; }
     if (es) {
       SEARCH_ES = es;
+      ssePoke();
+      es.addEventListener('open', () => { ssePoke(); });
       es.addEventListener('partial', (ev) => {
+        ssePoke();
         if (!alive()) return;
         try {
           const d = JSON.parse(ev.data || '{}');
@@ -6364,6 +6380,7 @@ async function doSearch(q, opts) {
         } catch (e) { /* 忽略坏事件 */ }
       });
       es.addEventListener('status', (ev) => {
+        ssePoke();
         if (!alive()) return;
         try {
           const d = JSON.parse(ev.data || '{}');
@@ -6373,6 +6390,8 @@ async function doSearch(q, opts) {
         } catch (e) { /* 忽略 */ }
       });
       es.addEventListener('done', (ev) => {
+        sseDone = true;
+        sseStopTimer();
         if (!alive()) return;
         let r = null;
         try { r = JSON.parse(ev.data || '{}'); } catch (e) { r = null; }
@@ -6380,6 +6399,7 @@ async function doSearch(q, opts) {
         if (r) applyFinal(r); else finishSearch();
       });
       es.addEventListener('facets', (ev) => {
+        ssePoke();
         if (!alive()) return;
         try {
           const d = JSON.parse(ev.data || '{}');
@@ -6388,7 +6408,9 @@ async function doSearch(q, opts) {
         if (SEARCH_ES === es) { try { es.close(); } catch (e) { /* 忽略 */ } SEARCH_ES = null; }
       });
       es.onerror = () => {
-        if (!alive() || !SEARCH_ACTIVE) return;
+        sseStopTimer();
+        if (sseDone || !alive() || !SEARCH_ACTIVE) return;
+        sseDone = true;
         try { es.close(); } catch (e) { /* 忽略 */ }
         if (SEARCH_ES === es) SEARCH_ES = null;
         // SSE 断开才走旧接口兜底；正常 done 会先关连接，不会触发这里。
@@ -6572,7 +6594,8 @@ function rowHtml(x, i) {
   const isPan = x.kind === 'pan';
   const dup = x.dup || null;
   const tags = [];
-  if (x.source && x.source !== '资源站') tags.push(`<span class="tag src">${esc(x.source)}</span>`);
+  // 资源站也要挂标签：以前故意不挂，结果跟磁力番混在一起，大家都以为资源站没出结果。
+  if (x.source) tags.push(`<span class="tag src">${esc(x.source)}</span>`);
   tags.push(`<span class="tag">${esc(x.quality || '其他')}</span>`);
   if (x.sub) tags.push(`<span class="tag g">${esc(x.sub)}</span>`);
   if (x.timeText) tags.push(`<span class="tag n">${esc(x.timeText)}</span>`);
