@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261210p';
+  const V = '20261211a';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -4478,7 +4478,7 @@ $('#segSync').onclick = (e) => {
   localStorage.setItem('wb-sync-ms', b.dataset.ms); applySync();
   toast(Number(b.dataset.ms) ? `已设为每 ${Number(b.dataset.ms) / 1000} 秒静默对齐` : '已关闭静默同步');
 };
-$('#setSyncNow').onclick = () => { loadLibrary(true); toast('正在同步网盘…'); };
+$('#setSyncNow').onclick = () => { loadLibrary(true); };
 
 /* 存储与缓存：只展示/清理 data/cache 与 data/logs，台账和 115 文件不在这里 */
 let storageInfo = null;
@@ -8502,6 +8502,27 @@ let libSyncT = null;
 let libRetry = 0;
 let lastLibRev = -1;      // 服务端影视库版本号；变了才拉全量
 let libRevT = null;
+let libSyncOn = false, libSyncT0 = 0, libSyncProg = null, libSyncTick = null;   // 手动刷新时的进度提示
+
+// 手动刷新要读一遍网盘，实测十来秒；以前只弹一句「正在和网盘同步…」就没了下文
+function libSyncTip() {
+  const sec = Math.max(1, Math.round((Date.now() - libSyncT0) / 1000));
+  const p = libSyncProg;
+  const where = p && p.dir ? p.dir : '分类目录';
+  const n = p && p.total ? '（' + p.done + '/' + p.total + '）' : '';
+  toast('正在和网盘同步：' + where + n + '，已用 ' + sec + ' 秒…', { sticky: true, kind: 'info' });
+}
+function libSyncStart() {
+  libSyncOn = true; libSyncT0 = Date.now(); libSyncProg = null;
+  libSyncTip();
+  clearInterval(libSyncTick);
+  libSyncTick = setInterval(() => { if (libSyncOn) libSyncTip(); }, 1000);
+}
+function libSyncEnd(msg, kind) {
+  libSyncOn = false;
+  clearInterval(libSyncTick); libSyncTick = null;
+  if (msg) toast(msg + '，用时 ' + Math.max(1, Math.round((Date.now() - libSyncT0) / 1000)) + ' 秒', { kind });
+}
 
 // fresh=true 才真的去网盘读；平时先用服务端缓存秒开，后台自动对齐
 function libSig(x) {
@@ -8525,7 +8546,7 @@ async function loadLibrary(fresh, silentBg) {
     } catch (e) { /* 缓存坏了就照常走网络 */ }
   }
   if (!LIB) $('#library').innerHTML = '<div class="empty">正在加载影视库…</div>';
-  else if (fresh && !silentBg) toast('正在和网盘同步…');
+  if (fresh && !silentBg && !libSyncOn) libSyncStart();   // 已经在同步中就不重新计时
   // 只要有快照就先铺满：不管它放了多久，都不让访客/成员对着「正在加载影视库…」等网络。
   // 快照新的（10 分钟内）等 15 秒再后台核对；旧的就在 2 秒后核对一次，
   // 页面这时已经能滚能点了，网慢也只是数据晚一点刷新，不会空白。
@@ -8540,7 +8561,8 @@ async function loadLibrary(fresh, silentBg) {
   }
   const prev = libSig(LIB);
   try {
-    const next = await api('GET', '/api/library/live' + (fresh ? '?fresh=1' : ''));
+    // 手动刷新实测十来秒，默认 15 秒就超时；这里给足 45 秒，并且超时后不自动再发一次
+    const next = await api('GET', '/api/library/live' + (fresh ? '?fresh=1' : ''), undefined, fresh ? { timeoutMs: 45000, noRetry: true } : undefined);
     const changed = usedCache || libSig(next) !== prev;
     LIB = next;
     LIB_SYNCED = true;
@@ -8553,7 +8575,9 @@ async function loadLibrary(fresh, silentBg) {
       if (s.length < 3 * 1024 * 1024) localStorage.setItem('wb-lib-cache', s);
     } catch (e) { /* 配额满不影响看片 */ }
     if (drawerEl.classList.contains('on')) drawSetInfo();
+    if (fresh && libSyncOn) libSyncEnd(next.stale && next.msg ? '同步没读完，先显示上次的结果' : '已和网盘同步', next.stale && next.msg ? 'warn' : 'ok');
   } catch (e) {
+    if (fresh && libSyncOn) libSyncEnd('和网盘同步失败：' + e.message, 'warn');
     if (!LIB) $('#library').innerHTML = '<div class="empty">读取失败：' + esc(e.message) + '</div>';
     // 已经有画面了就安静等下一次刷新，别弹错误打扰看片
     return;
@@ -8576,6 +8600,8 @@ async function pollLibraryRev() {
   try {
     const r = await api('GET', '/api/library/rev');
     if (!r || !r.ok) return;
+    // 刷新进行中：把服务端读到哪个分类了拿到提示条上
+    if (libSyncOn && r.prog) libSyncProg = r.prog;
     const rev = Number(r.rev) || 0;
     if (lastLibRev < 0) { lastLibRev = rev; return; }
     if (rev !== lastLibRev) {
@@ -10171,7 +10197,7 @@ setInterval(() => {
     if (document.body.dataset.v === 'find' && !document.hidden) loadQueue();
   } catch (e) { /* 忽略 */ }
 }, 8000);
-$('#refreshL').onclick = () => { loadLibrary(true); toast('正在同步网盘'); };
+$('#refreshL').onclick = () => { loadLibrary(true); };
 // 海报墙 / 列表切换
 function syncViewBtn() {
   const b = $('#libView');

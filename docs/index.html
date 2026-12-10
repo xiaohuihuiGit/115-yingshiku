@@ -50,6 +50,8 @@ img{max-width:100%}
 .nav-actions{display:flex;gap:8px;align-items:center;margin-left:auto}
 .nav-links + .nav-actions{margin-left:0}
 .nav .btn{padding:9px 15px;font-size:13.5px}
+.nav .btn.gh{padding:8px 14px 8px 12px}
+.nav .btn.gh svg{display:block;flex:none}
 
 /* ---------- buttons ---------- */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 22px;border-radius:12px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--text);font-size:15px;font-weight:500;transition:transform .18s var(--ease),border-color .18s,background .18s,box-shadow .18s;white-space:nowrap}
@@ -203,8 +205,11 @@ footer{border-top:1px solid var(--line);padding:44px 0 calc(56px + env(safe-area
   .brand{font-size:14px;gap:8px;flex:1;overflow:hidden}
   .brand span:last-child{overflow:hidden;text-overflow:ellipsis}
   .logo{width:27px;height:27px;font-size:11px}
-  .nav .btn:not(.primary){display:none}
+  .nav .btn:not(.primary):not(.gh){display:none}
+  .nav .btn.gh{padding:8px 9px;margin-left:auto}
+  .nav .btn.gh .gh-txt{display:none}
   .nav .btn.primary{padding:8px 13px;font-size:12.5px;flex:none}
+  .nav .ver{display:none}
   .hero{padding:46px 0 28px}
   .pill{font-size:11.5px;padding:6px 12px;margin-bottom:20px}
   h1{font-size:clamp(30px,9.4vw,38px);letter-spacing:-.8px;margin-bottom:16px}
@@ -254,8 +259,11 @@ footer{border-top:1px solid var(--line);padding:44px 0 calc(56px + env(safe-area
       <a href="#faq">常见问题</a>
     </div>
     <div class="nav-actions">
-      <a class="btn" href="https://github.com/xiaohuihuiGit/115-yingshiku" target="_blank" rel="noopener">GitHub</a>
-      <a class="btn primary" href="https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v1.0.14/115-yingshiku-1.0.14.zip">下载 v1.0.14</a>
+      <a class="btn gh" href="https://github.com/xiaohuihuiGit/115-yingshiku" target="_blank" rel="noopener" aria-label="在 GitHub 查看源码">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+        <span class="gh-txt">GitHub</span>
+      </a>
+      <a class="btn primary" href="https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v1.0.14/115-yingshiku-1.0.14.zip">下载<span class="ver"> v1.0.14</span></a>
     </div>
   </div>
 </nav>
@@ -292,9 +300,9 @@ footer{border-top:1px solid var(--line);padding:44px 0 calc(56px + env(safe-area
       <p>海报墙点开就播 → 全网找片 → 手机浏览器直接看。画面是作者本机真实运行录屏，带旁白和轻背景音乐，账号、观看进度等个人信息已隐去。</p>
     </div>
     <div class="video-box">
-      <video controls preload="none" playsinline poster="media/demo-poster.jpg">
-        <source src="media/demo.mp4" type="video/mp4">
-        你的浏览器不支持 video 标签，<a href="media/demo.mp4">点此下载演示视频</a>。
+      <video controls preload="metadata" playsinline poster="media/demo-poster.jpg?v=2">
+        <source src="media/demo.mp4?v=2" type="video/mp4">
+        你的浏览器不支持 video 标签，<a href="media/demo.mp4?v=2">点此下载演示视频</a>。
       </video>
       <div class="vplay" id="vplay" aria-label="播放演示视频"><div class="vbtn"></div></div>
     </div>

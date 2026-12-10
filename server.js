@@ -127,6 +127,7 @@ function refreshLive() {
       return LIVE.cache;
     } finally {
       LIVE.building = false;
+      LIVE.prog = null;
       livePending = null;
     }
   })();
@@ -3234,10 +3235,13 @@ async function readLive() {
     const failedDirs = [];
     LIVE.empty = LIVE.empty || {};
     const prevItems = (LIVE.cache && LIVE.cache.items) || [];
+    LIVE.prog = { done: 0, total: Object.keys(ph.dirs).filter((d) => !/回收站/.test(d)).length, dir: '' };
     for (const [dir, cid] of Object.entries(ph.dirs)) {
       if (/回收站/.test(dir)) continue;
+      // 给页面报进度：手动刷新要十几秒，以前只有一行「正在和网盘同步…」干等
+      LIVE.prog.dir = dir;
       let rows = [];
-      try { rows = await N.listAll(cid); } catch (e) { failedDirs.push(dir); continue; }
+      try { rows = await N.listAll(cid); } catch (e) { failedDirs.push(dir); LIVE.prog.done++; continue; }
 
       // 读到空、但上次这个分类明明有东西 —— 115 抽风（软限流）的概率远大于你真的清空了
       // 等一秒再读一次，还是空的话先用旧数据兜着，别让整个分类凭空消失
@@ -3251,6 +3255,7 @@ async function readLive() {
             if (LIVE.empty[dir] < 3) {
               failedDirs.push(dir);
               items.push(...prevRows);
+              LIVE.prog.done++;
               continue;
             }
           } else {
@@ -3283,10 +3288,12 @@ async function readLive() {
           toolDir: rec ? String(rec.dir || dir) : '',   // 入库时归到的分类
         });
       });
+      LIVE.prog.done++;
     }
 
     // 回收站内容
     let trash = [];
+    LIVE.prog.dir = '回收站';
     try {
       const tc = await trashDir(ph);
       if (tc) {
@@ -4541,7 +4548,9 @@ async function scrapeTick() {
   if (SCRAPE.status().running) return;
   const items = ((LIVE.cache && LIVE.cache.items) || []).filter((x) => x.name);
   if (!items.length) return;
-  const missing = items.filter((x) => !SCRAPE.get(x.name));
+  // 说明文件、以及最近刚搜过没搜到的，不算「缺海报」：不然每 8 分钟都把同一批重新数一遍
+  const scrapeable = items.filter((x) => !SCRAPE.isSidecar(x.name) && !SCRAPE.missedRecently(x.name));
+  const missing = scrapeable.filter((x) => !SCRAPE.get(x.name));
   if (!missing.length) return;
   const now = new Date();
   const today = dayStr(now);
