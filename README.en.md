@@ -21,7 +21,7 @@ Search a title → find a torrent → 115 offline download → auto rename → s
 
 ## Quick start
 
-1. Download the latest zip from [Releases](https://github.com/xiaohuihuiGit/115-yingshiku/releases/latest) and extract it to a path without spaces or Chinese characters.
+1. Download [115-yingshiku-1.0.14.zip](https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v1.0.14/115-yingshiku-1.0.14.zip) (1.94 MB, all versions under [Releases](https://github.com/xiaohuihuiGit/115-yingshiku/releases)) and extract it to a path without spaces or Chinese characters.
 2. Double-click `启动.bat` (keep the console window open).
 3. Open `http://127.0.0.1:7788`, sign in to 115 by QR code, set an access password, fill in the resource site.
 
