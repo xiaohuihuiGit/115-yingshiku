@@ -9,7 +9,7 @@
 
 **它不是 Emby / Jellyfin 的插件，也不用 Docker，不用先有一台 NAS**：整个项目就是一个文件夹，装个 Node，双击 `启动.bat` 就能跑。115 负责存，整理、刮削、播放、腾空间都在你自己的 Windows 电脑上做。
 **下载**：[Windows 安装包 v1.0.14（1.94 MB）](https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v1.0.14/115-yingshiku-1.0.14.zip) ｜ 解压后双击 `启动.bat`，需要 Node.js 18+，零依赖、不用 `npm install` ｜ 全部版本见 [Releases](https://github.com/xiaohuihuiGit/115-yingshiku/releases) ｜ 英文说明见 [README.en.md](README.en.md)
-**在线看**：[网页介绍与 48 秒演示](https://xiaohuihuigit.github.io/115-yingshiku/) ｜ 不想装可以直接看 [演示视频](docs/media/demo.mp4)（真实录屏，含中文字幕）
+**在线看**：[网页介绍与 33 秒演示](https://xiaohuihuigit.github.io/115-yingshiku/) ｜ 不想装可以直接看 [演示视频](docs/media/demo.mp4)（真实录屏，带旁白与中文字幕）
 
 输入片名 → 自动从资源站找种子 → 115 离线下载 → 自动识别改名 → 归到影视库对应分类。
 
