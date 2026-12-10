@@ -4529,7 +4529,9 @@ async function loadAccess() {
     $('#passState').textContent = s.enabled ? '已开启' : '未设置';
     $('#passState').style.color = s.enabled ? 'var(--ok)' : 'var(--warn)';
     $('#accOff').style.display = s.enabled ? '' : 'none';
-    $('#accPass').placeholder = s.enabled ? '改密码（≥6 位）' : '设置密码（≥6 位）';
+    // 浮动标签：字段名由 label 承担，placeholder 只留一个空格，免得标签和灰字叠在一起
+    $('#accPass').placeholder = ' ';
+    { const ap = $('#accPass'), al = ap && ap.parentNode.querySelector('label'); if (al) al.textContent = s.enabled ? '新密码（≥6 位）' : '设置访问密码（≥6 位）'; }
     const scopeName = { local: '本机', lan: '局域网', tailscale: 'Tailscale（外网可用）', public: '公网（已拦截）' }[s.scope] || s.scope || '—';
     if ($('#secScope')) {
       $('#secScope').textContent = scopeName + (s.https ? ' · HTTPS 加密' : ' · HTTP 未加密');
@@ -5262,7 +5264,8 @@ async function loadMail() {
     $('#mailHost').value = m.host || '';
     $('#mailUser').value = m.user || '';
     $('#mailTo').value = m.to || '';
-    $('#mailPass').placeholder = m.passSet ? '已保存（要改就填新的）' : '授权码';
+    $('#mailPass').placeholder = ' ';
+    { const mp = $('#mailPass'), ml = mp && mp.parentNode.querySelector('label'); if (ml) ml.textContent = m.passSet ? '授权码（已保存）' : '授权码'; }
     $('#mailState').textContent = m.host ? (m.passSet ? '已配置：' + m.user + ' → ' + m.to : '缺授权码') : '未配置（只在站内提醒）';
   } catch (e) { /* 忽略 */ }
 }

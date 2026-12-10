@@ -1,5 +1,5 @@
   :root{
-    --wb-css-v:20261209t;
+    --wb-css-v:20261210a;
     --bg:#131417; --card:#1b1c20; --card2:#22242a; --line:#2e3038; --line2:#262831;
     --txt:#eceef3; --sub:#9aa1ad; --accent:#4e9ff0; --accent-soft:#152a41; --accent-line:#25507d;
     --ok:#4bc98c; --ok-soft:#12301f; --warn:#e6a942; --warn-soft:#33260f; --danger:#f0736b; --danger-soft:#3a1d1c;
@@ -1839,3 +1839,25 @@ body.ov-lock{overscroll-behavior:none}
 .author-line{color:var(--sub);font-size:.86rem;line-height:1.9}
 .author-line a{color:var(--accent);text-decoration:none}
 .author-note{margin-top:.55rem;padding-top:.55rem;border-top:1px solid var(--line);color:var(--sub);font-size:.8rem;line-height:1.75}
+
+/* ===== 浮动标签输入框 =====
+   字段名常驻在框内上方，输入后不消失；灰字示例已挪到框下面的小灰字说明里。
+   只加样式，input 的 id 和取值逻辑一行没动。 */
+/* 密码/手机号这类框原来没吃到全局边框样式，先补齐，免得在浮动标签里露白底 */
+input[type=password],input[type=tel]{padding:.7rem .9rem;border:1px solid var(--line);border-radius:.6rem;font-size:1rem;
+  background:var(--card);color:var(--txt);outline:none;font-family:inherit}
+input[type=password]:focus,input[type=tel]:focus{border-color:var(--accent)}
+
+.fl{position:relative;display:block;flex:0 0 auto;min-width:0}
+.fl>input{padding:1.02rem .62rem .32rem;font-size:.88rem;line-height:1.32;text-align:left;letter-spacing:normal;
+  border:1px solid var(--line);border-radius:.45rem;background:var(--bg);color:var(--txt);outline:none;
+  font-family:inherit;width:100%;transition:border-color .14s}
+.fl>input:focus{border-color:var(--accent)}
+.fl>label{position:absolute;left:.66rem;top:.6rem;font-size:.88rem;line-height:1.2;font-weight:400;margin:0;color:var(--sub);
+  pointer-events:none;display:block;max-width:calc(100% - 1.1rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  transform-origin:left center;transition:transform .14s ease,color .14s ease}
+.fl>input:focus+label,.fl>input:not(:placeholder-shown)+label{transform:translateY(-.46rem) scale(.76);color:var(--accent)}
+.fl-help{font-size:.74rem;color:var(--sub);line-height:1.55;margin:0 0 .1rem}
+/* 并排的框才按比例分宽度；竖排容器（.src-add）里别被拉成一根高柱子 */
+.row2>.fl,.ditem>.fl{flex:1 1 8rem}
+

@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=1">
+  <link rel="stylesheet" href="/css/app.css?v=2">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -713,7 +713,10 @@
         <span class="dv" id="passState">未设置</span>
       </div>
       <div class="ditem">
-        <input type="password" id="accPass" class="accinput" placeholder="设置或修改密码" autocomplete="new-password">
+        <span class="fl" style="flex:1 1 9rem">
+          <input type="password" id="accPass" class="accinput" placeholder=" " autocomplete="new-password">
+          <label for="accPass">访问密码</label>
+        </span>
         <button class="ghost sm" id="accSave">保存</button>
         <button class="ghost sm" id="accOff">关闭</button>
       </div>
@@ -726,7 +729,10 @@
       <div class="ditem"><span class="dk">访问密码</span><span class="dv" id="secPass">—</span></div>
       <div class="ditem"><span class="dk">回收站密钥</span><span class="dv" id="rbPassState">—</span></div>
       <div class="ditem">
-        <input type="password" id="rbPass" class="accinput" inputmode="numeric" maxlength="6" placeholder="115 回收站 6 位密钥" autocomplete="off">
+        <span class="fl" style="flex:1 1 9rem">
+          <input type="password" id="rbPass" class="accinput" inputmode="numeric" maxlength="6" placeholder=" " autocomplete="off">
+          <label for="rbPass">回收站密钥（6 位）</label>
+        </span>
         <button class="ghost sm" id="rbPassSave">保存</button>
       </div>
       <div class="dtip" style="margin:-.1rem 0 .6rem">设了它，「彻底删」才是真删、立刻释放空间；没设就只能把片子移进 115 回收站（不释放空间）。</div>
@@ -810,13 +816,16 @@
         </select>
       </div>
       <div class="src-add">
-        <input id="edgeBase" placeholder="Worker 地址，例：https://xxx.workers.dev">
+        <span class="fl">
+          <input id="edgeBase" placeholder=" ">
+          <label for="edgeBase">Worker 地址</label>
+        </span>
         <div class="row2">
           <button class="ghost sm" id="edgeSave">保存</button>
           <button class="ghost sm" id="edgeTest">测试</button>
           <button class="ghost sm" id="edgeCookie">复制 115 Cookie</button>
         </div>
-        <div class="dtip" id="edgeTip">边缘加速已自动启用，一般无需改动。</div>
+        <div class="dtip" id="edgeTip">边缘加速已自动启用，一般无需改动。地址格式例：https://xxx.workers.dev</div>
       </div>
     </div>
 
@@ -834,33 +843,56 @@
       <div id="userList" class="userlist"></div>
       <div class="src-add" style="margin-top:.5rem">
         <div class="row2">
-          <input id="nuName" placeholder="称呼，例：爸爸 / 小明" style="flex:1 1 8rem">
-          <input id="nuPhone" placeholder="手机号" inputmode="numeric" style="flex:1 1 8rem">
+          <span class="fl" style="flex:1 1 8rem">
+            <input id="nuName" placeholder=" ">
+            <label for="nuName">称呼</label>
+          </span>
+          <span class="fl" style="flex:1 1 8rem">
+            <input id="nuPhone" inputmode="numeric" placeholder=" ">
+            <label for="nuPhone">手机号</label>
+          </span>
         </div>
         <div class="row2">
-          <input id="nuPass" type="password" placeholder="登录密码（至少 8 位，含字母和数字）" style="flex:1 1 8rem" autocomplete="new-password">
+          <span class="fl" style="flex:1 1 8rem">
+            <input id="nuPass" type="password" placeholder=" " autocomplete="new-password">
+            <label for="nuPass">登录密码</label>
+          </span>
           <select id="nuRole" class="num" style="flex:0 0 7.2rem" title="新账号默认普通成员，只有需要管理权限时才选管理员">
             <option value="member" selected>普通成员</option>
             <option value="admin">管理员</option>
           </select>
           <button class="ghost sm" id="nuCreate">直接新建账号</button>
         </div>
+        <div class="fl-help">称呼随便写，例：爸爸 / 小明；手机号 11 位；密码至少 8 位，要有字母和数字。</div>
         <div class="dtip">填完就立刻能用，不用走「申请 → 审批」。建好后让他用<b>手机号 + 密码</b>在登录页登录。</div>
       </div>
       <div class="dtip" style="border-top:1px dashed var(--line2);padding-top:.6rem;margin-top:.2rem">
         <b>注册提醒邮箱</b>（可选）：填了就会给这个邮箱发「有人申请」的邮件。QQ 邮箱要在「设置 → 账户」开启 SMTP 并生成<b>授权码</b>（不是登录密码）。
       </div>
       <div class="src-add">
-        <input id="mailHost" placeholder="SMTP 服务器，例：smtp.qq.com">
+        <span class="fl">
+          <input id="mailHost" placeholder=" ">
+          <label for="mailHost">SMTP 服务器</label>
+        </span>
         <div class="row2">
-          <input id="mailUser" placeholder="发信邮箱，例：xxx@qq.com">
-          <input id="mailPass" type="password" placeholder="授权码" autocomplete="new-password">
+          <span class="fl" style="flex:1 1 8rem">
+            <input id="mailUser" placeholder=" ">
+            <label for="mailUser">发信邮箱</label>
+          </span>
+          <span class="fl" style="flex:1 1 8rem">
+            <input id="mailPass" type="password" placeholder=" " autocomplete="new-password">
+            <label for="mailPass">授权码</label>
+          </span>
         </div>
         <div class="row2">
-          <input id="mailTo" placeholder="接收提醒的邮箱">
+          <span class="fl" style="flex:1 1 8rem">
+            <input id="mailTo" placeholder=" ">
+            <label for="mailTo">接收提醒的邮箱</label>
+          </span>
           <button class="ghost sm" id="mailSave">保存</button>
           <button class="ghost sm" id="mailTest">发测试</button>
         </div>
+        <div class="fl-help">服务器可填 smtp.qq.com，发信邮箱例：xxx@qq.com。</div>
         <div class="dtip" id="mailState">未配置</div>
       </div>
     </div>
@@ -943,12 +975,21 @@
 
     <div class="dgroup" data-sec="media" data-noOwner="1">
       <div class="dlabel">第二片源（需要登录的站点 / PT）</div>
-      <div class="dtip">资源站和 TPB 都搜不到时，去你配置的这些源再找一遍。填搜索地址（用 <b>{q}</b> 代表片名）和登录后的 Cookie，仅本机保存、个人使用。</div>
+      <div class="dtip">资源站和 TPB 都搜不到时，去你配置的这些源再找一遍。搜索地址用 <b>{q}</b> 代表片名，例：<b>https://站/search?q={q}</b>；Cookie 留空就不带。仅本机保存、个人使用。</div>
       <div id="srcList"></div>
       <div class="src-add">
-        <input type="text" id="srcName" placeholder="源名称，如：我的PT站" class="accinput">
-        <input type="text" id="srcUrl" placeholder="搜索地址，如：https://站/search?q={q}" class="accinput">
-        <input type="text" id="srcCookie" placeholder="登录后的 Cookie（可选，留空则不带）" class="accinput">
+        <span class="fl">
+          <input type="text" id="srcName" placeholder=" " class="accinput">
+          <label for="srcName">源名称</label>
+        </span>
+        <span class="fl">
+          <input type="text" id="srcUrl" placeholder=" " class="accinput">
+          <label for="srcUrl">搜索地址</label>
+        </span>
+        <span class="fl">
+          <input type="text" id="srcCookie" placeholder=" " class="accinput">
+          <label for="srcCookie">Cookie（可不填）</label>
+        </span>
         <div class="row2">
           <select id="srcParser" class="accinput" style="flex:none;min-width:8.5rem">
             <option value="magnet">解析：抓磁力链接</option>
@@ -1155,7 +1196,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=23fb9a0aaed4" defer></script>
+  <script src="/js/app.build.js?v=5d686cfa76e7" defer></script>
 </body>
 </html>
 
