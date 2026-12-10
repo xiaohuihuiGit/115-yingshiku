@@ -3,124 +3,372 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>115 影视库助手 · 不买 NAS 的云影音库</title>
-<meta name="description" content="115 影视库助手：用 115 网盘当硬盘，不买 NAS、不用 Docker、不用 Emby/Jellyfin，Windows 双击就能跑。自动搜片、离线下载、刮削改名、海报墙、网页播放、DLNA 投屏、容量守则自动腾空间。">
-<meta name="keywords" content="115网盘,115影视库,影音库,NAS平替,不用Docker,Windows便携,DLNA,媒体库,网盘影音">
-<meta property="og:title" content="115 影视库助手 · 不买 NAS 的云影音库">
-<meta property="og:description" content="用 115 网盘当硬盘：自动搜片、刮削整理、网页播放、DLNA 投屏，容量守则自动腾空间。零依赖，双击启动。">
+<title>115 影视库助手 · 不买 NAS 的云影音库，Windows 双击就跑</title>
+<meta name="description" content="115 影视库助手：用 115 网盘当硬盘，不买 NAS、不用 Docker、不用 Emby/Jellyfin。Windows 双击启动，自动搜片、115 离线下载、刮削改名、豆瓣海报墙、网页播放、DLNA 投屏、容量守则自动腾空间。MIT 开源。">
+<meta name="keywords" content="115网盘,115影视库,影音库,NAS平替,不用Docker,Windows便携,DLNA投屏,媒体库,网盘影音,豆瓣刮削,离线下载">
+<meta name="author" content="小灰灰">
+<meta name="theme-color" content="#080a0f">
+<link rel="canonical" href="https://xiaohuihuigit.github.io/115-yingshiku/">
 <meta property="og:type" content="website">
-<meta property="og:image" content="screenshots/library.jpg">
+<meta property="og:site_name" content="115 影视库助手">
+<meta property="og:title" content="115 影视库助手 · 把 115 网盘变成你的影音库">
+<meta property="og:description" content="不用 NAS，不用 Docker。解压、装个 Node、双击 启动.bat，115 负责存，整理、刮削、播放、腾空间都在你自己的 Windows 上跑。">
+<meta property="og:image" content="https://xiaohuihuigit.github.io/115-yingshiku/screenshots/library.jpg">
+<meta property="og:url" content="https://xiaohuihuigit.github.io/115-yingshiku/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f7bff'/%3E%3Cpath d='M22 20v24M42 20v24M22 32h20' stroke='white' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"115 影视库助手","operatingSystem":"Windows 10, Windows 11","applicationCategory":"MultimediaApplication","offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"},"license":"MIT","url":"https://xiaohuihuigit.github.io/115-yingshiku/","downloadUrl":"https://github.com/xiaohuihuiGit/115-yingshiku/releases/latest","description":"用 115 网盘当硬盘的本地影音库：自动搜片、离线下载、刮削改名、海报墙、网页播放、DLNA 投屏、容量守则自动腾空间。","author":{"@type":"Person","name":"小灰灰"},"softwareVersion":"1.0.14"}
+</script>
 <style>
-:root{--bg:#0d0f13;--card:#161a21;--line:#242a34;--text:#e8eaee;--dim:#9aa3b2;--acc:#4f8cff}
+:root{
+  --bg:#080a0f; --bg2:#0c0f16; --card:#11151e; --card2:#151a24;
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14);
+  --text:#eef1f6; --dim:#98a2b3; --dim2:#7b869a;
+  --acc:#4f7bff; --acc2:#59e0c5; --warn:#ffb454;
+  --r:18px;
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
-a{color:var(--acc);text-decoration:none}
-a:hover{text-decoration:underline}
-.wrap{max-width:960px;margin:0 auto;padding:0 20px}
-header{padding:72px 0 40px;text-align:center}
-h1{font-size:40px;line-height:1.25;margin:0 0 14px;letter-spacing:-.5px}
-.sub{color:var(--dim);font-size:18px;margin:0 auto 28px;max-width:640px}
-.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-.btn{display:inline-block;padding:12px 22px;border-radius:10px;border:1px solid var(--line);color:var(--text);background:var(--card);font-size:15px}
-.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
-.btn:hover{text-decoration:none;filter:brightness(1.08)}
-section{padding:36px 0}
-h2{font-size:24px;margin:0 0 18px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
-.card h3{margin:0 0 8px;font-size:16px}
-.card p{margin:0;color:var(--dim);font-size:14.5px}
-.shot{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
-.shot img{display:block;width:100%;height:auto}
-.cap{color:var(--dim);font-size:13px;padding:10px 14px;border-top:1px solid var(--line)}
-.shots{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
-.shots figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.shots img{display:block;width:100%;height:auto}
-.shots figure.wide{grid-column:1/-1}
-.shots figcaption{color:var(--dim);font-size:13px;padding:9px 13px;border-top:1px solid var(--line)}
-.phone-shot{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;text-align:center}
-.phone-shot img{display:block;width:auto;max-width:100%;max-height:520px;margin:0 auto}
-.phone-shot figcaption{color:var(--dim);font-size:13px;padding:9px 13px;border-top:1px solid var(--line);text-align:center}
-ul.plain{margin:0;padding-left:20px;color:var(--dim)}
-ul.plain li{margin:6px 0}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media(max-width:720px){.two,.shots{grid-template-columns:1fr}h1{font-size:30px}header{padding:48px 0 28px}}
-footer{padding:36px 0 56px;color:var(--dim);font-size:14px;text-align:center;border-top:1px solid var(--line);margin-top:24px}
-code{background:#20262f;border-radius:6px;padding:2px 6px;font-size:.92em}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+img{max-width:100%}
+.wrap{max-width:1100px;margin:0 auto;padding:0 22px}
+.small{font-size:13.5px;color:var(--dim2)}
+
+/* ---------- nav ---------- */
+.nav{position:sticky;top:0;z-index:50;backdrop-filter:blur(14px);background:rgba(8,10,15,.72);border-bottom:1px solid var(--line)}
+.nav-in{display:flex;align-items:center;gap:28px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.2px}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#4f7bff,#59e0c5);display:grid;place-items:center;font-size:14px;font-weight:800;color:#06101f}
+.nav-links{display:flex;gap:22px;margin-left:auto;font-size:14.5px;color:var(--dim)}
+.nav-links a:hover{color:var(--text)}
+.nav .btn{padding:8px 16px;font-size:14px}
+@media(max-width:860px){.nav-links{display:none}}
+
+/* ---------- buttons ---------- */
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:12px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--text);font-size:15px;font-weight:500;transition:.18s;white-space:nowrap}
+.btn:hover{border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.08);transform:translateY(-1px)}
+.btn.primary{background:linear-gradient(135deg,#4f7bff,#3a63e0);border-color:transparent;color:#fff;font-weight:600;box-shadow:0 8px 24px -8px rgba(79,123,255,.8)}
+.btn.primary:hover{filter:brightness(1.1);box-shadow:0 12px 30px -10px rgba(79,123,255,.95)}
+.btn.ghost{background:transparent}
+
+/* ---------- hero ---------- */
+.hero{position:relative;padding:80px 0 40px;text-align:center;overflow:hidden}
+.hero::before{content:"";position:absolute;left:50%;top:-260px;width:900px;height:700px;transform:translateX(-50%);background:radial-gradient(closest-side,rgba(79,123,255,.32),rgba(89,224,197,.10) 55%,transparent 75%);filter:blur(10px);pointer-events:none}
+.pill{position:relative;display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.04);font-size:13px;color:var(--dim);margin-bottom:26px}
+.dot{width:7px;height:7px;border-radius:50%;background:#43e08a;box-shadow:0 0 0 4px rgba(67,224,138,.15)}
+h1{position:relative;font-size:clamp(32px,5.6vw,60px);line-height:1.16;margin:0 0 20px;letter-spacing:-1.5px;font-weight:800}
+h1 em{font-style:normal;background:linear-gradient(100deg,#6f92ff,#59e0c5 70%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{position:relative;max-width:720px;margin:0 auto 32px;color:var(--dim);font-size:17px}
+.cta{position:relative;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:14px}
+.meta{position:relative;font-size:13px;color:var(--dim2)}
+.meta b{color:var(--dim);font-weight:600}
+
+/* ---------- hero shot ---------- */
+.hero-shot{position:relative;margin:46px auto 0;max-width:980px;border-radius:16px;border:1px solid var(--line2);background:var(--card);overflow:hidden;box-shadow:0 40px 80px -40px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.03) inset}
+.bar{display:flex;align-items:center;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02)}
+.bar i{width:10px;height:10px;border-radius:50%;background:#2c333f}
+.bar span{margin-left:10px;font-size:12px;color:var(--dim2)}
+.hero-shot img{display:block;width:100%;height:auto}
+
+/* ---------- sections ---------- */
+section{padding:64px 0}
+.sec-head{max-width:720px;margin:0 auto 34px;text-align:center}
+h2{font-size:clamp(24px,3.4vw,34px);line-height:1.3;margin:0 0 12px;letter-spacing:-.6px}
+.sec-head p{margin:0;color:var(--dim);font-size:15.5px}
+.eyebrow{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--acc2);margin-bottom:10px;font-weight:600}
+
+/* ---------- stats ---------- */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:34px}
+.stat{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.01));border:1px solid var(--line);border-radius:14px;padding:18px 16px;text-align:center}
+.stat b{display:block;font-size:22px;letter-spacing:-.5px}
+.stat span{font-size:13px;color:var(--dim2)}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}}
+
+/* ---------- video ---------- */
+.video-box{max-width:1000px;margin:0 auto;border-radius:var(--r);overflow:hidden;border:1px solid var(--line2);background:#000;box-shadow:0 30px 70px -40px rgba(0,0,0,.95)}
+.video-box video{display:block;width:100%;height:auto;background:#000}
+
+/* ---------- shots ---------- */
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+figure.shot{margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;transition:.2s}
+figure.shot:hover{border-color:var(--line2);transform:translateY(-2px)}
+figure.shot img{display:block;width:100%;height:auto}
+figure.shot figcaption{padding:12px 16px;font-size:13.5px;color:var(--dim);border-top:1px solid var(--line)}
+figure.shot b{color:var(--text);font-weight:600}
+figure.shot.wide{grid-column:1/-1}
+.phone-row{display:grid;grid-template-columns:1fr 340px;gap:36px;align-items:center;margin-top:18px}
+.phone-shot{margin:0;border-radius:22px;padding:10px;background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.02));border:1px solid var(--line2);box-shadow:0 30px 60px -30px rgba(0,0,0,.9)}
+.phone-shot img{display:block;width:100%;height:auto;border-radius:14px}
+@media(max-width:760px){.shots{grid-template-columns:1fr}.phone-row{grid-template-columns:1fr;gap:20px}.phone-shot{max-width:300px;margin:0 auto}}
+
+/* ---------- features ---------- */
+.feats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.feat{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px;transition:.2s}
+.feat:hover{border-color:rgba(79,123,255,.45);background:var(--card2)}
+.ico{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:rgba(79,123,255,.14);color:#8fa9ff;margin-bottom:14px}
+.feat h3{margin:0 0 8px;font-size:16.5px}
+.feat p{margin:0;color:var(--dim);font-size:14.5px}
+@media(max-width:900px){.feats{grid-template-columns:1fr 1fr}}
+@media(max-width:620px){.feats{grid-template-columns:1fr}}
+
+/* ---------- rule ---------- */
+.rule{display:grid;grid-template-columns:1.05fr 1fr;gap:34px;align-items:center}
+.rule ul{margin:0;padding:0;list-style:none}
+.rule li{position:relative;padding-left:26px;margin:14px 0;color:var(--dim);font-size:15px}
+.rule li::before{content:"";position:absolute;left:0;top:9px;width:12px;height:12px;border-radius:4px;background:linear-gradient(135deg,#4f7bff,#59e0c5)}
+.rule li b{color:var(--text)}
+.shotbox{border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:var(--card)}
+.shotbox img{display:block;width:100%}
+@media(max-width:840px){.rule{grid-template-columns:1fr;gap:22px}}
+
+/* ---------- table ---------- */
+.tbl{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;font-size:14.5px}
+.tbl th,.tbl td{padding:14px 16px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl thead th{background:rgba(255,255,255,.04);font-weight:600;font-size:14px;color:var(--dim)}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td:first-child{color:var(--dim)}
+.tbl .yes{color:var(--acc2);font-weight:600}
+.tbl-wrap{overflow-x:auto}
+
+/* ---------- steps ---------- */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:s}
+.step{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:24px 22px 22px}
+.step::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#4f7bff,#59e0c5);color:#06101f;font-weight:800;font-size:14px;margin-bottom:14px}
+.step h3{margin:0 0 8px;font-size:16px}
+.step p{margin:0;color:var(--dim);font-size:14.5px}
+code{background:#1b2230;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:.9em;color:#c9d6ff;font-family:ui-monospace,Consolas,"Courier New",monospace}
+@media(max-width:820px){.steps{grid-template-columns:1fr}}
+
+/* ---------- faq ---------- */
+.faq{max-width:820px;margin:0 auto}
+details{border:1px solid var(--line);border-radius:14px;background:var(--card);margin-bottom:10px;padding:0 18px}
+details[open]{border-color:var(--line2)}
+summary{cursor:pointer;padding:16px 0;font-weight:600;font-size:15.5px;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--dim2);font-weight:400;font-size:20px;line-height:1}
+details[open] summary::after{content:"−"}
+details p{margin:0 0 16px;color:var(--dim);font-size:14.5px}
+
+/* ---------- footer ---------- */
+footer{border-top:1px solid var(--line);padding:44px 0 60px;color:var(--dim2);font-size:14px}
+.foot{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.foot a{color:var(--dim)}
+.foot a:hover{color:var(--text)}
+.foot-links{display:flex;gap:20px;flex-wrap:wrap}
 </style>
 </head>
 <body>
-<header class="wrap">
-  <h1>把 115 网盘变成你的影音库</h1>
-  <p class="sub">不用买 NAS，不用 Docker，不用装 Emby / Jellyfin。解压、装个 Node、双击 <code>启动.bat</code>，115 负责存，整理、刮削、播放、腾空间都在你自己的 Windows 上跑。</p>
-  <div class="btns">
-    <a class="btn primary" href="https://github.com/xiaohuihuiGit/115-yingshiku/releases/latest">下载最新版</a>
-    <a class="btn" href="https://github.com/xiaohuihuiGit/115-yingshiku">GitHub 仓库</a>
-    <a class="btn" href="https://github.com/xiaohuihuiGit/115-yingshiku/blob/main/README.md">使用说明</a>
-    <a class="btn" href="https://github.com/xiaohuihuiGit/115-yingshiku/discussions">讨论区</a>
+
+<nav class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top"><span class="logo">115</span>影视库助手</a>
+    <div class="nav-links">
+      <a href="#demo">演示</a>
+      <a href="#shots">截图</a>
+      <a href="#feats">功能</a>
+      <a href="#rule">容量守则</a>
+      <a href="#start">上手</a>
+      <a href="#faq">常见问题</a>
+    </div>
+    <a class="btn" href="https://github.com/xiaohuihuiGit/115-yingshiku" target="_blank" rel="noopener">GitHub</a>
+    <a class="btn primary" href="https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v1.0.14/115-yingshiku-1.0.14.zip">下载 v1.0.14</a>
+  </div>
+</nav>
+
+<header class="hero wrap" id="top">
+  <div class="pill"><span class="dot"></span>v1.0.14 已发布 · MIT 开源 · Windows 免安装</div>
+  <h1>把 115 网盘<br>变成你的<em>影音库</em></h1>
+  <p class="lede">不用买 NAS，不用 Docker，不用装 Emby / Jellyfin。解压、装个 Node、双击 <code>启动.bat</code>——115 负责存，整理、刮削、播放、腾空间全在你自己的 Windows 上跑。</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v1.0.14/115-yingshiku-1.0.14.zip">下载 Windows 版 · 1.94 MB</a>
+    <a class="btn" href="#demo">看 48 秒演示</a>
+    <a class="btn ghost" href="https://github.com/xiaohuihuiGit/115-yingshiku/blob/main/README.md">使用说明</a>
+  </div>
+  <div class="meta"><b>Windows 10 / 11</b> · Node.js 18+ · 零依赖、不用 npm install · 解压即用</div>
+
+  <div class="hero-shot">
+    <div class="bar"><i></i><i></i><i></i><span>127.0.0.1:7788 · 影视库</span></div>
+    <img src="screenshots/library.jpg" alt="115 影视库助手海报墙界面：豆瓣评分、电影 / 剧集 / 动画 / 4K 原盘分类、每部占用空间" fetchpriority="high">
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b>0</b><span>Docker / 数据库 / 转码服务</span></div>
+    <div class="stat"><b>3 步</b><span>解压 · 装 Node · 双击启动</span></div>
+    <div class="stat"><b>6 合 1</b><span>搜片 · 下载 · 刮削 · 播放 · 投屏 · 腾空间</span></div>
+    <div class="stat"><b>MIT</b><span>开源，代码全在仓库里</span></div>
   </div>
 </header>
 
-<main class="wrap">
-  <section>
+<section id="demo">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="eyebrow">Demo</div>
+      <h2>48 秒看完整条链</h2>
+      <p>海报墙点开就播 → 全网找片 → 手机浏览器直接看。画面是作者本机真实运行录屏，账号、进度等个人信息已隐去。</p>
+    </div>
+    <div class="video-box">
+      <video controls preload="none" playsinline poster="media/demo-poster.jpg">
+        <source src="media/demo.mp4" type="video/mp4">
+        你的浏览器不支持 video 标签，<a href="media/demo.mp4">点此下载演示视频</a>。
+      </video>
+    </div>
+    <p class="small" style="text-align:center;margin-top:14px">无配音、只有中文字幕条 · 1280×760 · 约 5.6 MB</p>
+  </div>
+</section>
+
+<section id="shots">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="eyebrow">Screenshots</div>
+      <h2>四个界面，都是真截图</h2>
+      <p>不是画出来的示意图，是作者本机真实运行的画面。</p>
+    </div>
     <div class="shots">
-      <figure><img src="screenshots/library.jpg" alt="115 网盘影视库海报墙：豆瓣评分、电影 / 剧集 / 动画 / 4K 原盘分类、每部占用空间" loading="lazy"><figcaption>影视库海报墙：豆瓣评分、分类、占用空间一眼看清</figcaption></figure>
-      <figure><img src="screenshots/search.jpg" alt="全网找片：多个资源站的磁力结果，标注 4K / 1080P、体积、做种数" loading="lazy"><figcaption>全网找片：多源磁力、体积、做种一眼看清，可一键入库</figcaption></figure>
-      <figure class="wide"><img src="screenshots/player.jpg" alt="网页播放器：4K 片源、字幕、音轨、选集、倍速和投屏" loading="lazy"><figcaption>网页播放：4K 片源、字幕、音轨、选集、倍速、投屏</figcaption></figure>
+      <figure class="shot"><img src="screenshots/library.jpg" alt="影视库海报墙：豆瓣评分、电影 / 剧集 / 动画 / 4K 原盘分类、每部占用空间" loading="lazy"><figcaption><b>海报墙</b> · 豆瓣评分、分类、占用空间一眼看清</figcaption></figure>
+      <figure class="shot"><img src="screenshots/search.jpg" alt="全网找片：多资源站磁力结果，标注 4K / 1080P、体积、做种数，可一键入库并播" loading="lazy"><figcaption><b>全网找片</b> · 多源磁力、体积、做种，一键入库并播</figcaption></figure>
+      <figure class="shot wide"><img src="screenshots/player.jpg" alt="网页播放器：4K 片源、字幕、音轨、选集、倍速、DLNA 投屏" loading="lazy"><figcaption><b>网页播放</b> · 字幕、音轨、选集、倍速、投屏，进度按账号各自记住</figcaption></figure>
     </div>
-    <div class="cap" style="border:0;padding:12px 2px 0">截图来自作者本机真实运行，账号、域名等个人信息已隐去。</div>
-  </section>
-
-  <section>
-    <h2>它能替你做什么</h2>
-    <div class="grid">
-      <div class="card"><h3>搜片 → 入库，一条链</h3><p>输入片名，自动找种子、推 115 离线下载、按片名和年份改名、归到电影 / 剧集 / 动画 / 4K 原盘对应目录。</p></div>
-      <div class="card"><h3>刮削和海报墙</h3><p>多源合并海报、评分、简介；海报墙、列表、收藏、继续观看、每个账号各自的进度。</p></div>
-      <div class="card"><h3>容量守则，不会撑爆</h3><p>每天自动入库的那批次日自己清；超过上限按最早入库顺序移进 115 回收站，星标和追更中的目录跳过。</p></div>
-      <div class="card"><h3>订阅追更</h3><p>在追的剧按间隔去查，只把缺的那几集搬进原文件夹，重复文件和花絮直接清掉。</p></div>
-      <div class="card"><h3>网页播放 + 投屏</h3><p>网页播放器带字幕、倍速、切集，支持 DLNA 投到电视；手机连同一 Wi-Fi 就能看。</p></div>
-      <div class="card"><h3>手机在外面也能看</h3><p>局域网、Tailscale、Cloudflare Tunnel 三种方式，域名自己买、自己配，仓库里只放占位符。</p></div>
-    </div>
-  </section>
-
-  <section>
-    <h2>手机上也能看</h2>
-    <div class="two">
-      <div class="card">
-        <p>同一个网址，手机浏览器打开就能用：海报墙、找片、播放、投屏都在，不用装 App。<br><br>
-        在家连同一 Wi-Fi 就能看；出门在外用 Tailscale 或 Cloudflare Tunnel。域名自己买、自己配，仓库里只放占位符，不绑定任何人的域名。</p>
+    <div class="phone-row">
+      <div>
+        <h3 style="font-size:20px;margin:0 0 10px">手机上也能看，不用装 App</h3>
+        <p style="color:var(--dim);margin:0 0 12px;font-size:15px">同一个网址，手机浏览器打开就能用：海报墙、找片、播放、投屏都在。在家连同一 Wi-Fi；出门在外用 Tailscale 或 Cloudflare Tunnel，域名自己买、自己配，仓库里只放占位符，不绑定任何人的域名。</p>
+        <p class="small">竖屏、横屏都适配，播放器有手势快进和亮度调节。</p>
       </div>
-      <figure class="phone-shot"><img src="screenshots/mobile.jpg" alt="手机浏览器打开 115 影视库海报墙" loading="lazy"><figcaption>手机竖屏：海报墙、分类、找片都能用</figcaption></figure>
+      <figure class="phone-shot"><img src="screenshots/mobile.jpg" alt="手机浏览器打开 115 影视库：海报墙、分类、找片都能用" loading="lazy"></figure>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section>
-    <h2>容量守则</h2>
-    <div class="shot">
-      <img src="screenshots/capacity-rules.png" alt="容量守则设置界面，演示数据" loading="lazy">
-      <div class="cap">每天自动入库、单日上限、回收站到期清理都在这一页</div>
+<section id="feats">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="eyebrow">Features</div>
+      <h2>它替你干的六件事</h2>
+      <p>从输入片名到能在电视上播，中间这些活它都包了。</p>
     </div>
-  </section>
-
-  <section class="two">
-    <div class="card"><h3>适合谁</h3><ul class="plain"><li>硬盘、内存涨价，不想为看片专门买 NAS</li><li>已经有 115 大空间，主要用网页播放和投屏</li><li>能接受 115 账号、会员和接口规则会变</li></ul></div>
-    <div class="card"><h3>不适合谁</h3><ul class="plain"><li>要求数据完全本地自主、RAID 备份、断网也能看</li><li>把 115 当唯一备份</li><li>不能接受 115 风控或接口变化</li></ul></div>
-  </section>
-
-  <section>
-    <h2>三分钟上手</h2>
-    <div class="card">
-      <p>1、下载最新版 zip，解压到不含中文和空格的英文路径，例如 <code>D:\115-yingshiku</code>。<br>
-         2、装 Node.js 18 或更高版本，双击 <code>启动.bat</code>，黑窗口别关。<br>
-         3、浏览器打开 <code>http://127.0.0.1:7788</code>，扫码登录 115，设访问密码，填资源站账号。</p>
+    <div class="feats">
+      <div class="feat">
+        <div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></div>
+        <h3>搜片 → 入库，一条链</h3>
+        <p>输入片名，自动多源找种、推 115 离线下载、按片名年份改名，归到电影 / 剧集 / 动画 / 4K 原盘对应目录。</p>
+      </div>
+      <div class="feat">
+        <div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
+        <h3>刮削与海报墙</h3>
+        <p>多源合并海报、豆瓣评分、简介和演员；海报墙 / 列表两种视图，收藏、观看历史、继续观看各自独立。</p>
+      </div>
+      <div class="feat">
+        <div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7v10M20 7v10M4 12h16"/></svg></div>
+        <h3>容量守则，撑不爆</h3>
+        <p>每日自动入库那批次日自己清；超上限按最早入库顺序整个文件夹移进 115 回收站，星标和追更目录跳过。</p>
+      </div>
+      <div class="feat">
+        <div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg></div>
+        <h3>订阅追更</h3>
+        <p>在追的剧按间隔去查，只把缺的几集搬进原文件夹，重复文件、花絮、样片自动清掉。</p>
+      </div>
+      <div class="feat">
+        <div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M10 10l5 2-5 2z"/></svg></div>
+        <h3>网页播放 + 投屏</h3>
+        <p>播放器带字幕、音轨、倍速、切集、悬停预览，支持 DLNA 投到电视，进度按账号各自记住。</p>
+      </div>
+      <div class="feat">
+        <div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/></svg></div>
+        <h3>手机在外面也能看</h3>
+        <p>同一网址手机浏览器直接用，不用装 App；出门用 Tailscale 或 Cloudflare Tunnel，域名自己买、自己配。</p>
+      </div>
     </div>
-  </section>
-</main>
+  </div>
+</section>
 
-<footer class="wrap">
-  115 影视库助手 · 作者 小灰灰 · MIT 许可证 ·
-  <a href="https://github.com/xiaohuihuiGit/115-yingshiku/blob/main/CHANGELOG.md">更新日志</a> ·
-  <a href="https://github.com/xiaohuihuiGit/115-yingshiku/issues">反馈问题</a>
+<section id="rule">
+  <div class="wrap rule">
+    <div>
+      <div class="eyebrow">Capacity</div>
+      <h2>为什么它不会把 115 空间撑爆</h2>
+      <p style="color:var(--dim);margin:0 0 6px">每日推荐是无限增量，配额是有限上限。没有容量守则，跑三个月就满。</p>
+      <ul>
+        <li><b>每日那批不计入保留上限</b>：默认每天最多下 5TB，次日自己清，不会为了新片删你的老片。</li>
+        <li><b>回收站到期自动清</b>：默认留 1 天，可调 30 分钟～7 天，到期进 115 官方回收站。</li>
+        <li><b>星标和追更中跳过</b>：收藏的、在追的，不会被自动清理。</li>
+        <li><b>超上限按最早入库顺序整个文件夹移走</b>：直到降回上限以内，不是随手删单个文件。</li>
+      </ul>
+    </div>
+    <figure class="shotbox"><img src="screenshots/capacity-rules.png" alt="容量守则设置界面：每日自动入库上限、保留上限、回收站保留时间" loading="lazy"></figure>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="eyebrow">Compare</div>
+      <h2>和传统 NAS 方案比</h2>
+      <p>不是谁更强，是解决同一个问题时，你要付出多少。</p>
+    </div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th style="width:22%"></th><th style="width:39%">NAS + Emby / Jellyfin</th><th style="width:39%">115 影视库助手</th></tr></thead>
+        <tbody>
+          <tr><td>硬件</td><td>买 NAS、硬盘、内存，一次性几千块</td><td class="yes">不用买，你现有 Windows 电脑就行</td></tr>
+          <tr><td>部署</td><td>Docker、权限、路径映射、转码设置</td><td class="yes">解压 + 装 Node + 双击 启动.bat</td></tr>
+          <tr><td>存储</td><td>硬盘容量，4K 原盘很快见底</td><td class="yes">115 网盘空间，片子不落本地</td></tr>
+          <tr><td>维护</td><td>系统更新、硬盘健康、备份策略</td><td class="yes">一个文件夹，删掉就干净了</td></tr>
+          <tr><td>代价</td><td>数据自主、断网可用</td><td>依赖 115 会员、接口和风控规则</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="eyebrow">Quick start</div>
+      <h2>三分钟上手</h2>
+      <p>不用命令行基础，跟着点就行。</p>
+    </div>
+    <div class="steps">
+      <div class="step"><h3>解压到英文路径</h3><p>下载 zip，解压到不含中文和空格的目录，例如 <code>D:\115-yingshiku</code>。</p></div>
+      <div class="step"><h3>装 Node 并启动</h3><p>装 Node.js 18 或更高版本，双击 <code>启动.bat</code>，黑窗口别关。</p></div>
+      <div class="step"><h3>扫码登录配好</h3><p>浏览器打开 <code>http://127.0.0.1:7788</code>，扫码登录 115，设访问密码，填资源站账号。</p></div>
+    </div>
+    <p class="small" style="text-align:center;margin-top:18px">资源站账号需自己去注册，仓库里不放任何人的账号、域名和密钥；远程访问的域名同理，自己买、自己配。</p>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="eyebrow">FAQ</div>
+      <h2>动手前你可能想问</h2>
+    </div>
+    <div class="faq">
+      <details open><summary>一定要 115 会员吗？</summary><p>要能正常离线下载和在线播放。免费号的空间和离线配额很小，实际用起来基本绕不过会员。</p></details>
+      <details><summary>要自己买 NAS 或服务器吗？</summary><p>不用。跑在你自己的 Windows 10 / 11 上，关机就不跑了；想 7×24 可以放一台常年开着的旧电脑。</p></details>
+      <details><summary>资源站和磁力源是我自带的吗？</summary><p>是。项目只提供搜索和入库的框架，默认片源、资源站账号都要你自己配；仓库里不写死任何人的域名和账号。</p></details>
+      <details><summary>在外面怎么用手机看？</summary><p>在家连同一 Wi-Fi 直接开局域网地址；在外面用 Tailscale 或 Cloudflare Tunnel。域名自己买、自己解析，仓库里只放占位符。</p></details>
+      <details><summary>会不会被 115 风控？</summary><p>有概率。项目把请求做了限速和间隔，但 115 的规则会变，账号风险需要你自己判断，别拿主号乱试。</p></details>
+      <details><summary>能投到电视上吗？</summary><p>能。播放器里有 DLNA 投屏，电视和支持 DLNA 的盒子都能搜到。</p></details>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <div class="brand" style="margin-bottom:8px"><span class="logo">115</span>影视库助手</div>
+      <div>作者 小灰灰 · MIT 许可证 · 与 115 官方无关</div>
+    </div>
+    <div class="foot-links">
+      <a href="https://github.com/xiaohuihuiGit/115-yingshiku" target="_blank" rel="noopener">GitHub 仓库</a>
+      <a href="https://github.com/xiaohuihuiGit/115-yingshiku/releases" target="_blank" rel="noopener">版本发布</a>
+      <a href="https://github.com/xiaohuihuiGit/115-yingshiku/blob/main/CHANGELOG.md" target="_blank" rel="noopener">更新日志</a>
+      <a href="https://github.com/xiaohuihuiGit/115-yingshiku/issues" target="_blank" rel="noopener">反馈问题</a>
+      <a href="https://github.com/xiaohuihuiGit/115-yingshiku/discussions" target="_blank" rel="noopener">讨论区</a>
+    </div>
+  </div>
 </footer>
 </body>
 </html>
