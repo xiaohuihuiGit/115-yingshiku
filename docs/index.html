@@ -64,7 +64,7 @@ img{max-width:100%}
 .btn.lg{padding:15px 26px;font-size:16px;border-radius:14px}
 
 /* ---------- hero ---------- */
-.hero{position:relative;padding:76px 0 36px;text-align:center;overflow:hidden;isolation:isolate}
+.hero{position:relative;padding:76px 22px 36px;text-align:center;overflow:hidden;isolation:isolate}
 .hero::before{content:"";position:absolute;inset:0;z-index:-2;
   background:
     radial-gradient(60% 45% at 50% 0%,rgba(79,123,255,.28),transparent 70%),
@@ -75,7 +75,8 @@ img{max-width:100%}
   background-size:56px 56px;
   -webkit-mask-image:radial-gradient(70% 60% at 50% 30%,#000 20%,transparent 80%);
   mask-image:radial-gradient(70% 60% at 50% 30%,#000 20%,transparent 80%)}
-.pill{position:relative;display:inline-flex;align-items:center;gap:8px;padding:7px 15px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.05);font-size:12.5px;color:var(--dim);margin-bottom:24px;letter-spacing:.2px}
+.pill{position:relative;display:inline-flex;align-items:center;padding:7px 15px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.05);font-size:12.5px;color:var(--dim);margin-bottom:24px;letter-spacing:.2px}
+.pill .dot{margin-right:8px}
 .dot{width:7px;height:7px;border-radius:50%;background:#43e08a;box-shadow:0 0 0 4px rgba(67,224,138,.14);flex:none}
 h1{position:relative;font-size:clamp(34px,5.4vw,62px);line-height:1.14;margin:0 0 20px;letter-spacing:-1.6px;font-weight:800}
 h1 em{font-style:normal;color:#6f92ff}
@@ -83,6 +84,7 @@ h1 em{font-style:normal;color:#6f92ff}
   h1 em{background:linear-gradient(100deg,#7d9aff 10%,#59e0c5 65%,#b3f5e6);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 }
 .lede{position:relative;max-width:700px;margin:0 auto 30px;color:var(--dim);font-size:17px;line-height:1.75}
+.lede-short{display:none}
 .cta{position:relative;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:16px}
 .meta{position:relative;font-size:13px;color:var(--dim2);line-height:1.9}
 .meta b{color:var(--dim);font-weight:600}
@@ -194,7 +196,8 @@ footer{border-top:1px solid var(--line);padding:54px 0 calc(40px + env(safe-area
 .foot-top{display:grid;grid-template-columns:1.45fr 1fr;gap:44px;padding-bottom:30px;border-bottom:1px solid var(--line)}
 .foot-about .brand{font-size:15px}
 .foot-about p{margin:14px 0 16px;max-width:340px;color:var(--dim2);font-size:13.5px;line-height:1.8}
-.foot-badge{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03);font-size:12px;color:var(--dim)}
+.foot-badge{display:inline-flex;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03);font-size:12px;color:var(--dim)}
+.foot-badge .dot{margin-right:8px}
 .foot-cols{display:grid;grid-template-columns:1fr 1fr;gap:28px}
 .foot-col h4{margin:0 0 10px;font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim2);font-weight:700}
 .foot-col a{display:block;padding:6px 0;color:var(--dim);font-size:14px;transition:color .15s}
@@ -222,25 +225,29 @@ footer{border-top:1px solid var(--line);padding:54px 0 calc(40px + env(safe-area
   .nav .btn.gh .gh-txt{display:none}
   .nav .btn.primary{padding:8px 13px;font-size:12.5px;flex:none}
   .nav .ver{display:none}
-  .hero{padding:46px 0 28px}
-  .pill{font-size:11.5px;padding:6px 12px;margin-bottom:20px}
-  h1{font-size:clamp(30px,9.4vw,38px);letter-spacing:-.8px;margin-bottom:16px}
-  .lede{font-size:15px;line-height:1.8;margin-bottom:24px}
-  .cta{flex-direction:column;align-items:stretch;gap:10px}
-  .btn.lg{padding:14px 20px;font-size:15px}
-  .meta{font-size:12px}
-  .hero-shot{margin-top:36px;border-radius:14px}
+  .hero{padding:34px 18px 26px}
+  .pill{font-size:11px;padding:5px 11px;margin-bottom:18px;letter-spacing:0;max-width:100%;white-space:normal;text-align:left;line-height:1.5}
+  h1{font-size:clamp(29px,8.6vw,34px);line-height:1.22;letter-spacing:-.9px;margin-bottom:14px}
+  .lede{font-size:14.5px;line-height:1.78;margin-bottom:22px}
+  .lede-long{display:none}
+  .lede-short{display:inline}
+  .cta{flex-direction:row;flex-wrap:wrap;align-items:stretch;gap:8px}
+  .cta .btn.lg{font-size:14.5px;padding:0 14px;height:48px;border-radius:12px}
+  .cta .btn.primary.lg{flex:1 0 100%;height:52px;font-size:15.5px}
+  .cta .btn.lg:not(.primary){flex:1 1 0;min-width:0}
+  .meta{font-size:11.5px;line-height:1.8}
+  .hero-shot{margin-top:26px;border-radius:14px}
   .bar{padding:9px 11px}
   .stats{grid-template-columns:1fr 1fr;gap:10px;margin-top:22px}
   .stat{padding:16px 10px}
   .stat b{font-size:20px}
-  section{padding:52px 0}
+  section{padding:46px 0}
   .sec-head{margin-bottom:26px}
-  .sec-head p{font-size:14.5px}
+  .sec-head p{font-size:14px;line-height:1.75}
   .shots{grid-template-columns:1fr;gap:12px}
   figure.shot.wide{grid-column:auto}
   .feats{grid-template-columns:1fr;gap:12px}
-  .feat{padding:20px 18px}
+  .feat{padding:18px 16px}
   .ico{margin-bottom:12px}
   .steps{grid-template-columns:1fr;gap:12px}
   .video-box{border-radius:16px}
@@ -292,7 +299,7 @@ footer{border-top:1px solid var(--line);padding:54px 0 calc(40px + env(safe-area
 <header class="hero wrap" id="top">
   <div class="pill"><span class="dot"></span><span>v<span data-ver>1.0.15</span> 已发布 · MIT 开源 · Windows 免安装</span></div>
   <h1>把 115 网盘<br>变成你的<em>影音库</em></h1>
-  <p class="lede">不用买 NAS，不用 Docker，不用装 Emby / Jellyfin。解压、装个 Node、双击 <code>启动.bat</code>——115 负责存，整理、刮削、播放、腾空间全在你自己的 Windows 上跑。</p>
+  <p class="lede"><span class="lede-long">不用买 NAS，不用 Docker，不用装 Emby / Jellyfin。解压、装个 Node、双击 <code>启动.bat</code>——115 负责存，整理、刮削、播放、腾空间全在你自己的 Windows 上跑。</span><span class="lede-short">不用买 NAS、不用 Docker，解压、装 Node、双击启动，115 负责存，其余全在你自己电脑上跑。</span></p>
   <div class="cta">
     <a class="btn primary lg" data-dl href="https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v1.0.14/115-yingshiku-1.0.14.zip">下载 Windows 版 · <span data-size>1.94 MB</span></a>
     <a class="btn lg" href="#demo">看 33 秒演示</a>
