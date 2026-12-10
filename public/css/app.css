@@ -1,5 +1,5 @@
   :root{
-    --wb-css-v:20261210a;
+    --wb-css-v:20261210b;
     --bg:#131417; --card:#1b1c20; --card2:#22242a; --line:#2e3038; --line2:#262831;
     --txt:#eceef3; --sub:#9aa1ad; --accent:#4e9ff0; --accent-soft:#152a41; --accent-line:#25507d;
     --ok:#4bc98c; --ok-soft:#12301f; --warn:#e6a942; --warn-soft:#33260f; --danger:#f0736b; --danger-soft:#3a1d1c;
@@ -1861,3 +1861,121 @@ input[type=password]:focus,input[type=tel]:focus{border-color:var(--accent)}
 /* 并排的框才按比例分宽度；竖排容器（.src-add）里别被拉成一根高柱子 */
 .row2>.fl,.ditem>.fl{flex:1 1 8rem}
 
+/* ===== 20261210b · 交互细节（A 组）与视觉统一（B 组） =====
+   这一段只做「加一层」，不改上面已有规则的结构；关了这一段就回到上一版观感。 */
+
+/* —— 间距 / 圆角 / 阴影分档：全站只用这三档，别到处手填数字 —— */
+:root{
+  --sp1:.34rem; --sp2:.62rem; --sp3:1rem;
+  --r1:.42rem; --r2:.62rem; --r3:.8rem;
+  --edge:inset 0 1px 0 rgba(255,255,255,.05);
+  --lift:0 1px 2px rgba(0,0,0,.26), 0 14px 30px -22px rgba(0,0,0,.9);
+}
+html[data-theme="light"]{
+  --edge:inset 0 1px 0 rgba(255,255,255,.95);
+  --lift:0 1px 2px rgba(28,28,26,.05), 0 12px 26px -22px rgba(28,28,26,.4);
+}
+
+/* —— A1 / A2：按钮自己报状态，转圈和 ✓ 都不改宽度 —— */
+button.btn-load{position:relative;color:transparent!important;pointer-events:none}
+button.btn-load>*{visibility:hidden}
+button.btn-load::after{
+  content:"";position:absolute;left:50%;top:50%;width:.78rem;height:.78rem;margin:-.39rem 0 0 -.39rem;
+  border-radius:50%;border:2px solid var(--sub);border-right-color:transparent;animation:pspin .72s linear infinite}
+button.btn-ok{color:var(--ok)!important;border-color:var(--ok)!important;background:var(--ok-soft)!important;opacity:1!important}
+
+/* —— A3：填错就写在那一格下面，不再只在顶上弹一条 —— */
+.fld-err{display:block;font-size:.75rem;line-height:1.45;color:var(--danger);margin:.2rem 0 0;grid-column:1/-1}
+.fl.bad>input,.fl.bad>input:focus,.row2 input.bad,.ditem input.bad{border-color:var(--danger)}
+
+/* —— A4：海报没拉到，说清是哪部、给个重试 —— */
+.pph{gap:.3rem;flex-direction:column}
+.pph .phsub{font-size:.68rem;font-weight:400;letter-spacing:0;color:rgba(233,237,245,.6)}
+.pph .phretry{
+  font-family:inherit;font-size:.7rem;line-height:1;padding:.24rem .55rem;border-radius:999px;cursor:pointer;
+  border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.1);color:#eef2f8}
+.pph .phretry:hover{background:rgba(255,255,255,.2)}
+
+/* —— A5：首屏先给形状，别让格子空着 —— */
+.lib-sk{display:grid;grid-template-columns:repeat(auto-fill,minmax(9rem,1fr));gap:.9rem;padding:.2rem 0}
+.lib-sk i{display:block;aspect-ratio:2/3;border-radius:var(--r2);
+  background:linear-gradient(90deg,var(--card2) 25%,var(--line) 37%,var(--card2) 63%);
+  background-size:400% 100%;animation:skShine 1.2s ease infinite}
+
+/* —— A6：换主题整屏交叉淡化，不再一下子花过去 —— */
+::view-transition-old(root),::view-transition-new(root){
+  animation-duration:.44s;animation-timing-function:cubic-bezier(.22,1,.36,1)}
+
+/* —— A7：通知面板改成过渡，开到一半也能马上关 —— */
+.notif-panel{
+  display:block;visibility:hidden;opacity:0;transform:translateY(-.4rem) scale(.985);pointer-events:none;
+  transition:opacity .18s var(--ease-out-soft, cubic-bezier(.22,1,.36,1)),transform .18s var(--ease-out-soft, cubic-bezier(.22,1,.36,1)),visibility 0s linear .18s;
+  animation:none!important}
+.notif-panel.on{
+  visibility:visible;opacity:1;transform:none;pointer-events:auto;
+  transition:opacity .2s var(--ease-out-soft, cubic-bezier(.22,1,.36,1)),transform .2s var(--ease-out-soft, cubic-bezier(.22,1,.36,1)),visibility 0s;
+  animation:none!important}
+
+/* —— A8：手机上往下翻，顶栏让位；往回翻立刻回来 ——
+   用 sticky 的 top 偏移，不用 transform：transform 会让顶栏变成固定定位子元素的参照物，
+   里面的面板（手机上就是 fixed 底部抽屉）会被锁进顶栏那一条。 */
+@media (max-width:820px){
+  .wrap>header{transition:top .28s var(--ease-out-soft, cubic-bezier(.22,1,.36,1)),background-color .22s ease,border-color .22s ease,box-shadow .22s ease}
+  .wrap>header.hdr-hide{top:calc(-1 * var(--hdr-h,4.6rem) - .5rem)}
+  body.ov-lock .wrap>header.hdr-hide{top:env(safe-area-inset-top,0px)}
+}
+
+/* —— B9 / B11 / B12：设置页三步走，两条对齐线 —— */
+.rules{gap:var(--sp2)}
+.setrow{padding:var(--sp2) .8rem;border-radius:var(--r2);gap:var(--sp3)}
+.srow-main b{letter-spacing:.01em}
+.srow-main em,.srow-main .srow-note{margin-top:var(--sp1)}
+@media (min-width:641px){
+  .setrow .srow-ctl{min-width:9.2rem;justify-content:flex-end}
+  .setrow .srow-ctl:empty{min-width:0}
+}
+/* 左右两条对齐线：分组里所有行的标题压左边一条线，所有控件压右边一条线 */
+.rules>.setrow{width:100%}
+.setrow>.srow-main{flex:1 1 auto}
+
+/* —— B13：卡片同心圆角 + 内高光，别只剩一条边框 —— */
+.card{border-radius:var(--r3);box-shadow:var(--edge),var(--lift)}
+.pcard .pthumb,.cthumb{border-radius:var(--r2)}
+.pcard,.ccard{border-radius:var(--r2)}
+
+/* —— B14：顶栏吸顶时再沉一点，跟下面的白纸分开 —— */
+header.stuck::before{box-shadow:0 14px 34px -20px rgba(0,0,0,.7),0 1px 0 rgba(255,255,255,.04) inset}
+html[data-theme="light"] header.stuck::before{box-shadow:0 14px 30px -22px rgba(28,28,26,.45)}
+
+/* —— B18：详情层收一遍层次，别一屏全是彩色块 —— */
+.dbox{border-radius:var(--r3)}
+.dacts{gap:var(--sp2)}
+.dacts .ghost{background:transparent}
+
+/* —— B19：播放器控件视觉对齐（三角、圆形按视觉重心补偿） —— */
+.pctl .ptime{letter-spacing:.01em}
+.pctl button{display:inline-flex;align-items:center;justify-content:center}
+
+@media (prefers-reduced-motion:reduce){
+  .lib-sk i{animation:none}
+  ::view-transition-old(root),::view-transition-new(root){animation-duration:.01s}
+}
+
+/* —— B15：播放器等首帧时，细条一直在走 —— */
+.ploadbar{display:block;position:relative;height:2px;width:min(9rem,46vw);margin:.6rem auto 0;border-radius:2px;
+  background:rgba(255,255,255,.16);overflow:hidden;opacity:0;transition:opacity .2s ease}
+.ploadbar.on{opacity:1}
+.ploadbar b{display:block;height:100%;width:38%;border-radius:2px;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.9),transparent);animation:ploadSweep 1.15s ease-in-out infinite}
+@keyframes ploadSweep{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}
+@media (prefers-reduced-motion:reduce){.ploadbar b{animation:none;width:100%;opacity:.5}}
+
+
+/* 报错行跟框一起长高，并排的框别再被顶得高低不齐 */
+.src-add .row2{align-items:flex-start}
+.fl>.fld-err{margin-top:.18rem}
+
+/* —— B18：详情层的信息不再是一排彩色小方块，收成一行能读的字 —— */
+#detail .dbox .tag.n{background:transparent;border-color:transparent;color:var(--sub);padding:0 .06rem;font-weight:400}
+#detail .dbox #dTags{gap:.05rem .3rem}
+#detail .dbox #dTags .tag.n+.tag.n::before{content:"·";margin-right:.28rem;color:var(--sub);opacity:.5}

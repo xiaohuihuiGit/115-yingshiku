@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261209t';
+  const V = '20261210b';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -2794,16 +2794,27 @@ async function playItem(id, dir, title, opt) {
   const pLoading = (on, text) => {
     const spin = $('#pSpin'), msg = $('#pMsg');
     if (!spin || !msg) return;
+    // 等首帧那几秒别只给一个转圈：下面挂一条一直在走的细条，看得出「还在动」而不是卡死
+    let bar = $('#pLoadBar');
+    if (!bar && msg.parentNode) {
+      bar = document.createElement('i');
+      bar.id = 'pLoadBar';
+      bar.className = 'ploadbar';
+      bar.innerHTML = '<b></b>';
+      msg.parentNode.insertBefore(bar, msg.nextSibling);
+    }
     if (on) {
       if (text) msg.textContent = text;
       // 4 秒后的「正在自动加速」浮层已经把同一句话显示出来了，转圈和小字不要再叠在它上面
       const slow = $('#pSlow');
-      if (slow && slow.classList.contains('on')) return;
+      if (slow && slow.classList.contains('on')) { if (bar) bar.classList.remove('on'); return; }
       spin.classList.add('on');
       msg.classList.remove('hide', 'err');
+      if (bar) bar.classList.add('on');
     } else {
       spin.classList.remove('on');
       msg.classList.add('hide');
+      if (bar) bar.classList.remove('on');
     }
   };
   let pFrameNeed = false;
@@ -3870,7 +3881,21 @@ function hashHue(s) {
     const ph = document.createElement('div');
     ph.className = host.classList.contains('pthumb') ? 'pph' : 'cph';
     ph.style.background = `linear-gradient(150deg,hsl(${hue} 26% 27%),hsl(${(hue + 38) % 360} 30% 16%))`;
-    ph.innerHTML = `<span>${esc(name.slice(0, 2))}</span>`;
+    // 光说「没图」没用：告诉是哪一部，再给一个能点的地方重拉一次
+    ph.innerHTML = `<span>${esc(name.slice(0, 2))}</span><i class="phsub">图没拉到</i>`
+      + `<button class="phretry" type="button">重试</button>`;
+    const src0 = img.getAttribute('src') || '';
+    const retry = ph.querySelector('.phretry');
+    if (retry && src0) {
+      retry.onclick = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const again = img.cloneNode(false);
+        again.removeAttribute('style');
+        again.setAttribute('src', src0 + (src0.indexOf('?') >= 0 ? '&' : '?') + '_r=' + Date.now());
+        if (ph.parentNode) ph.parentNode.replaceChild(again, ph);
+      };
+    } else if (retry) retry.remove();
     host.replaceChild(ph, img);
   }, true);
 })();
@@ -4036,6 +4061,8 @@ function toast(msg, opts = {}) {
   const kind = opts.kind || (/失败|错误|连不上|登录已过期|不支持|无法|不在|请先|没找到/.test(text)
     ? 'warn'
     : /已|成功|完成|保存|设置/.test(text) ? 'ok' : 'info');
+  // 保存按钮跟着这条提示一起收尾：成功 ✓、失败复原，不让它一直转圈
+  if (uiActBtn) { (kind === 'warn' ? btnDrop : btnOk)(uiActBtn); uiActBtn = null; }
   const sticky = !!opts.sticky;
   const duration = sticky ? 0 : (Number(opts.duration) || (kind === 'warn' ? 5000 : 3000));
   el.classList.remove('on', 'ok', 'warn', 'info', 'no-bar');
@@ -4050,6 +4077,71 @@ function toast(msg, opts = {}) {
   clearTimeout(appToastT);
   if (duration > 0) appToastT = setTimeout(() => el.classList.remove('on'), duration);
 }
+
+/* —— 按钮自己报状态：点下去先转圈，成功变 ✓，失败复原。
+   只认保存类按钮（id 以 Save 结尾），其他按钮的行为一点不动。 —— */
+let uiActBtn = null;
+let uiLastBtn = null;
+document.addEventListener('click', (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('button') : null;
+  uiLastBtn = b || null;
+  if (!b || b.disabled || b.classList.contains('btn-load')) return;
+  if (/Save$/.test(b.id || '')) {
+    uiActBtn = b;
+    b.classList.add('btn-load');
+    setTimeout(() => { if (uiActBtn === b) { b.classList.remove('btn-load'); uiActBtn = null; } }, 8000);
+  }
+}, true);
+function btnOk(btn) {
+  if (!btn) return;
+  btn.classList.remove('btn-load');
+  btn.classList.add('btn-ok');
+  clearTimeout(btn._okT);
+  btn._okT = setTimeout(() => btn.classList.remove('btn-ok'), 900);
+}
+function btnDrop(btn) { if (btn) btn.classList.remove('btn-load'); }
+/* 复制这类「说到做到」的按钮：原位变「✓ 已复制」，不用再跑去看提示条 */
+function btnSay(btn, text) {
+  if (!btn || btn.dataset.say || btn.classList.contains('btn-load')) return;
+  btn.dataset.say = '1';
+  const old = btn.innerHTML;
+  btn.classList.add('btn-ok');
+  btn.textContent = text;
+  clearTimeout(btn._sayT);
+  btn._sayT = setTimeout(() => { btn.innerHTML = old; btn.classList.remove('btn-ok'); delete btn.dataset.say; }, 1400);
+}
+/* 表单：错就写在那一格下面，别只在顶上弹一条。
+   报错塞进这一格自己的容器（.fl）里，它跟着框一起变高，不会挤到隔壁输入框右边去。 */
+function fieldErr(input, msg) {
+  if (!input) return;
+  const holder = input.closest('.fl') || input.parentElement;
+  if (!holder) return;
+  const key = input.id || '';
+  let box = holder.querySelector('.fld-err[data-for="' + key + '"]');
+  if (!msg) {
+    if (box) box.remove();
+    holder.classList.remove('bad');
+    return;
+  }
+  if (!box) {
+    box = document.createElement('i');
+    box.className = 'fld-err';
+    box.dataset.for = key;
+    holder.appendChild(box);
+  }
+  box.textContent = msg;
+  holder.classList.add('bad');
+}
+function clearFieldErrs(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('.fld-err').forEach((n) => n.remove());
+  root.querySelectorAll('.bad').forEach((n) => n.classList.remove('bad'));
+}
+// 用户一动手改，就把那一格的报错收掉
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el && el.classList && el.classList.contains('bad')) fieldErr(el, '');
+}, true);
 
 // 通用确认框：返回 Promise<boolean>
 function confirmBox({ title, rows = [], samples = [], note = '', okText = '确认' }) {
@@ -4181,7 +4273,10 @@ $('#setClose').onclick = closeSet;
 maskEl.onclick = closeSet;
 $('#segTheme').onclick = (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  localStorage.setItem('wb-theme', b.dataset.t); applyTheme();
+  const go = () => { localStorage.setItem('wb-theme', b.dataset.t); applyTheme(); };
+  // 换主题整屏交叉淡化（跟详情层那套 View Transition 同一个 API），不支持就照旧硬切
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (document.startViewTransition && !reduce) document.startViewTransition(go); else go();
 };
 $('#segFs').onclick = (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -4958,7 +5053,16 @@ $('#nuCreate').onclick = async () => {
   const name = ($('#nuName').value || '').trim();
   const phone = ($('#nuPhone').value || '').trim();
   const password = ($('#nuPass').value || '').trim();
-  if (!name || !phone || !password) { toast('称呼、手机号、密码都要填'); return; }
+  if (!name || !phone || !password) {
+    // 哪一格空着就写在哪一格下面，别让人对着一条提示满屏找
+    fieldErr($('#nuName'), name ? '' : '称呼要填，家里人认得出就行');
+    fieldErr($('#nuPhone'), phone ? '' : '手机号要填，这是登录名');
+    fieldErr($('#nuPass'), password ? '' : '登录密码要填，至少 6 位');
+    $('#nuName').focus();
+    toast('还有没填的，看框下面');
+    return;
+  }
+  ['#nuName', '#nuPhone', '#nuPass'].forEach((id) => fieldErr($(id), ''));
   const b = $('#nuCreate');
   b.disabled = true;
   const role = ($('#nuRole').value === 'admin') ? 'admin' : 'member';
@@ -10084,6 +10188,35 @@ window.addEventListener('resize', syncHeaderH, { passive: true });
 if (appHeader && 'ResizeObserver' in window) new ResizeObserver(syncHeaderH).observe(appHeader);
 window.addEventListener('scroll', () => { if (appHeader) appHeader.classList.toggle('stuck', window.scrollY > 6); }, { passive: true });
 
+/* 手机上往下翻，顶栏让位、多露两行海报；往回翻一格立刻回来。
+   只在窄屏做，电脑端顶栏一直吸着（鼠标用户要靠它切分区）。 */
+(function headerAutoHide() {
+  if (!appHeader) return;
+  const narrow = window.matchMedia('(max-width: 820px)');
+  let lastY = window.scrollY;
+  let ticking = false;
+  const reset = () => { appHeader.classList.remove('hdr-hide'); lastY = window.scrollY; };
+  window.addEventListener('scroll', () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      if (!narrow.matches || document.body.classList.contains('ov-lock')) { appHeader.classList.remove('hdr-hide'); lastY = window.scrollY; return; }
+      const y = window.scrollY;
+      const dy = y - lastY;
+      if (y < 80) appHeader.classList.remove('hdr-hide');           // 到顶就露出来
+      else if (dy > 12) appHeader.classList.add('hdr-hide');        // 往下翻：收起
+      else if (dy < -8) appHeader.classList.remove('hdr-hide');     // 往回翻一点：立刻回来
+      lastY = y;
+    });
+  }, { passive: true });
+  narrow.addEventListener && narrow.addEventListener('change', reset);
+  // 抽屉/详情/面板打开时别再收着，免得上面少一截
+  document.addEventListener('click', (e) => {
+    if (e.target && e.target.closest && e.target.closest('#setBtn,#tsBtn,#notifBtn')) reset();
+  }, true);
+})();
+
 /* ---- 首屏：只做「看片」必须的三件事，并行发出去，互不等待 ----
    以前是 loadStatus → loadQueue → loadSettings().then(loadLibrary).then(loadDup)
    再叠 8 个次要接口，远程链路上光「读状态」就转半天。 */
@@ -10353,7 +10486,7 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
   }
   /* 复制：http 局域网访问不是安全上下文，navigator.clipboard 不可用，得留 execCommand 兜底 */
   function copyText(v, okMsg) {
-    const done = () => toast(okMsg || ('已复制：' + v));
+    const done = () => { btnSay(uiLastBtn, '✓ 已复制'); toast(okMsg || ('已复制：' + v)); };
     const fail = () => toast('复制失败，长按手动选中复制');
     const legacy = () => {
       try {

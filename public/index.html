@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=2">
+  <link rel="stylesheet" href="/css/app.css?v=3">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -416,7 +416,7 @@
       </span>
       <button class="ghost sm" id="bulkClear">取消</button>
     </div>
-    <div id="library"><div class="empty">加载中…</div></div>
+    <div id="library"><div class="lib-sk" role="status" aria-label="正在读取影视库"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
     </div><!-- /#libSwap -->
   </div>
 
@@ -1196,7 +1196,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=5d686cfa76e7" defer></script>
+  <script src="/js/app.build.js?v=3383411878c2" defer></script>
 </body>
 </html>
 
