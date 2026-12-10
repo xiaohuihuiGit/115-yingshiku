@@ -794,6 +794,17 @@ function paintMeAccount() {
   }
 
   if (edit) edit.style.display = (ME_ROLE && ME_ROLE !== 'guest') ? '' : 'none';
+  // 没登录时「退出登录」和「登录」结果是同一件事，看着像两个重复按钮：
+  // 未登录只留「登录」，登录后按钮改叫「切换账号」，这时才出现「退出登录」。
+  const logged = !!ME_ROLE && ME_ROLE !== 'guest';
+  const loginBtn = $('#meLogin'), logoutBtn = $('#meLogout2');
+  if (loginBtn) {
+    const lb = loginBtn.querySelector('b');
+    if (lb) lb.textContent = logged ? '切换账号' : '登录';
+    const le = loginBtn.querySelector('em');
+    if (le) le.textContent = logged ? '换个人看，观看记录各算各的' : '登录后观看记录跟着账号走';
+  }
+  if (logoutBtn) logoutBtn.style.display = logged ? '' : 'none';
   if (av) {
     if (ME_AVATAR && /^data:image\//i.test(ME_AVATAR)) {
       av.innerHTML = `<img src="${esc(ME_AVATAR)}" alt="">`;
