@@ -22,6 +22,9 @@ fs.writeFileSync(libFile, JSON.stringify({
 process.env.HUB115_DAV_CFG = cfgFile;
 process.env.HUB115_DAV_LIBRARY = libFile;
 process.env.HUB115_DAV_CACHE = cacheFile;
+// 测试必须只看临时库；否则本机存在 data/cache/library-live.json 时，
+// 真实库会盖掉 fixtures，CI 和本地就会出现两套结果。
+process.env.HUB115_DAV_LIVE = path.join(temp, 'live-missing.json');
 
 const N = require('../lib/n115');
 let searchCalls = 0;
