@@ -4160,6 +4160,9 @@ try { Object.assign(routes, require('./lib/routes/dav')({})); }
 catch (e) { console.error('[dav] 装配失败（不影响主站）:', e && e.message); }
 try { Object.assign(routes, require('./lib/routes/dav-admin')()); }
 catch (e) { console.error('[dav-admin] 装配失败（不影响主站）:', e && e.message); }
+// ---------------- STRM 虚拟目录（lib/routes/strm.js）：给爆米花/Infuse 扫小文本 ----------------
+try { Object.assign(routes, require('./lib/routes/strm')()); }
+catch (e) { console.error('[strm] 装配失败（不影响主站）:', e && e.message); }
 
 // ffmpeg 只认 .ts 结尾的分片地址；给同一个处理器加一个带扩展名的别名
 // ---------------- 回收站（lib/routes/trash.js）：删除 / 找回 / 彻底删除 ----------------
@@ -4416,6 +4419,9 @@ const handleReq = async (req, res) => {
   const openPage = u.pathname === '/login.html' || u.pathname === '/register.html'
     // WebDAV 客户端（爆米花）没有网页登录态，靠它自己的 Basic 密码鉴权
     || u.pathname === '/dav' || u.pathname.startsWith('/dav/')
+    // STRM 目录走 DAV Basic；/play 走 .strm 里的路径令牌，不依赖网页登录态
+    || u.pathname === '/strm' || u.pathname.startsWith('/strm/')
+    || u.pathname === '/play' || u.pathname.startsWith('/play/')
     // 安卓安装包：成员还没装 Tailscale 就进不了站点，这个文件先无条件放行（开源包，不含任何私密数据）
     || u.pathname.startsWith('/dl/');
   if (!openApi && !openPage && !authed(req)) {
@@ -4452,6 +4458,24 @@ const handleReq = async (req, res) => {
     if (!fn) { res.writeHead(404); return res.end('Not Found'); }
     try { await fn(req, u, {}, res); }
     catch (e) { console.log('[DAV ERR]', key, e.message); if (!res.headersSent) { res.writeHead(500); } res.end('DAV error'); }
+    return;
+  }
+
+  // STRM 虚拟目录：同样走 WebDAV 方法，但目录里放的是 .strm 文本
+  if (u.pathname === '/strm' || u.pathname.startsWith('/strm/')) {
+    const fn = routes[`${req.method} /strm`];
+    if (!fn) { res.writeHead(404); return res.end('Not Found'); }
+    try { await fn(req, u, {}, res); }
+    catch (e) { console.log('[STRM ERR]', key, e.message); if (!res.headersSent) { res.writeHead(500); } res.end('STRM error'); }
+    return;
+  }
+
+  // .strm 里的播放地址：路径 token 鉴权，不需要网页登录态/DAV 密码
+  if (u.pathname === '/play' || u.pathname.startsWith('/play/')) {
+    const fn = routes[`${req.method} /play`];
+    if (!fn) { res.writeHead(404); return res.end('Not Found'); }
+    try { await fn(req, u, {}, res); }
+    catch (e) { console.log('[PLAY ERR]', key, e.message); if (!res.headersSent) { res.writeHead(500); } res.end('PLAY error'); }
     return;
   }
 
