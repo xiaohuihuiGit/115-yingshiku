@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261210l';
+  const V = '20261210m';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -2927,6 +2927,16 @@ async function playItem(id, dir, title, opt) {
 // ---- 事件绑定 ----
 (() => {
   const v = $('#pv');
+  const placeLoadBar = () => {
+    const bar = $('#pLoadBar'), msg = $('#pMsg');
+    if (!bar || !msg) return;
+    const host = bar.offsetParent;
+    if (!host) return;
+    const mr = msg.getBoundingClientRect();
+    if (!mr.height) return;
+    const hr = host.getBoundingClientRect();
+    bar.style.top = Math.round(mr.bottom - hr.top + 10) + 'px';
+  };
   const pLoading = (on, text) => {
     const spin = $('#pSpin'), msg = $('#pMsg');
     if (!spin || !msg) return;
@@ -2938,6 +2948,8 @@ async function playItem(id, dir, title, opt) {
       bar.className = 'ploadbar';
       bar.innerHTML = '<b></b>';
       msg.parentNode.insertBefore(bar, msg.nextSibling);
+      try { new ResizeObserver(placeLoadBar).observe(msg); } catch (e) { /* 老浏览器退化成只在显示时算一次 */ }
+      window.addEventListener('resize', placeLoadBar, { passive: true });
     }
     if (on) {
       if (text) msg.textContent = text;
@@ -2946,7 +2958,7 @@ async function playItem(id, dir, title, opt) {
       if (slow && slow.classList.contains('on')) { if (bar) bar.classList.remove('on'); return; }
       spin.classList.add('on');
       msg.classList.remove('hide', 'err');
-      if (bar) bar.classList.add('on');
+      if (bar) { bar.classList.add('on'); requestAnimationFrame(placeLoadBar); }
     } else {
       spin.classList.remove('on');
       msg.classList.add('hide');

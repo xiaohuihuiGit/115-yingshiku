@@ -1976,7 +1976,7 @@ html[data-theme="light"] header.stuck::before{box-shadow:0 14px 30px -22px rgba(
 /* 注意：这条细条必须绝对定位。它和 <video> 同属 .pstage（flex 行），
    一旦参与布局就会把画面挤窄 9rem，右边空一条黑边，细条自己还会挂在画面右边缘。 */
 .ploadbar{display:block;position:absolute;left:50%;top:50%;height:2px;width:min(9rem,46vw);margin:0;
-  transform:translate(-50%,3.95rem);border-radius:2px;pointer-events:none;
+  transform:translateX(-50%);border-radius:2px;pointer-events:none;
   background:rgba(255,255,255,.16);overflow:hidden;opacity:0;transition:opacity .2s ease}
 .ploadbar.on{opacity:1}
 .ploadbar b{display:block;height:100%;width:38%;border-radius:2px;
