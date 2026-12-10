@@ -867,13 +867,38 @@ function json(res, code, obj) {
   res.end(body);
 }
 
+// 请求体接收上限：大小 1MB + 时间 30 秒。
+// 只限大小不限时间的话，客户端一点点慢慢发 body 就能长期占住连接；
+// 客户端中途关页面/切网时也不会触发 end，Promise 会一直挂着，所以 aborted/close/error 都要收口。
+const BODY_TIMEOUT_MS = 30 * 1000;
 function readBody(req) {
   return new Promise((resolve) => {
     let b = '';
-    req.on('data', (c) => { b += c; if (b.length > 1e6) req.destroy(); });
-    req.on('end', () => {
-      try { resolve(JSON.parse(b || '{}')); } catch (e) { resolve({}); }
+    let done = false;
+    let timer = null;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      resolve(v);
+    };
+    timer = setTimeout(() => {
+      try { req.destroy(); } catch (e) { /* 已经断了 */ }
+      finish({});
+    }, BODY_TIMEOUT_MS);
+    req.on('data', (c) => {
+      b += c;
+      if (b.length > 1e6) {
+        try { req.destroy(); } catch (e) { /* 已经断了 */ }
+        finish({});
+      }
     });
+    req.on('end', () => {
+      try { finish(JSON.parse(b || '{}')); } catch (e) { finish({}); }
+    });
+    req.on('aborted', () => finish({}));
+    req.on('close', () => finish({}));
+    req.on('error', () => finish({}));
   });
 }
 
@@ -4488,7 +4513,9 @@ const server = http.createServer(handleReq);
 // 隧道日志刷 "http2: stream closed"，外网表现就是页面能开、点什么都没数据回来。
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
-server.requestTimeout = 0;   // 视频分片 / 长流不被默认 5 分钟超时截断
+// 注意：requestTimeout 管的是「收完客户端整个请求」的时间，不是往客户端发视频流的时间。
+// 设 0 会让一个连上却不发完请求的连接永久占住，几百个就够把服务拖死；120 秒对正常请求足够宽。
+server.requestTimeout = 120000;
 
 function banner() {
   const url = 'http://127.0.0.1:' + PORT;
@@ -4545,7 +4572,7 @@ try {
     }, handleReq);
     hs.keepAliveTimeout = 65000;
     hs.headersTimeout = 66000;
-    hs.requestTimeout = 0;
+    hs.requestTimeout = 120000;   // 同 http：只限制收请求的时间，不影响视频响应流
     hs.on('error', (e) => console.log('[https] 监听 ' + HTTPS_PORT + ' 失败：' + e.code + '，http 端口仍可用'));
     hs.listen(HTTPS_PORT, '0.0.0.0', () => {
       HTTPS_ON = true;

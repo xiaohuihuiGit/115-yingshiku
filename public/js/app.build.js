@@ -4561,8 +4561,12 @@ function drawCodeBackup(o) {
     $('#codeBackupFile').textContent = bits.filter(Boolean).join(' · ');
   }
   if ($('#codeBackupOn')) $('#codeBackupOn').checked = !!o.enabled;
+  if ($('#codeBackupSecrets')) $('#codeBackupSecrets').checked = !!o.includeSecrets;
   if ($('#codeBackupTip')) {
-    $('#codeBackupTip').textContent = o.lastMsg || '整包备份：程序、配置、115 登录态、台账一起打包上传到 115 私有目录；只应放在你自己的网盘目录。默认每天检查一次，代码或数据没变就不重复上传。';
+    const base = o.includeSecrets
+      ? '完整包：程序、运行环境、115 登录态、账号密码、邮箱授权码、隧道 token 和台账一起打包；包内是明文，只放自己的 115 目录，绝不能转发。'
+      : '普通包：程序、运行环境、台账和配置；不含 115 登录态、账号密码、邮箱授权码和隧道 token，换机要重新扫码登录。';
+    $('#codeBackupTip').textContent = base + ' 默认每天检查一次，代码或数据没变就不重复上传。';
   }
 }
 async function loadCodeBackup() {
@@ -4573,10 +4577,15 @@ async function loadCodeBackup() {
 }
 async function saveCodeBackup() {
   const want = !!$('#codeBackupOn').checked;
-  const r = await api('POST', '/api/backup/code', { action: 'save', enabled: want }).catch((e) => ({ ok: false, msg: e.message }));
+  const secrets = !!($('#codeBackupSecrets') && $('#codeBackupSecrets').checked);
+  if (secrets && !confirm('完整包会把 115 登录态、账号密码、邮箱授权码打包成明文 zip。\n只应放在你自己的 115 私有目录，不能转发。确定要包含吗？')) {
+    if ($('#codeBackupSecrets')) $('#codeBackupSecrets').checked = false;
+    return;
+  }
+  const r = await api('POST', '/api/backup/code', { action: 'save', enabled: want, includeSecrets: secrets }).catch((e) => ({ ok: false, msg: e.message }));
   if (!r || !r.ok) return toast((r && r.msg) || '保存失败');
   drawCodeBackup(r.status || {});
-  toast(want ? '整包备份已开启' : '整包备份已关闭');
+  toast(want ? ('整包备份已开启（' + (secrets ? '完整包' : '普通包') + '）') : '整包备份已关闭');
 }
 async function runCodeBackup() {
   const b = $('#codeBackupRun');

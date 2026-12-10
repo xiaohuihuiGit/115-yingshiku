@@ -29,7 +29,7 @@ const source = fs.readFileSync(SRC, 'utf8');
 if (!source.trim()) fail('源文件是空的：' + SRC);
 
 const hash = crypto.createHash('sha256').update(source).digest('hex').slice(0, 12);
-const version = '1.0.16-' + hash;
+const version = '1.0.17-' + hash;
 fs.writeFileSync(OUT, source, 'utf8');
 
 let html = fs.readFileSync(INDEX, 'utf8');

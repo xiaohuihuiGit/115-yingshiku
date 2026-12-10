@@ -627,6 +627,10 @@
         <input type="checkbox" id="codeBackupOn">
         <span>代码或数据有变化时，每天自动打包到 115</span>
       </label>
+      <label class="sec-check" for="codeBackupSecrets">
+        <input type="checkbox" id="codeBackupSecrets">
+        <span>包含登录态和密码（换机免登录；包内是明文，只放自己网盘）</span>
+      </label>
       <div class="src-add" style="margin-top:.15rem">
         <div class="row2">
           <button class="ghost sm" id="codeBackupSave">保存整包备份</button>
@@ -1214,7 +1218,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=4204dc351bfa" defer></script>
+  <script src="/js/app.build.js?v=337f679cdf85" defer></script>
 </body>
 </html>
 
