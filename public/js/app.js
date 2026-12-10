@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261210j';
+  const V = '20261210k';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -3005,6 +3005,8 @@ async function playItem(id, dir, title, opt) {
     stopSlowUI();
     $('#pSpin').classList.remove('on');
     $('#pMsg').classList.add('hide');
+    // 光收转圈不够：细条是另一个元素，漏收就会一直挂在画面上
+    { const lb = $('#pLoadBar'); if (lb) lb.classList.remove('on'); }
     // 只在第一次出画面时启动空闲计时：缓冲恢复会再触发 playing，
     // 每次都重置会让控制条一直赖着不藏。
     if (first && typeof scheduleHide === 'function') scheduleHide();

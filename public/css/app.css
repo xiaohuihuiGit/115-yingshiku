@@ -1,5 +1,5 @@
   :root{
-    --wb-css-v:20261210j;
+    --wb-css-v:20261210k;
     --bg:#131417; --card:#1b1c20; --card2:#22242a; --line:#2e3038; --line2:#262831;
     --txt:#eceef3; --sub:#9aa1ad; --accent:#4e9ff0; --accent-soft:#152a41; --accent-line:#25507d;
     --ok:#4bc98c; --ok-soft:#12301f; --warn:#e6a942; --warn-soft:#33260f; --danger:#f0736b; --danger-soft:#3a1d1c;
@@ -266,7 +266,8 @@
 .pautoskip .mini{background:rgba(255,255,255,.16);border:0;color:#fff;font-size:.76rem;padding:.22rem .55rem;border-radius:1rem;cursor:pointer}
 .pautoskip .mini:hover{background:rgba(255,255,255,.28)}
   .pstage{position:relative;background:#000;border-radius:.6rem;overflow:hidden;flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center}
-  .pstage video{width:100%;height:100%;max-height:100%;object-fit:contain;background:#000;display:block;touch-action:none}
+  /* 画面必须铺满整个舞台，靠 object-fit 自己留黑边；不能让别的行内元素把它挤窄 */
+.pstage video{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;background:#000;display:block;touch-action:none}
   /* 指针隐藏只对触屏有意义；电脑端由下面的 @media (hover:none) 才生效 */
   @media (hover:none){ .pstage.idle{cursor:none} }
   .pbig{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:4.2rem;height:4.2rem;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:1.5rem;cursor:pointer;display:none;backdrop-filter:blur(2px)}
@@ -1969,7 +1970,10 @@ html[data-theme="light"] header.stuck::before{box-shadow:0 14px 30px -22px rgba(
 }
 
 /* —— B15：播放器等首帧时，细条一直在走 —— */
-.ploadbar{display:block;position:relative;height:2px;width:min(9rem,46vw);margin:.6rem auto 0;border-radius:2px;
+/* 注意：这条细条必须绝对定位。它和 <video> 同属 .pstage（flex 行），
+   一旦参与布局就会把画面挤窄 9rem，右边空一条黑边，细条自己还会挂在画面右边缘。 */
+.ploadbar{display:block;position:absolute;left:50%;top:50%;height:2px;width:min(9rem,46vw);margin:0;
+  transform:translate(-50%,3.95rem);border-radius:2px;pointer-events:none;
   background:rgba(255,255,255,.16);overflow:hidden;opacity:0;transition:opacity .2s ease}
 .ploadbar.on{opacity:1}
 .ploadbar b{display:block;height:100%;width:38%;border-radius:2px;
