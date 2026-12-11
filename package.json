@@ -1,6 +1,6 @@
 {
   "name": "115-yingshiku",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "115 网盘 NAS 平替：低成本影音库、自动整理、容量守则自动腾空间，网页播放 + DLNA 投屏",
   "author": "小灰灰 <3050162909@qq.com> (QQ: 3050162909)",
   "main": "server.js",

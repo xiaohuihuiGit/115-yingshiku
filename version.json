@@ -1,0 +1,13 @@
+{
+  "version": "2.1.0",
+  "channel": "stable",
+  "minVersion": "",
+  "releasedAt": "2026-12-12",
+  "notes": "2.1.0：在线更新检查/下载/校验/安装；手机播放器竖屏直排设置项并固定全屏键；并发锁与更新链路收口。",
+  "size": 8293917,
+  "sha256": "40fa083043885f041ee202f7ab4fe0c1d43e69f88a19a3b662c88c73c5117919",
+  "sources": [
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.0/115-yingshiku-2.1.0.zip",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.0.zip"
+  ]
+}

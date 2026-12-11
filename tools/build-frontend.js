@@ -14,6 +14,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const SRC = path.join(ROOT, 'public', 'js', 'app.js');
 const OUT = path.join(ROOT, 'public', 'js', 'app.build.js');
 const INDEX = path.join(ROOT, 'public', 'index.html');
@@ -29,7 +30,7 @@ const source = fs.readFileSync(SRC, 'utf8');
 if (!source.trim()) fail('源文件是空的：' + SRC);
 
 const hash = crypto.createHash('sha256').update(source).digest('hex').slice(0, 12);
-const version = '2.0.0-' + hash;
+const version = String(pkg.version || '0.0.0') + '-' + hash;
 fs.writeFileSync(OUT, source, 'utf8');
 
 let html = fs.readFileSync(INDEX, 'utf8');

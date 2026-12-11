@@ -11,7 +11,7 @@
 **下载**：[最新 Windows 安装包](https://github.com/xiaohuihuiGit/115-yingshiku/releases/latest)（自动指向最新版本） ｜ 解压后双击 `启动.bat`，需要 Node.js 18+，零依赖、不用 `npm install` ｜ 全部版本见 [Releases](https://github.com/xiaohuihuiGit/115-yingshiku/releases) ｜ 英文说明见 [README.en.md](README.en.md)
 **在线看**：[网页介绍与 33 秒演示](https://xiaohuihuigit.github.io/115-yingshiku/) ｜ 不想装可以直接看 [演示视频](docs/media/demo.mp4)（真实录屏，带旁白与中文字幕）
 
-> **2.0.0 更新（2026-12-11）**：播放器支持 115 多音轨切换；网页端只显示真正能切的音轨和字幕；投屏令牌绑定片源；播放/投屏/WebDAV 断开即取消 115 上游；普通备份排除凭证。详见 [CHANGELOG](CHANGELOG.md)。
+> **2.1.0 更新（2026-12-12）**：设置里可以直接检查、下载、校验并安装更新；手机播放器改成底栏直排选集/倍速/画质/字幕/音轨，全屏键固定在右下，竖屏不会再被长音轨文案挤掉；并发锁与在线更新链路同步收口。详见 [CHANGELOG](CHANGELOG.md)。
 
 输入片名 → 自动从资源站找种子 → 115 离线下载 → 自动识别改名 → 归到影视库对应分类。
 

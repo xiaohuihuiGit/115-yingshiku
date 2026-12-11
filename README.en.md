@@ -4,7 +4,7 @@ Use your 115 cloud drive as the storage of a media library — no NAS, no Docker
 
 Search a title → find a torrent → 115 offline download → auto rename → sort into the right library folder. Streaming, posters, subtitles, DLNA casting and an automatic quota guard run on your own Windows machine.
 
-> **2.0.0 (2026-12-11)**: multi-audio switching, only playable tracks/subtitles are listed, cast tokens bound to the media URL, upstream cancellation on disconnect, and credential-free safe backups. See [CHANGELOG](CHANGELOG.md).
+> **2.1.0 (2026-12-12)**: in-app update check/download/verify/install; the mobile player now shows text controls directly and keeps the fullscreen button pinned, so long audio labels no longer push it off-screen; plus concurrency and lock hardening. See [CHANGELOG](CHANGELOG.md).
 
 ## What it does
 
