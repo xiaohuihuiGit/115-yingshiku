@@ -24,6 +24,12 @@ const SIGN_KEYS = {
   '/l.m3u8': ['pc', 'u'],
   '/s': ['u'],
 };
+const ALLOWED_PARAMS = {
+  '/d.m3u8': ['pc', 'q', '_', 'e', 'sig'],
+  '/v.m3u8': ['pc', 'e', 'sig'],
+  '/l.m3u8': ['pc', 'u', 'e', 'sig'],
+  '/s': ['u', 'e', 'sig'],
+};
 
 function cors(env) {
   const allow = (env.ALLOW || '*').trim();
@@ -96,24 +102,41 @@ function safeEqual(a, b) {
   return out === 0;
 }
 
+function parseSignedParams(url) {
+  const allowed = ALLOWED_PARAMS[url.pathname];
+  if (!allowed) return { ok: true, p: {} };
+  const p = {};
+  const seen = new Set();
+  for (const [k, v] of url.searchParams) {
+    if (seen.has(k)) return { ok: false, status: 400, msg: '重复播放参数' };
+    seen.add(k);
+    if (!allowed.includes(k)) return { ok: false, status: 400, msg: '未签名的播放参数' };
+    p[k] = v;
+  }
+  for (const k of allowed) { if (p[k] == null) p[k] = ''; }
+  return { ok: true, p };
+}
+
 async function checkAuth(request, env, url) {
   const key = String(env.EDGE_KEY || '').trim();
   if (!key) return { ok: false, status: 503, msg: 'worker 未配置 EDGE_KEY，已拒绝播放请求' };
-  if (!SIGN_KEYS[url.pathname]) return { ok: true };
+  if (!SIGN_KEYS[url.pathname]) return { ok: true, p: {} };
 
-  const e = Number(url.searchParams.get('e') || 0);
+  const parsed = parseSignedParams(url);
+  if (!parsed.ok) return { ok: false, status: parsed.status, msg: parsed.msg };
+  const p = parsed.p;
+
+  const e = Number(p.e || 0);
   const now = Math.floor(Date.now() / 1000);
   if (!Number.isInteger(e) || e < now || e > now + MAX_TTL) {
     return { ok: false, status: 401, msg: '播放链接已过期，请回影视库重新打开' };
   }
-  const sig = url.searchParams.get('sig') || '';
+  const sig = p.sig || '';
   if (!sig) return { ok: false, status: 401, msg: '缺少播放签名' };
 
-  const p = {};
-  url.searchParams.forEach((v, k) => { if (k !== 'sig') p[k] = v; });
   const want = await hmac(key, canonical(url.pathname, p));
   if (!safeEqual(sig, want)) return { ok: false, status: 403, msg: '播放签名不对' };
-  return { ok: true };
+  return { ok: true, p };
 }
 
 async function signEdge(origin, pathname, params, env, ttlSec) {
@@ -158,10 +181,11 @@ export default {
         headers: { ...c, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
       });
     }
+    const p = auth.p || {};
 
     // 秒播直连：换一张按浏览器 UA 签名的 master 列表，原样返回（地址已是绝对 CDN 链接）
     if (url.pathname === '/d.m3u8') {
-      const pc = url.searchParams.get('pc') || '';
+      const pc = p.pc || '';
       if (!/^[a-z0-9]{1,128}$/i.test(pc)) return new Response('bad pc', { status: 400, headers: c });
       try {
         const r = await fetch115('https://webapi.115.com/files/video?pickcode=' + encodeURIComponent(pc), env, null, ua);
@@ -170,7 +194,7 @@ export default {
         const m = await fetch115(j.video_url, env, null, ua);
         if (!m.ok) return new Response('播放列表 ' + m.status, { status: 502, headers: c });
         const txt = await m.text();
-        return new Response(directList(txt, j.video_url, url.searchParams.get('q') || ''), {
+        return new Response(directList(txt, j.video_url, p.q || ''), {
           headers: { ...c, 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' },
         });
       } catch (e) { return new Response('直连取流失败：' + String(e), { status: 502, headers: c }); }
@@ -178,7 +202,7 @@ export default {
 
     // 兼容代理：主播放列表 ?pc=pickcode
     if (url.pathname === '/v.m3u8') {
-      const pc = url.searchParams.get('pc') || '';
+      const pc = p.pc || '';
       if (!/^[a-z0-9]{1,128}$/i.test(pc)) return new Response('bad pc', { status: 400, headers: c });
       const r = await fetch115('https://webapi.115.com/files/video?pickcode=' + encodeURIComponent(pc), env, null, ua);
       if (!r.ok) return new Response('115 api ' + r.status, { status: 502, headers: c });
@@ -193,19 +217,19 @@ export default {
 
     // 兼容代理：子列表 ?u=<绝对地址>
     if (url.pathname === '/l.m3u8') {
-      const u = url.searchParams.get('u') || '';
+      const u = p.u || '';
       if (!is115(u)) return new Response('bad url', { status: 400, headers: c });
       const r = await fetch115(u, env, null, ua);
       if (!r.ok) return new Response('upstream ' + r.status, { status: 502, headers: c });
       const txt = await r.text();
-      return new Response(await rewrite(txt, u, url.searchParams.get('pc') || '', url.origin, env), {
+      return new Response(await rewrite(txt, u, p.pc || '', url.origin, env), {
         headers: { ...c, 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' },
       });
     }
 
     // 兼容代理：分片 ?u=<绝对地址>
     if (url.pathname === '/s') {
-      const u = url.searchParams.get('u') || '';
+      const u = p.u || '';
       if (!is115(u)) return new Response('bad url', { status: 400, headers: c });
       const r = await fetch115(u, env, request.headers.get('Range'), ua);
       const h = new Headers(c);

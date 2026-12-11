@@ -121,6 +121,42 @@ function mockFetch() {
   assert.strictEqual(r.status, 200);
   m.restore();
 
+  // 6.1) 重复 pc / u 必须拒绝，不能让校验取值和业务取值分开
+  m = mockFetch();
+  const dupPc = urlFor('/d.m3u8', { pc: 'abc' }, 600, NOW) + '&pc=B';
+  r = await worker.fetch(new Request(dupPc), env);
+  assert.strictEqual(r.status, 400);
+  assert.strictEqual(m.calls.length, 0);
+  m.restore();
+
+  m = mockFetch();
+  const dupU = urlFor('/l.m3u8', { pc: 'abc', u: 'https://cdn.115.com/master.m3u8' }, 600, NOW) + '&u=https://evil.example/x.m3u8';
+  r = await worker.fetch(new Request(dupU), env);
+  assert.strictEqual(r.status, 400);
+  assert.strictEqual(m.calls.length, 0);
+  m.restore();
+
+  // 6.2) 未签名的额外参数直接拒绝
+  m = mockFetch();
+  const unknownParam = urlFor('/d.m3u8', { pc: 'abc' }, 600, NOW) + '&x=1';
+  r = await worker.fetch(new Request(unknownParam), env);
+  assert.strictEqual(r.status, 400);
+  assert.strictEqual(m.calls.length, 0);
+  m.restore();
+
+  // 6.3) 调换重复参数顺序仍然拒绝；篡改已签名 pc 必须 403
+  m = mockFetch();
+  const swappedDup = urlFor('/d.m3u8', { pc: 'A' }, 600, NOW).replace('pc=A', 'pc=B&pc=A');
+  r = await worker.fetch(new Request(swappedDup), env);
+  assert.strictEqual(r.status, 400);
+  assert.strictEqual(m.calls.length, 0);
+
+  const tampered = urlFor('/d.m3u8', { pc: 'abc' }, 600, NOW).replace('pc=abc', 'pc=B');
+  r = await worker.fetch(new Request(tampered), env);
+  assert.strictEqual(r.status, 403);
+  assert.strictEqual(m.calls.length, 0);
+  m.restore();
+
   // 7) ping 不泄露 Cookie；没密钥时明确标记 auth missing
   r = await worker.fetch(new Request(BASE + '/ping'), { COOKIE: 'x' });
   assert.strictEqual(r.status, 200);

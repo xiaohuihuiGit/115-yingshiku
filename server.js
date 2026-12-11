@@ -22,6 +22,7 @@ const favs = require('./lib/favs');
 const ST = require('./lib/stats');
 const P = require('./lib/pack');
 const MAINT = require('./lib/maint-lock');
+const OB = require('./lib/submit-outbox');
 const subLib = require('./lib/sub');
 const HOT = require('./lib/hot');
 const DAY = require('./lib/daily');
@@ -1194,6 +1195,7 @@ async function allOfflineTasks(maxPages = 10) {
     if (arr.length < 100 || out.length >= total) break;
     await N.sleep(300);
   }
+  OB.reconcile(out);
   return out;
 }
 
@@ -1299,11 +1301,18 @@ async function autoSettle() {
   autoSettleBusy = true;
   autoSettleAt = Date.now();
   autoSettleStartedAt = autoSettleAt;
+  let lock = null;
   try {
+    lock = MAINT.enter('自动归档');
+    if (!lock) {
+      if (run === autoSettleRun) autoSettleBusy = false;
+      return;
+    }
     await autoSettleOnce();
   } catch (e) {
     console.log('[autoSettle]', e.message || e);
   } finally {
+    if (lock) lock.release();
     if (run === autoSettleRun) autoSettleBusy = false;
   }
 }

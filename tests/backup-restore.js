@@ -21,6 +21,10 @@ fs.writeFileSync(users, JSON.stringify({ admin: 'old' }), 'utf8');
 const backup = require('../lib/backup');
 const snap = backup.create();
 assert.ok(snap.name, '应创建快照');
+assert.ok(
+  !fs.existsSync(path.join(process.env.HUB115_BACKUP_DIR, snap.name, 'users.json')),
+  '本地快照不能带 users.json 密码哈希'
+);
 
 // 改台账、收藏、账号，然后只恢复快照里的业务数据
 fs.writeFileSync(lib, JSON.stringify({ items: [{ id: 'new' }], settings: {} }), 'utf8');

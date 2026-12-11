@@ -6,11 +6,14 @@ const path = require('path');
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'n115-submit-'));
 const cookie = path.join(temp, 'cookie.json');
+fs.mkdirSync(path.join(temp, 'db'), { recursive: true });
 fs.writeFileSync(cookie, JSON.stringify({ uid: 'u1', cid: 'c1', seid: 's1' }), 'utf8');
 process.env.HUB115_COOKIE_PATH = cookie;
+process.env.HUB115_DB_DIR = path.join(temp, 'db');
 
 const N = require('../lib/n115');
 const SF = require('../lib/single-flight');
+const OB = require('../lib/submit-outbox');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let addCalls = 0;
@@ -53,12 +56,14 @@ global.fetch = async (url) => {
 
     // 清掉近期记录后允许重新提交（模拟用户确认旧任务已删）
     SF._clear();
+    OB.clear();
     const fourth = await N.offlineAdd(magnet);
     assert.strictEqual(fourth.ok, true, '清掉近期记录后应允许');
     assert.strictEqual(addCalls, 2, '重新提交应再调一次');
 
     // 网络断在回程：第一次抛错，第二次应被「结果未知」拦住，不能盲目重发
     SF._clear();
+    OB.clear();
     failAdd = true;
     const bad = 'magnet:?xt=urn:btih:BAD';
     await assert.rejects(() => N.offlineAdd(bad), /network down/);
