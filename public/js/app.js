@@ -5590,15 +5590,53 @@ $('#bulkPurge').onclick = () => bulkAct('purge');
 $('#bulkDelUndo').onclick = () => bulkAct('restore');
 
 /* ---------------- 订阅更新通知 ---------------- */
+// 有新版本时也走这个小铃铛：没提示的话，铃铛只看追更就浪费了。
+function updSeenVer() { try { return localStorage.getItem('wb-upd-seen') || ''; } catch (e) { return ''; } }
+async function updNotify() {
+  if (!window.IS_OWNER) return null;   // 更新是超级管理员的事，成员看到也点不动
+  try {
+    const n = await api('GET', '/api/update/notify', null, { noRetry: true, timeoutMs: 8000 });
+    return n && n.ok ? n : null;
+  } catch (e) { return null; }
+}
+function updUnread(up) {
+  return !!(up && up.hasUpdate && up.latest && updSeenVer() !== up.latest);
+}
+function updItemHtml(up) {
+  if (!up || !up.hasUpdate) return '';
+  return `<div class="np-item upd-item ${updUnread(up) ? 'unread' : ''}" data-upd="1">
+      <div class="nt">发现新版本 ${esc(up.latest)} → 点这里去更新</div>
+      <div class="nm">${esc(up.notes || '自动下载、校验、替换，重启后生效，不动你的账号和观看记录')}</div>
+      <div class="ntime">当前 ${esc(up.current || '')}</div>
+    </div>`;
+}
+function updBindItem(list, up) {
+  const el = list.querySelector('.upd-item');
+  if (!el || !up) return;
+  el.onclick = async () => {
+    try { localStorage.setItem('wb-upd-seen', up.latest); } catch (e) { /* 忽略 */ }
+    try { UPD.autoTried = true; } catch (e) { /* 忽略 */ }   // 免得开设置时又自动查一次
+    el.classList.add('clicking');
+    await new Promise((r) => setTimeout(r, 150));
+    // 关面板但不改浏览器历史：紧接着要开设置抽屉
+    notifClose(true);
+    openSet();
+    setSec('ovw', '#updGroup');
+    setTimeout(() => { try { updCheck(true); } catch (e) { /* 忽略 */ } }, 260);
+    loadNotifications();
+  };
+}
+
 async function loadNotifications() {
   try {
-    const n = await api('GET', '/api/notifications');
-    const u = n.unread || 0;
+    const [n, up] = await Promise.all([api('GET', '/api/notifications'), updNotify()]);
+    const u = (n.unread || 0) + (updUnread(up) ? 1 : 0);
     $('#notifBtn').classList.toggle('has', u > 0);
     $('#vnNotif').textContent = u > 99 ? '99+' : u;
     const list = $('#notifList');
     if (!list) return;
-    if (!n.items.length) { list.innerHTML = '<div class="np-empty">还没有更新通知。<br>订阅的剧出了新集会在这里提醒你。</div>'; return; }
+    const upHtml = updItemHtml(up);
+    if (!n.items.length && !upHtml) { list.innerHTML = '<div class="np-empty">还没有更新通知。<br>订阅的剧出了新集会在这里提醒你。</div>'; return; }
     // 同一部剧同一集可能被反复检出，列表里只留最新一条，别刷屏
     const seen = new Set();
     const items = (n.items || []).filter((x) => {
@@ -5606,12 +5644,13 @@ async function loadNotifications() {
       if (seen.has(k)) return false;
       seen.add(k); return true;
     });
-    list.innerHTML = items.map((x) => `<div class="np-item ${x.read ? '' : 'unread'}" data-id="${esc(x.id)}">
+    list.innerHTML = upHtml + items.map((x) => `<div class="np-item ${x.read ? '' : 'unread'}" data-id="${esc(x.id)}">
       <div class="nt">${esc(x.title)} → 第 ${x.latest} 集${x.type === 'downloading' ? '（已自动下载）' : '（待你确认）'}</div>
       <div class="nm">${esc(x.foundTitle || x.msg || '')}</div>
       <div class="ntime">${agoTxt(x.at)}</div>
     </div>`).join('');
-    list.querySelectorAll('.np-item').forEach((it) => {
+    updBindItem(list, up);
+    list.querySelectorAll('.np-item[data-id]').forEach((it) => {
       it.onclick = async () => {
         if (it.dataset.busy) return;
         it.dataset.busy = '1';
@@ -5661,7 +5700,11 @@ $('#notifBtn').onclick = (e) => {
   if (on) { loadNotifications(); hubPush('notif'); }
 };
 if ($('#notifMask')) $('#notifMask').onclick = notifClose;
-$('#notifAll').onclick = async () => { await api('POST', '/api/notifications/read', {}); loadNotifications(); };
+$('#notifAll').onclick = async () => {
+  try { const up = await updNotify(); if (up && up.latest) localStorage.setItem('wb-upd-seen', up.latest); } catch (e) { /* 忽略 */ }
+  await api('POST', '/api/notifications/read', {});
+  loadNotifications();
+};
 document.addEventListener('click', (e) => {
   const p = $('#notifPanel');
   if (!p.classList.contains('on')) return;
@@ -5671,13 +5714,17 @@ document.addEventListener('click', (e) => {
 let notifLast = 0, notifInit = false;
 async function notifPoll() {
   try {
-    const n = await api('GET', '/api/notifications');
-    const u = n.unread || 0;
+    const [n, up] = await Promise.all([api('GET', '/api/notifications'), updNotify()]);
+    const u = (n.unread || 0) + (updUnread(up) ? 1 : 0);
     $('#notifBtn').classList.toggle('has', u > 0);
     $('#vnNotif').textContent = u > 99 ? '99+' : u;
     if (notifInit && u > notifLast && 'Notification' in window && Notification.permission === 'granted') {
-      const top = (n.items || [])[0];
-      if (top) new Notification('115 影视库助手', { body: `${top.title} 更新到第 ${top.latest} 集` });
+      // 有新版本时优先报版本，别让追更消息把更新提示盖住
+      if (updUnread(up)) new Notification('115 影视库助手有新版本', { body: '发现 ' + up.latest + '，点铃铛就能去更新' });
+      else {
+        const top = (n.items || [])[0];
+        if (top) new Notification('115 影视库助手', { body: `${top.title} 更新到第 ${top.latest} 集` });
+      }
     }
     notifLast = u;
     notifInit = true;

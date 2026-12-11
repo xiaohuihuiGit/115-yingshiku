@@ -137,6 +137,20 @@ async function main() {
   assert.ok(fs.existsSync(path.join(ROOT, '_update_backup', path.basename(ap.backupDir), 'server.js')), '旧文件要留备份');
   console.log('覆盖与备份 PASS');
 
+  // ---------- 铃铛提示：只读缓存，不发网络请求 ----------
+  const stTmp = path.join(DIR, 'state.json');
+  const stNow = JSON.parse(fs.readFileSync(stTmp, 'utf8'));
+  stNow.checkedAt = Date.now();
+  stNow.manifest.version = '9.9.9';
+  fs.writeFileSync(stTmp, JSON.stringify(stNow), 'utf8');
+  const nt = U.notifyState();
+  assert.strictEqual(nt.hasUpdate, true, '缓存里是新版本时铃铛要提示');
+  assert.strictEqual(nt.latest, '9.9.9');
+  stNow.manifest.version = '2.0.0';
+  fs.writeFileSync(stTmp, JSON.stringify(stNow), 'utf8');
+  assert.strictEqual(U.notifyState().hasUpdate, false, '版本一样时铃铛不该提示');
+  console.log('铃铛提示 PASS');
+
   console.log('update PASS');
 }
 
