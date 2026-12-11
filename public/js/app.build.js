@@ -5895,6 +5895,12 @@ function updPaint(s) {
     st.textContent = '正在解压校验…';
     return;
   }
+  if (p.phase === 'error') {
+    st.textContent = '下载失败';
+    if (go) { go.style.display = ''; go.textContent = '重试下载'; go.dataset.mode = 'download'; }
+    if (tip) tip.textContent = (p.msg ? p.msg + '　' : '') + '点“重试下载”再来一次。';
+    return;
+  }
   if (s && s.canApply && s.latest) {
     st.textContent = '新版本 ' + s.latest + ' 已就绪';
     if (go) { go.style.display = ''; go.textContent = '立即重启并更新'; go.dataset.mode = 'apply'; }
@@ -5947,6 +5953,8 @@ async function updCheck(force) {
   }
   UPD.latest = r.latest || '';
   updPaint({ current: r.current, latest: r.latest, notes: r.notes, size: r.size, canApply: false, error: '' });
+  // 检查结果只有“版本号”，装没装好要看 state（包已下载完时这里要变成“立即重启并更新”）
+  updPoll().catch(() => {});
   return r;
 }
 
@@ -5984,7 +5992,7 @@ async function updApply() {
       if (v && v.ok && v.version && before && v.version !== before) { clearInterval(wait); location.reload(); return; }
       if (v && v.ok && v.version && !before && n > 4) { clearInterval(wait); location.reload(); return; }
     } catch (e) { /* 重启中连不上是正常的 */ }
-    if (n > 40) { clearInterval(wait); if (st) st.textContent = '已更新，请手动刷新页面'; }
+    if (n > 100) { clearInterval(wait); if (st) st.textContent = '已更新，请手动刷新页面'; }
   }, 1500);
 }
 
