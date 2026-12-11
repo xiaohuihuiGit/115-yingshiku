@@ -9,6 +9,9 @@ const os = require('os');
 const { URL } = require('url');
 
 const N = require('./lib/n115');
+const DAVCACHE = require('./lib/dav-cache');
+const DAVDIRS = require('./lib/dav-dirs');
+const { directList } = require('./lib/hls-direct');
 const S = require('./lib/search');
 const WC = require('./lib/workcard');
 const C = require('./lib/classify');
@@ -628,56 +631,7 @@ function warmPlaylist(url, pc) {
 }
 
 // 秒播直连列表：把 115 给的 master 列表原样交还浏览器，但地址保留成绝对 CDN 链接。
-// 115 的 CDN 签名绑定 UA，服务端用「浏览器的 UA」去换列表，浏览器再用自己的 UA 直连 CDN，
-// 分片就完全绕开本机 / Cloudflare 隧道（国内直连，实测 3.8MB 分片 1.1 秒）。
-//
-// 画质默认给「最高」：以前这里默认删掉 4K 档，手机上永远只能看 3Mbps 的 1080P 转码流，
-// 用户对比客户端原画就觉得糊。现在只有显式 q=low（省流量）才降档。
-// 音轨也不再删：115 的多声道 / 杜比音轨以前被整条丢掉，网页端连「有没有」都看不出来。
-// 全部保留，但只把立体声设为 DEFAULT/AUTOSELECT，避免安卓原生播放器自动选到不兼容音轨。
-function directList(txt, baseUrl, q) {
-  const base = new URL(baseUrl);
-  const abs = (s) => { try { return new URL(s, base).href; } catch (e) { return s; } };
-  const lines = txt.split('\n');
-  const idxOf = (re) => lines.map((l, i) => (/^#/.test(l.trim()) && re.test(l) ? i : -1)).filter((i) => i >= 0);
-  const audioIdx = idxOf(/#EXT-X-MEDIA.*TYPE=AUDIO/);
-  const stereoIdx = audioIdx.filter((i) => /stereo|AAC2\.0/i.test(lines[i]));
-  // 没有立体声时，至少留一条默认音轨，否则 AUDIO= 指向空组，原生播放器会直接不播
-  const preferAudio = new Set(stereoIdx.length ? stereoIdx : (audioIdx.length ? [audioIdx[0]] : []));
-  const streamIdx = idxOf(/#EXT-X-STREAM-INF/);
-  const hiIdx = streamIdx.filter((i) => /RESOLUTION=3840|BANDWIDTH=7500000|NAME="BD"|4k/i.test(lines[i]));
-  // q=low 去掉 4K（省流量）；q=max 只留 4K（用户要锁最高画质）。
-  // 只有 4K 一档时不做任何过滤，不能把列表删空。
-  const hasChoice = hiIdx.length > 0 && hiIdx.length < streamIdx.length;
-  const dropHi = q === 'low' && hasChoice;
-  const dropLow = q === 'max' && hasChoice;
-  const out = [];
-  let skipNext = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const s = line.trim();
-    if (skipNext) { skipNext = false; continue; }
-    if (audioIdx.includes(i)) {
-      let t = s.replace(/URI="([^"]+)"/, (m0, uri) => `URI="${abs(uri)}"`);
-      if (preferAudio.has(i)) {
-        t = t.replace(/DEFAULT=NO/, 'DEFAULT=YES').replace(/AUTOSELECT=NO/, 'AUTOSELECT=YES');
-      } else if (/AUTOSELECT=YES/.test(t)) {
-        // 多声道音轨保留但不自动选中：安卓自动挑中 AC3/EAC3 会直接没声音
-        t = t.replace(/DEFAULT=YES/, 'DEFAULT=NO').replace(/AUTOSELECT=YES/, 'AUTOSELECT=NO');
-      }
-      out.push(t);
-      continue;
-    }
-    if (s.startsWith('#EXT-X-STREAM-INF')) {
-      if ((dropHi && hiIdx.includes(i)) || (dropLow && !hiIdx.includes(i))) { skipNext = true; continue; }
-      out.push(line);
-      continue;
-    }
-    if (s && !s.startsWith('#')) { out.push(abs(s)); continue; }
-    out.push(line);
-  }
-  return out.join('\n');
-}
+// 具体改写逻辑在 lib/hls-direct.js，STRM / 爆米花链路也复用同一份。
 
 // 文件夹里挑出可播的视频，并按集数排序（第 1 集在最前，广告片排最后）
 const isVidName = (n) => /\.(mp4|mkv|ts|m2ts|avi|mov|wmv|flv|webm|rmvb)$/i.test(String(n || ''));
@@ -723,7 +677,21 @@ async function deepVideos(cid, budget = 6) {
     if (!cur || seen.has(cur)) continue;
     seen.add(cur);
     left -= 1;
-    const rows = await N.listAll(cur, { urgent: true, gap: 120 }).catch(() => []);
+    let rows;
+    try {
+      rows = await N.listAll(cur, { urgent: true, gap: 120 });
+    } catch (e) {
+      const cachedDir = DAVDIRS.get({ id: cur, isDir: true });
+      const cachedPick = DAVCACHE.list({ id: cur, isDir: true });
+      const use = cachedDir.length ? cachedDir : cachedPick;
+      if (!use.length) throw e;
+      rows = use.map((f) => ({
+        fid: 'cached',
+        n: String(f.name || ''),
+        pc: String(f.pc || ''),
+        s: Number(f.size) || 100 * 1024 * 1024,
+      }));
+    }
     const direct = pickEpisodes(rows);
     if (direct.length) return direct;
     // 整盘镜像兜底：交给 115 试一次在线转码，能放就赚了
@@ -740,6 +708,15 @@ async function deepVideos(cid, budget = 6) {
   return iso ? [iso] : [];
 }
 
+// 115 的 files 接口被 WAF 拦时会返回 HTML，不是「片子没了」。
+function friendlyN115(e) {
+  const s = String((e && e.message) || e || '');
+  if (/405|<!doctype|Unexpected token '<'|接口繁忙|限流/i.test(s)) {
+    return '115 网盘接口暂时被限流了（405），不是片子被删；等几分钟再点重试，别连续刷新';
+  }
+  return s || '播放地址暂时取不到';
+}
+
 // 条目可能是文件（fid）也可能是文件夹（cid）：文件夹就进去挑第一集
 async function resolvePlayTarget(id, dirHint, nameHint) {
   const key = String(id);
@@ -750,6 +727,7 @@ async function resolvePlayTarget(id, dirHint, nameHint) {
   // 旧逻辑为了找一个文件，会把每个分类目录整页整页列一遍（每页排队 900ms + 再等 450ms），
   // 后台刮削在跑时实测要 7~45 秒才返回。现在只列「这一个条目」自己那层目录。
   const cached = ((LIVE.cache && LIVE.cache.items) || []).find((x) => String(x.id) === key);
+  let directError = null;
   if (cached) {
     try {
       // 单文件：pickcode 就能直接播，一次 115 请求都不用发
@@ -775,19 +753,21 @@ async function resolvePlayTarget(id, dirHint, nameHint) {
           return out;
         }
       }
-    } catch (e) { /* 直接定位不成功就回退到旧的按分类查找 */ }
+    } catch (e) { directError = e; /* 直接定位不成功就回退到旧的按分类查找 */ }
   }
 
   // 兜底：影视库缓存里没有这个条目时，才按分类目录逐个找
-  const ph = await playhouse();
+  let ph;
+  try { ph = await playhouse(); } catch (e) { throw new Error(friendlyN115(directError || e)); }
   const dirs = (ph && ph.dirs) || {};
   const order = [];
   if (dirHint && dirs[dirHint]) order.push(dirHint);
   Object.keys(dirs).forEach((d) => { if (!order.includes(d)) order.push(d); });
   if (!order.length) throw new Error('还没找到「影视库」的分类目录');
 
+  let lastN115 = null;
   for (const d of order) {
-    const rows = await N.listAll(dirs[d], { urgent: true, gap: 150 }).catch(() => []);
+    const rows = await N.listAll(dirs[d], { urgent: true, gap: 150 }).catch((e) => { lastN115 = e; return []; });
     const it = rows.find((x) => String(x.fid || x.cid) === key);
     if (!it) continue;
     let target = it;
@@ -809,6 +789,7 @@ async function resolvePlayTarget(id, dirHint, nameHint) {
     PLAY_CACHE.set(key, out);
     return out;
   }
+  if (directError || lastN115) throw new Error(friendlyN115(directError || lastN115));
   throw new Error('在影视库里没找到这个条目，刷新一下再试');
 }
 
@@ -4827,6 +4808,27 @@ setInterval(() => {
   if (liveAge() > LIVE_TTL) refreshLive().catch(() => {});
 }, 2 * 60 * 1000);
 
+// 爆米花/WebDAV 不会打开网页，不能只靠「有人访问页面」才刷新真实库。
+// 每天凌晨 4 点后自动重扫一次，让新入库、手动整理、4K 原盘和剧集都进 /strm。
+let liveScanDay = '';
+function liveDailyScan() {
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (liveScanDay === day) return;
+  if (now.getHours() < 4) return;
+  if (LIVE.building || (ST.snapshot && ST.snapshot().building)) return;
+  liveScanDay = day;
+  console.log('[影视库] 每日自动扫描开始', day);
+  refreshLive()
+    .then(() => console.log('[影视库] 每日自动扫描完成', day))
+    .catch((e) => {
+      liveScanDay = '';
+      console.log('[影视库] 每日自动扫描失败', e.message);
+    });
+}
+setTimeout(liveDailyScan, 3 * 60 * 1000);
+setInterval(liveDailyScan, 10 * 60 * 1000).unref();
+
 // ---------- 订阅追更 ----------
 // 真正的检查间隔由设置里的 subIntervalH 控制，这里只是每 20 分钟来问一次
 function subAuto() {
@@ -4874,14 +4876,21 @@ function dailyAuto() {
     dailyDay = day;
     console.log('[每日] 续跑未完成批次', day);
     dailyRun({ resume: true })
-      .then((r) => console.log('[每日] 续跑完成：', r.ok ? `本批共 ${r.added.length} 项，累计 ${(r.totalSize / 1024 ** 3).toFixed(1)}GB` : r.msg))
+      .then((r) => {
+        console.log('[每日] 续跑完成：', r.ok ? `本批共 ${r.added.length} 项，累计 ${(r.totalSize / 1024 ** 3).toFixed(1)}GB` : r.msg);
+        // 每日推荐刚转存/归档完，延迟刷新一次真实库，/strm 马上能扫到新片。
+        if (r.ok) markLiveDirty(5000);
+      })
       .catch((e) => console.log('[每日] 续跑失败', e.message));
     return;
   }
   dailyDay = day;
   console.log('[每日] 开始执行', day);
   dailyRun()
-    .then((r) => console.log('[每日] 完成：', r.ok ? `转入 ${r.added.length} 项，清理 ${(r.purged || []).filter((x) => x.ok).length} 项` : r.msg))
+    .then((r) => {
+      console.log('[每日] 完成：', r.ok ? `转入 ${r.added.length} 项，清理 ${(r.purged || []).filter((x) => x.ok).length} 项` : r.msg);
+      if (r.ok) markLiveDirty(5000);
+    })
     .catch((e) => console.log('[每日] 失败', e.message));
 }
 setInterval(() => { dailyAuto(); }, 10 * 60 * 1000);
