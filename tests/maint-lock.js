@@ -11,6 +11,9 @@ const { spawn } = require('child_process');
 // 子进程要沿用父进程指定的同一个锁文件，不能各自再算一个，否则等于各抢各的。
 const TMP = path.join(os.tmpdir(), 'hub115-maint-lock-' + process.pid + '-' + Date.now() + '.json');
 if (!process.env.HUB115_MAINT_LOCK_FILE) process.env.HUB115_MAINT_LOCK_FILE = TMP;
+// 心跳和超时调小，才测得出“续租有效”和“心跳停了能回收”，不然要等两分钟。
+if (!process.env.HUB115_MAINT_LOCK_HB_MS) process.env.HUB115_MAINT_LOCK_HB_MS = '200';
+if (!process.env.HUB115_MAINT_LOCK_STALE_MS) process.env.HUB115_MAINT_LOCK_STALE_MS = '1500';
 
 if (process.argv.includes('--child')) {
   runChild();
@@ -129,12 +132,18 @@ async function runMain() {
   assert.strictEqual(L.pidAlive(0), false);
   assert.strictEqual(L.pidAlive(-1), false);
 
-  // 活着的别人：锁不能被抢
+  // 活着的别人 + 心跳是新的：锁不能被抢
   const sleeper = spawn(process.execPath, ['-e', 'setTimeout(function(){}, 60000)'], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 250));
-  writeLockFile({ id: 'alive-token', pid: sleeper.pid, host: os.hostname(), label: '别人的归档', at: Date.now() }, 60 * 1000);
-  assert.strictEqual(L.enter('容量清理'), null, '持锁进程还活着时不能抢锁');
+  writeLockFile({ id: 'alive-token', pid: sleeper.pid, host: os.hostname(), label: '别人的归档', at: Date.now() }, 0);
+  assert.strictEqual(L.enter('容量清理'), null, '持锁进程还活着且心跳是新的时不能抢锁');
   assert.ok(L.inspect(), '锁文件应仍然存在');
+
+  // 活着的别人但心跳早停了：说明卡死或 PID 被复用，允许回收
+  writeLockFile({ id: 'frozen-token', pid: sleeper.pid, host: os.hostname(), label: '卡死的归档', at: Date.now() - 5000 }, 5000);
+  const revived = L.enter('容量清理');
+  assert.ok(revived, '进程还活着但心跳停了，应能回收（纯时间兜底 12 小时的做法已去掉）');
+  revived.release();
   try { sleeper.kill(); } catch (e) { /* 忽略 */ }
 
   // ---------- 三、死锁能回收 ----------
@@ -159,6 +168,34 @@ async function runMain() {
   // 刚写下去、还没写完的锁（2 秒内）不许抢
   fs.writeFileSync(TMP, '', 'utf8');
   assert.strictEqual(L.enter('容量清理'), null, '刚创建的空锁文件不能立刻被抢，可能是别人正在写');
+  fs.rmSync(TMP, { force: true });
+
+  // ---------- 四之二、持有期间心跳确实在续租 ----------
+  const hb = L.enter('心跳测试');
+  assert.ok(hb);
+  const t0 = L.__test.statLock().mtimeMs;
+  await new Promise((r) => setTimeout(r, 700)); // HB_MS=200，至少续租两次
+  const t1 = L.__test.statLock().mtimeMs;
+  assert.ok(t1 > t0 + 200, '持锁期间应持续 touch 锁文件当心跳，实际只走了 ' + Math.round(t1 - t0) + 'ms');
+  hb.release();
+
+  // ---------- 四之三、回收时撞上新锁必须放回去 ----------
+  // 场景：我们读到一把死锁 → 别人把它清掉并建了新锁 → 我们这时才去搬。
+  writeLockFile({ id: 'stale-A', pid: 999999, host: os.hostname(), label: '死锁A', at: Date.now() - 60000 }, 60000);
+  const entryA = L.__test.statLock();
+  writeLockFile({ id: 'fresh-B', pid: process.pid, host: os.hostname(), label: '新锁B', at: Date.now() }, 0);
+  const stole = L.__test.steal(entryA);
+  assert.strictEqual(stole, false, '要搬的不是原来那把，必须放弃这轮回收');
+  assert.strictEqual(L.inspect().id, 'fresh-B', '别人刚建的新锁必须留在原位，不能被搬走');
+  fs.rmSync(TMP, { force: true });
+
+  // ---------- 四之四、旧持有者延迟释放不能删掉新锁 ----------
+  const slow = L.enter('慢任务');
+  assert.ok(slow);
+  fs.writeFileSync(TMP, JSON.stringify({ id: 'new-owner', pid: 4242, host: os.hostname(), label: '后来者', at: Date.now() }), 'utf8');
+  slow.release();
+  assert.ok(fs.existsSync(TMP), '旧持有者释放时不能删掉别人新建的锁');
+  assert.strictEqual(L.inspect().id, 'new-owner', '锁文件里仍是后来者的那把');
   fs.rmSync(TMP, { force: true });
 
   // ---------- 五、四个独立进程同时抢，只能有一个成功 ----------

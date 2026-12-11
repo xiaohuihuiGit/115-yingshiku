@@ -11,6 +11,10 @@ if (!process.env.HUB115_DB_DIR) {
   process.env.HUB115_DB_DIR = path.join(tmp, 'db');
 }
 fs.mkdirSync(process.env.HUB115_DB_DIR, { recursive: true });
+// 测试里把等锁时间调短，不然“拿不到锁”这一条要等两秒
+if (!process.env.HUB115_OUTBOX_LOCK_MS) process.env.HUB115_OUTBOX_LOCK_MS = '400';
+// 锁路径按约定自己算，这样同一份测试也能拿去跑老版本做对照
+const LOCKFILE = path.join(process.env.HUB115_DB_DIR, 'submit-outbox.json.lock');
 
 const OB = require('../lib/submit-outbox');
 
@@ -67,6 +71,51 @@ assert.ok(!left2.some((x) => x.key === key2), '任务列表只回 hash 时，也
 const s = OB.stats();
 assert.ok(s.total >= 2 && s.submitted >= 1 && s.failed >= 1, '统计应反映各状态条数：' + JSON.stringify(s));
 
+// ---------- 拿不到锁时不能写主文件 ----------
+function lockedWriteTest() {
+  OB.clear();
+  OB.record('base-1', 'magnet:?xt=base', 'offline'); // 先有主文件
+  const before = fs.readFileSync(OB.FILE, 'utf8');
+  const beforeMtime = fs.statSync(OB.FILE).mtimeMs;
+
+  // 假装另一个进程正拿锁不放
+  fs.writeFileSync(LOCKFILE, JSON.stringify({ id: 'other-owner', pid: 424242, at: Date.now() }), { flag: 'wx' });
+  try {
+    const t0 = Date.now();
+    OB.record('locked-1', 'magnet:?xt=locked', 'offline');
+    const cost = Date.now() - t0;
+    assert.ok(cost >= 200, '拿不到锁应当等一会儿再放弃，实际只等了 ' + cost + 'ms');
+    assert.strictEqual(fs.readFileSync(OB.FILE, 'utf8'), before, '没拿到锁就绝不该改主文件');
+    assert.strictEqual(fs.statSync(OB.FILE).mtimeMs, beforeMtime, '主文件修改时间也不该变');
+    const seen = OB.pending().map((x) => x.key);
+    assert.ok(seen.indexOf('locked-1') >= 0, '拿不到锁的记录应写进自己的分片，读取时能看见，实际：' + JSON.stringify(seen));
+    const shard = path.join(process.env.HUB115_DB_DIR, 'submit-outbox.' + process.pid + '.json');
+    assert.ok(fs.existsSync(shard), '应生成自己 pid 的分片文件');
+  } finally {
+    try { fs.rmSync(LOCKFILE, { force: true }); } catch (e) { /* 忽略 */ }
+  }
+
+  // 锁放开后，下一次写入应把分片合并进主文件
+  OB.record('base-2', 'magnet:?xt=base2', 'offline');
+  const merged = JSON.parse(fs.readFileSync(OB.FILE, 'utf8')).items.map((x) => x.key);
+  assert.ok(merged.indexOf('locked-1') >= 0, '合并后主文件应包含之前分片里的记录：' + JSON.stringify(merged));
+  assert.ok(merged.indexOf('base-1') >= 0 && merged.indexOf('base-2') >= 0, '主文件原有记录不能丢：' + JSON.stringify(merged));
+  console.log('outbox 未持锁不写主文件 PASS');
+}
+
+// ---------- 旧持有者释放不能删掉新锁 ----------
+function unlockGuardTest() {
+  OB.clear();
+  const mine = OB.__test.tryLock(200);
+  assert.ok(mine, '应当能创建锁');
+  fs.writeFileSync(LOCKFILE, JSON.stringify({ id: 'later-owner', pid: 999, at: Date.now() }), 'utf8');
+  OB.__test.unlock(mine);
+  assert.ok(fs.existsSync(LOCKFILE), '释放时发现锁不是自己的，不能删');
+  assert.strictEqual(JSON.parse(fs.readFileSync(LOCKFILE, 'utf8')).id, 'later-owner', '锁里应仍是后来者的 id');
+  fs.rmSync(LOCKFILE, { force: true });
+  console.log('outbox 释放校验 owner PASS');
+}
+
 // ---------- 三个进程同时各记一条，不能互相覆盖 ----------
 async function multiProcess() {
   OB.clear();
@@ -81,13 +130,21 @@ async function multiProcess() {
     p.stderr.on('data', (d) => { err += d.toString(); });
     p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('子进程失败 ' + code + ' ' + err))));
   })));
-  const db = JSON.parse(fs.readFileSync(OB.FILE, 'utf8'));
-  const got = db.items.map((x) => x.key).sort();
-  assert.deepStrictEqual(got, keys.slice().sort(), '三个进程同时记录，三条都不该丢，实际：' + JSON.stringify(got));
+
+  // 主文件可能还没合并，写在分片里的也要能读到
+  const seen = OB.pending().map((x) => x.key).sort();
+  assert.deepStrictEqual(seen, keys.slice().sort(), '三个进程同时记录，三条都不该丢，实际：' + JSON.stringify(seen));
+
+  // 再触发一次写入，把分片合并进主文件
+  OB.record('k-4', 'magnet:?xt=k-4', 'offline');
+  const merged = JSON.parse(fs.readFileSync(OB.FILE, 'utf8')).items.map((x) => x.key).sort();
+  assert.deepStrictEqual(merged, keys.concat(['k-4']).sort(), '合并进主文件后四条都要在，实际：' + JSON.stringify(merged));
   console.log('submit-outbox PASS（含 3 进程并发写入不丢）');
   fs.rmSync(path.dirname(process.env.HUB115_DB_DIR), { recursive: true, force: true });
 }
 
+lockedWriteTest();
+unlockGuardTest();
 multiProcess().catch((e) => {
   console.error(e && e.stack || e);
   process.exitCode = 1;
