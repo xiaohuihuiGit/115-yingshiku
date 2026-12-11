@@ -794,15 +794,17 @@ function paintMeAccount() {
   }
   const edit = $('#meEditProfile');
   if (edit) edit.style.display = (ME_ROLE && ME_ROLE !== 'guest') ? '' : 'none';
-  // 「切换账号」和「退出登录」都是跳登录页，摆两个等于重复；只留一个入口：
-  // 没登录叫「登录」，登录后叫「切换 / 退出账号」，退出动作放在登录页里。
+  // 不再单独做「切换账号」：没登录叫「登录」，登录后直接叫「退出登录」。
+  // 退出后回到登录页，用户自然就能换另一个账号。
   const logged = !!ME_ROLE && ME_ROLE !== 'guest';
   const loginBtn = $('#meLogin');
   if (loginBtn) {
     const lb = loginBtn.querySelector('b');
-    if (lb) lb.textContent = logged ? '切换 / 退出账号' : '登录';
+    if (lb) lb.textContent = logged ? '退出登录' : '登录';
     const le = loginBtn.querySelector('em');
-    if (le) le.textContent = logged ? '换个人看，或退出这台设备的登录' : '登录后观看记录跟着账号走';
+    if (le) le.textContent = logged ? '退出后可以用另一个账号登录' : '登录后观看记录跟着账号走';
+    const mi = loginBtn.querySelector('.mi');
+    if (mi) mi.textContent = logged ? '↩' : '👤';
   }
   if (av) {
     if (ME_AVATAR && /^data:image\//i.test(ME_AVATAR)) {
@@ -11330,8 +11332,15 @@ $('#meQueue').onclick = () => {
   setTimeout(() => { const el = $('#card-queue'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120);
 };
 $('#meSecurity').onclick = () => { openSet(); setSec('acct'); };
-// 登录 / 切换账号：走独立登录页，登录后回到原来这一页
-$('#meLogin').onclick = () => {
+// 登录：没登录去登录页；已登录直接退出，退出后就能换账号
+$('#meLogin').onclick = async () => {
+  const logged = !!ME_ROLE && ME_ROLE !== 'guest';
+  if (logged) {
+    if (!confirm('退出登录？退出后可以用另一个账号登录。')) return;
+    await api('POST', '/api/auth/logout').catch(() => {});
+    location.href = '/login.html';
+    return;
+  }
   const next = '/#view=me';
   location.href = '/login.html?next=' + encodeURIComponent(next);
 };
@@ -11339,13 +11348,6 @@ $('#meLogin').onclick = () => {
 $('#meAccounts').onclick = () => {
   openSet();
   setSec('acct', '#secUsers');
-};
-// 退出登录的按钮已并进「切换 / 退出账号」，入口在登录页底部；旧 id 仍兼容，不存在就跳过
-const logoutBtn2 = $('#meLogout2');
-if (logoutBtn2) logoutBtn2.onclick = async () => {
-  if (!confirm('退出登录？下次要用手机号和密码重新登录。')) return;
-  await api('POST', '/api/auth/logout').catch(() => {});
-  location.href = '/login.html';
 };
 // 「每日热门」「追更」的设置卡本身在找片/追更页，这里给个直达按钮，省得找不到
 $('#meDailySet').onclick = () => {

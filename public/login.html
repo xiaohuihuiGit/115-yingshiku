@@ -16,47 +16,79 @@
     --accent:#185fa5; --accent-soft:#e6f1fb; --danger:#a32d2d; --danger-soft:#fcebeb;
   }
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--txt);
-       font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;padding:1.4rem}
-  .box{width:100%;max-width:22rem;background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:1.5rem 1.4rem 1.3rem;box-shadow:0 18px 50px rgba(0,0,0,.28)}
+  body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+       background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+       padding:max(1rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left))}
+  .box{margin:auto 0;width:100%;max-width:22rem;background:var(--card);border:1px solid var(--line);border-radius:1rem;
+       padding:1.5rem 1.4rem 1.3rem;box-shadow:0 18px 50px rgba(0,0,0,.28)}
   h1{font-size:1.15rem;margin:0 0 .3rem;font-weight:600}
-  .sub{color:var(--sub);font-size:.84rem;margin-bottom:1.2rem;line-height:1.6}
+  .sub{color:var(--sub);font-size:.84rem;margin-bottom:1.1rem;line-height:1.6}
+  .field{margin-bottom:.8rem}
   input{width:100%;padding:.8rem .9rem;border:1px solid var(--line);border-radius:.6rem;background:var(--bg);color:var(--txt);
         font-size:1.05rem;outline:none;font-family:inherit;letter-spacing:.15em;text-align:center}
   input:focus{border-color:var(--accent)}
   /* 浮动标签：字段名常驻框内上方，输入后不消失 */
   .fl{position:relative;display:block}
-  .fl>input{padding:1.34rem .9rem .46rem;font-size:1.02rem;line-height:1.3;letter-spacing:normal;text-align:left}
+  .fl>input{padding:1.34rem 3.15rem .46rem .9rem;font-size:1.02rem;line-height:1.3;letter-spacing:normal;text-align:left}
   .fl>label{position:absolute;left:.95rem;top:.92rem;color:var(--sub);font-size:1.02rem;pointer-events:none;
-            max-width:calc(100% - 1.8rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+            max-width:calc(100% - 4rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
             transform-origin:left center;transition:transform .15s ease,color .15s ease}
   .fl>input:focus+label,.fl>input:not(:placeholder-shown)+label{transform:translateY(-.54rem) scale(.72);color:var(--accent)}
-  button{width:100%;margin-top:.7rem;padding:.8rem;border:0;border-radius:.6rem;background:var(--accent);color:#fff;font-size:.98rem;cursor:pointer;font-family:inherit}
+  .eye{position:absolute;right:.3rem;top:50%;transform:translateY(-50%);width:2.75rem;height:2.75rem;margin:0;padding:0;
+       border:0;border-radius:.55rem;background:transparent;color:var(--sub);display:grid;place-items:center;cursor:pointer}
+  .eye:hover{color:var(--txt);background:var(--line)}
+  .eye:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .eye svg{width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .eye .off{display:none}
+  .eye.on .on{display:none}
+  .eye.on .off{display:block}
+  .hint{color:var(--sub);font-size:.75rem;line-height:1.55;margin:.35rem .1rem 0}
+  button[type="submit"]{width:100%;min-height:3rem;margin-top:.9rem;padding:.8rem;border:0;border-radius:.6rem;
+       background:var(--accent);color:#fff;font-size:1rem;font-weight:600;cursor:pointer;font-family:inherit}
   button:disabled{opacity:.55}
-  .err{color:var(--danger);background:var(--danger-soft);border-radius:.5rem;padding:.5rem .7rem;font-size:.84rem;margin-top:.75rem;display:none}
+  .err{color:var(--danger);background:var(--danger-soft);border-radius:.5rem;padding:.55rem .7rem;font-size:.84rem;line-height:1.5;margin-top:.75rem;display:none}
   .err.on{display:block}
+  .apply{display:flex;align-items:center;justify-content:center;width:100%;min-height:2.9rem;margin-top:.8rem;
+         border:1px solid var(--line);border-radius:.6rem;background:var(--accent-soft);color:var(--accent);
+         font-size:.94rem;font-weight:600;text-decoration:none}
+  .apply:active{transform:scale(.99)}
   .tip{color:var(--sub);font-size:.76rem;line-height:1.7;margin-top:1rem;border-top:1px solid var(--line);padding-top:.8rem}
   .author-foot{color:var(--sub);font-size:.74rem;line-height:1.7;text-align:center;margin-top:.9rem}
+  @media (max-width:380px){
+    body{padding-left:.85rem;padding-right:.85rem}
+    .box{padding:1.25rem 1.05rem 1.1rem;border-radius:.85rem}
+    h1{font-size:1.08rem}
+    .sub{font-size:.8rem}
+  }
+  @media (max-height:640px){.box{margin:0 auto}}
 </style>
 </head>
 <body>
-<form class="box" id="f">
+<form class="box" id="f" novalidate>
   <h1>115 影视库助手</h1>
   <div class="sub">用你的账号登录；管理员也可以直接用访问密码（手机号留空）。</div>
-  <div class="fl" style="margin-bottom:.5rem">
-    <input type="tel" id="u" inputmode="tel" autocomplete="username" placeholder=" ">
-    <label for="u">手机号</label>
+  <div class="field">
+    <div class="fl">
+      <input type="tel" id="u" inputmode="numeric" maxlength="11" pattern="[0-9]*" autocomplete="username" placeholder=" " aria-describedby="uHint">
+      <label for="u">手机号</label>
+    </div>
+    <div class="hint" id="uHint">11 位手机号；管理员登录可以留空</div>
   </div>
-  <div class="fl">
-    <input type="password" id="p" autocomplete="current-password" placeholder=" " autofocus>
-    <label for="p">密码</label>
+  <div class="field">
+    <div class="fl">
+      <input type="password" id="p" autocomplete="current-password" placeholder=" " autofocus aria-describedby="pHint">
+      <label for="p">密码</label>
+      <button type="button" class="eye" id="pEye" aria-label="显示密码" aria-pressed="false">
+        <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18"/><path d="M10.6 5.2A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a18.4 18.4 0 0 1-3.1 4.1"/><path d="M6.2 6.3C3.5 8 2 12 2 12s3.5 7 10 7c2 0 3.8-.7 5.3-1.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+      </button>
+    </div>
+    <div class="hint" id="pHint">普通账号至少 8 位，含字母和数字；管理员填访问密码</div>
   </div>
   <button id="go" type="submit">进入</button>
-  <div class="err" id="err"></div>
-  <div class="tip">没有账号？<a href="/register.html" style="color:var(--accent)">申请一个</a>（需要管理员审批）。<br>管理员密码是在这台电脑的「⚙ 设置 → 远程访问」里设置的。</div>
-  <div class="tip" id="loRow" style="display:none;border-top:0;padding-top:.4rem;margin-top:.2rem">
-    现在是 <b id="loName"></b>，<a href="#" id="lo" style="color:var(--danger)">退出当前账号</a>
-  </div>
+  <div class="err" id="err" role="alert"></div>
+  <a class="apply" href="/register.html">申请一个账号</a>
+  <div class="tip">申请后需要管理员审批，通过后就能用手机号和密码登录。<br>管理员密码是在这台电脑的「⚙ 设置 → 远程访问」里设置的。</div>
 </form>
 <div class="author-foot">由 <b>小灰灰</b> 开发维护 · <a href="mailto:3050162909@qq.com" style="color:var(--accent)">3050162909@qq.com</a> · QQ 3050162909</div>
 <script>
@@ -64,33 +96,31 @@
   document.documentElement.dataset.theme = saved === 'auto'
     ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : saved;
   const $ = (s) => document.querySelector(s);
-  // 已登录就直接在登录页退出，不用再回「我的」找按钮
-  (async () => {
-    try {
-      const r = await fetch('/api/auth/me', { headers: { 'Cache-Control': 'no-cache' } }).then((x) => x.json());
-      if (!r || !r.ok || !r.user) return;
-      $('#loName').textContent = r.user.name || '当前账号';
-      $('#loRow').style.display = '';
-    } catch (e) { /* 未登录或连不上就不显示 */ }
-  })();
-  $('#lo').onclick = async (e) => {
-    e.preventDefault();
-    if (!confirm('退出登录？下次要用手机号和密码重新登录。')) return;
-    try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (err) {}
-    location.replace('/login.html');
-  };
+  const p = $('#p'), eye = $('#pEye');
+  const showErr = (t) => { const e = $('#err'); e.textContent = t; e.classList.add('on'); };
+  const hideErr = () => $('#err').classList.remove('on');
+  function setPwVisible(on) {
+    p.type = on ? 'text' : 'password';
+    eye.classList.toggle('on', on);
+    eye.setAttribute('aria-pressed', String(on));
+    eye.setAttribute('aria-label', on ? '隐藏密码' : '显示密码');
+  }
+  eye.onclick = () => setPwVisible(p.type === 'password');
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
-    const p = $('#p').value.trim();
-    if (!p) return;
+    const phone = ($('#u').value || '').replace(/\s|-/g, '');
+    const pw = p.value.trim();
+    if (phone && !/^1[3-9]\d{9}$/.test(phone)) return showErr('手机号要填 11 位，1 开头');
+    if (!pw) return showErr('请输入密码');
+    if (phone && pw.length < 8) return showErr('普通账号密码至少 8 位');
+    hideErr();
     $('#go').disabled = true; $('#go').textContent = '验证中…';
-    $('#err').classList.remove('on');
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 25000);
     try {
       const r = await fetch('/api/auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: ($('#u').value || '').trim(), password: p }),
+        body: JSON.stringify({ phone, password: pw }),
         signal: ctrl.signal,
       }).then((x) => x.json());
       if (r.ok) {
@@ -99,11 +129,9 @@
         location.replace(q.startsWith('/') && !q.startsWith('//') ? q : '/');
         return;
       }
-      $('#err').textContent = r.msg || '密码不对';
-      $('#err').classList.add('on');
+      showErr(r.msg || '手机号或密码不对');
     } catch (err) {
-      $('#err').textContent = '连接超时或连不上服务，请再试一次';
-      $('#err').classList.add('on');
+      showErr('连接超时或连不上服务，请再试一次');
     } finally {
       clearTimeout(timer);
       $('#go').disabled = false; $('#go').textContent = '进入';

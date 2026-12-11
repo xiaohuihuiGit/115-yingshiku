@@ -16,40 +16,78 @@
     --accent:#185fa5; --accent-soft:#e6f1fb; --danger:#a32d2d; --danger-soft:#fcebeb; --ok:#0f7b4f;
   }
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--txt);
-       font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;padding:1.4rem}
-  .box{width:100%;max-width:24rem;background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:1.5rem 1.4rem 1.3rem;box-shadow:0 18px 50px rgba(0,0,0,.28)}
+  body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+       background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+       padding:max(1rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left))}
+  .box{margin:auto 0;width:100%;max-width:24rem;background:var(--card);border:1px solid var(--line);border-radius:1rem;
+       padding:1.5rem 1.4rem 1.3rem;box-shadow:0 18px 50px rgba(0,0,0,.28)}
   h1{font-size:1.15rem;margin:0 0 .3rem;font-weight:600}
   .sub{color:var(--sub);font-size:.84rem;margin-bottom:1.1rem;line-height:1.6}
-  label{display:block;font-size:.82rem;color:var(--sub);margin:.7rem 0 .25rem}
-  input{width:100%;padding:.7rem .85rem;border:1px solid var(--line);border-radius:.55rem;background:var(--bg);color:var(--txt);
-        font-size:.95rem;outline:none;font-family:inherit}
+  label{display:block;font-size:.82rem;color:var(--sub);margin:.75rem 0 .3rem}
+  input{width:100%;min-height:2.75rem;padding:.7rem .85rem;border:1px solid var(--line);border-radius:.55rem;background:var(--bg);color:var(--txt);
+        font-size:1rem;outline:none;font-family:inherit}
   input:focus{border-color:var(--accent)}
-  button{width:100%;margin-top:1rem;padding:.8rem;border:0;border-radius:.6rem;background:var(--accent);color:#fff;font-size:.98rem;cursor:pointer;font-family:inherit}
+  .pw{position:relative}
+  .pw input{padding-right:3.15rem}
+  .eye{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);width:2.75rem;height:2.75rem;margin:0;padding:0;
+       border:0;border-radius:.5rem;background:transparent;color:var(--sub);display:grid;place-items:center;cursor:pointer}
+  .eye:hover{color:var(--txt);background:var(--line)}
+  .eye:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .eye svg{width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .eye .off{display:none}
+  .eye.on .on{display:none}
+  .eye.on .off{display:block}
+  .hint{color:var(--sub);font-size:.75rem;line-height:1.55;margin:.35rem .1rem 0}
+  button[type="submit"]{width:100%;min-height:3rem;margin-top:1rem;padding:.8rem;border:0;border-radius:.6rem;background:var(--accent);
+       color:#fff;font-size:1rem;font-weight:600;cursor:pointer;font-family:inherit}
   button:disabled{opacity:.55}
   .msg{border-radius:.5rem;padding:.6rem .75rem;font-size:.85rem;margin-top:.85rem;display:none;line-height:1.6}
   .msg.err{display:block;color:var(--danger);background:var(--danger-soft)}
   .msg.ok{display:block;color:var(--ok);background:var(--accent-soft)}
   .tip{color:var(--sub);font-size:.76rem;line-height:1.7;margin-top:1rem;border-top:1px solid var(--line);padding-top:.8rem}
   .tip a{color:var(--accent)}
+  @media (max-width:380px){
+    body{padding-left:.85rem;padding-right:.85rem}
+    .box{padding:1.25rem 1.05rem 1.1rem;border-radius:.85rem}
+    h1{font-size:1.08rem}
+    .sub{font-size:.8rem}
+    label{font-size:.8rem}
+  }
+  @media (max-height:720px){.box{margin:0 auto}}
 </style>
 </head>
 <body>
-<form class="box" id="f">
+<form class="box" id="f" novalidate>
   <h1>申请使用</h1>
   <div class="sub">提交后会发一封提醒给管理员，审批通过后你就能用手机号 + 密码登录。</div>
 
-  <label>你是谁（方便管理员认人）</label>
+  <label for="name">你是谁（方便管理员认人）</label>
   <input type="text" id="name" maxlength="20" placeholder="例如：老王 / 妹妹 / 张伟" autocomplete="name" required>
 
-  <label>手机号</label>
-  <input type="tel" id="phone" inputmode="tel" maxlength="11" placeholder="11 位手机号" autocomplete="tel" required>
+  <label for="phone">手机号</label>
+  <input type="tel" id="phone" inputmode="numeric" maxlength="11" pattern="[0-9]*" placeholder="例如：13800138000" autocomplete="tel" aria-describedby="phoneHint" required>
+  <div class="hint" id="phoneHint">11 位手机号，1 开头；这是以后的登录名</div>
 
-  <label>密码</label>
-  <input type="password" id="pass" placeholder="至少 8 位，要有字母和数字" autocomplete="new-password" required>
-  <input type="password" id="pass2" placeholder="再输一次" autocomplete="new-password" required style="margin-top:.45rem">
+  <label for="pass">密码</label>
+  <div class="pw">
+    <input type="password" id="pass" placeholder="至少 8 位，字母 + 数字" autocomplete="new-password" aria-describedby="passHint" required>
+    <button type="button" class="eye" id="passEye" aria-label="显示密码" aria-pressed="false">
+      <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+      <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18"/><path d="M10.6 5.2A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a18.4 18.4 0 0 1-3.1 4.1"/><path d="M6.2 6.3C3.5 8 2 12 2 12s3.5 7 10 7c2 0 3.8-.7 5.3-1.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+    </button>
+  </div>
+  <div class="hint" id="passHint">至少 8 位，必须同时有字母和数字</div>
 
-  <label>备注（可不填）</label>
+  <label for="pass2">再输一次密码</label>
+  <div class="pw">
+    <input type="password" id="pass2" placeholder="再输一次" autocomplete="new-password" required>
+    <button type="button" class="eye" id="pass2Eye" aria-label="显示密码" aria-pressed="false">
+      <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+      <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18"/><path d="M10.6 5.2A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a18.4 18.4 0 0 1-3.1 4.1"/><path d="M6.2 6.3C3.5 8 2 12 2 12s3.5 7 10 7c2 0 3.8-.7 5.3-1.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+    </button>
+  </div>
+
+  <label for="note">备注（可不填）</label>
   <input type="text" id="note" maxlength="60" placeholder="例如：成员 / 客厅电视用">
 
   <button id="go" type="submit">提交申请</button>
@@ -61,6 +99,18 @@
   document.documentElement.dataset.theme = saved === 'auto'
     ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : saved;
   const $ = (s) => document.querySelector(s);
+  function bindEye(inputId, btnId) {
+    const input = $('#' + inputId), btn = $('#' + btnId);
+    btn.onclick = () => {
+      const on = input.type === 'password';
+      input.type = on ? 'text' : 'password';
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+      btn.setAttribute('aria-label', on ? '隐藏密码' : '显示密码');
+    };
+  }
+  bindEye('pass', 'passEye');
+  bindEye('pass2', 'pass2Eye');
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     const name = $('#name').value.trim();
