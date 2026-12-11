@@ -137,7 +137,7 @@ if (!EDGE) {
     const c=document.querySelector('#qClear'); if(c) c.style.display='none'; return 1})()`);
   await sleep(900);
 
-  // 设置：四个主入口 + 高级设置展开
+  // 设置：七个分区，切换后对应分组可见
   await ev(`document.querySelector('#setBtn').click(); return 1`);
   await sleep(500);
   const set0 = await ev(`(()=>{
@@ -146,21 +146,21 @@ if (!EDGE) {
     return {on:!!d&&d.classList.contains('on'), nav};
   })()`);
   check('设置抽屉打开', set0.on === true, JSON.stringify(set0.nav));
-  check('设置主入口收敛为四项', set0.nav.length === 4 && !set0.nav.includes('net') && !set0.nav.includes('tools'), set0.nav.join(','));
-  await ev(`document.querySelector('#setNav button[data-sec="adv"]').click(); return 1`);
+  check('设置分区为七项', set0.nav.length === 7 && ['ovw','lib','media','acct','acc','dav','logs'].every((x)=>set0.nav.includes(x)), set0.nav.join(','));
+  await ev(`document.querySelector('#setNav button[data-sec="acc"]').click(); return 1`);
   await sleep(500);
   const adv0 = await ev(`(()=>{
     const on=document.querySelector('#setNav button.on');
     const vis=[...document.querySelectorAll('.dbody > .dgroup[data-sec]')].filter((g)=>getComputedStyle(g).display!=='none').map((g)=>g.dataset.sec);
     return {active:on&&on.dataset.sec, vis};
   })()`);
-  check('高级设置入口生效', adv0.active === 'adv' && adv0.vis.includes('net') && adv0.vis.includes('tools'), 'active=' + adv0.active + ' / ' + adv0.vis.join(','));
+  check('访问与安全分区生效', adv0.active === 'acc' && adv0.vis.includes('acc'), 'active=' + adv0.active + ' / ' + adv0.vis.join(','));
   await ev(`document.querySelector('#setClose').click(); return 1`);
   await sleep(350);
 
   // 播放器：打开剧集详情 → 播放 → 选集第 6 集 → 面板重绘
   const item = await ev(`(()=>{
-    const row=document.querySelector('#library [data-detail]');
+    const row=document.querySelector('#library [data-detail="3564567484885370059"]') || document.querySelector('#library [data-detail]');
     return row ? {id:row.dataset.detail, name:row.dataset.n, tag:row.className} : null;
   })()`);
   if (!item) skip('播放器选集状态', '没有可点的影视库条目');

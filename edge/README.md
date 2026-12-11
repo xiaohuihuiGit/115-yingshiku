@@ -41,31 +41,43 @@
 
 记下它给的地址，形如：`https://hub-edge.你的名字.workers.dev`
 
-### 2. 加两个变量
+### 2. 加三个变量
 
 在这个 Worker 的 **Settings → Variables and Secrets**：
 
 | 变量名 | 类型 | 值 |
 |---|---|---|
 | `COOKIE` | **Secret（加密）** | 115 的 Cookie 整串 |
+| `EDGE_KEY` | **Secret（加密）** | 本机生成的签名密钥，必须和 `data/config/edge-key.txt` 一致 |
 | `ALLOW` | Text | 你的站点地址，如 `https://xxxx.trycloudflare.com` |
 
 拿 Cookie 的办法：在**这台电脑**上打开助手 → 设置 → 边缘加速 → 点 **「复制 115 Cookie」**，直接粘进去即可。
 
-> Cookie 等于你 115 账号的钥匙，只放在 Cloudflare 的加密变量里，别发群里、别贴截图。
+`EDGE_KEY` 不用自己手写：在项目目录执行 `node tools/deploy-edge.js`，脚本会生成
+`data/config/edge-key.txt` 并自动写进 Cloudflare Secret。手动在网页上部署时，先在项目目录执行：
+
+```bat
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+把输出保存到 `data/config/edge-key.txt`（一行），再原样填进 Worker 的 `EDGE_KEY` Secret。
+
+> Cookie 和 EDGE_KEY 都等于钥匙，只放在 Cloudflare 的加密变量里，别发群里、别贴截图。  
+> Worker 没有 `EDGE_KEY` 会直接拒绝播放，不会出现「拿着 Cookie 裸奔」的旧版本。
 
 ### 3. 填回助手
 
 设置 → **边缘加速** → 填 `https://hub-edge.你的名字.workers.dev` → **保存** → **测试**。
 
-看到「边缘在线」就生效了。之后播放会显示从边缘拉流，**本地上行基本不占**。
+看到「边缘在线 · auth on」就生效了。之后播放会显示从边缘拉流，**本地上行基本不占**。
 
 ---
 
 ## 注意
 
 - **Cookie 会过期**（115 会定期失效）。表现是视频 403 / 一直转圈，这时重新点一次「复制 115 Cookie」更新 Worker 变量即可。
-- `ALLOW` 不填或填 `*` 等于**任何网站都能调用**这个 Worker（别人拿到地址就能白用你的 115）。建议填成你实际的站点地址。
+- **旧 Worker 必须先重部署**：1.1.9 起所有播放地址都带 HMAC 签名；旧 Worker 没有 `EDGE_KEY` 校验，继续用会 401/503。重新跑一次 `node tools/deploy-edge.js` 即可。
+- `ALLOW` 只管浏览器跨域读取，**不是身份认证**。真正的调用者鉴权靠 `EDGE_KEY` 签名；`ALLOW` 仍建议填成你实际的站点地址。
 - 免费额度：每天 10 万次请求、单次运行 CPU 时间有限。视频是**透传不转码**，CPU 几乎不消耗；正常几个人看片够用。
 - 关掉边缘加速（把地址清空保存）就回到本机代理，功能不受影响。
 

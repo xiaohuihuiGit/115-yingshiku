@@ -2179,14 +2179,14 @@ function startDirect(pc) {
   const t = Date.now();
   // 外网：先问边缘（Worker 直签，完全不经家里电脑），2~3 秒内拿不到再回家里签，
   // 最后再让家里重试一次。家里那条跨境隧道丢包时，用户才不会一上来就干等。
-  const eb = String(window.EDGE_BASE || '');
+  const ed = String(window.EDGE_DIRECT || '');
   const remote = window.IS_LOCAL === false;
   let edgeBadAt = 0;
   try { edgeBadAt = Number(localStorage.getItem('wb-edge-bad')) || 0; } catch (e) { edgeBadAt = 0; }
   // 边缘被拉黑只压 3 分钟：以前是 10 分钟，忙时抖一下，全家一晚上都只能走慢线路
-  const edgeOk = /^https:\/\//.test(eb) && (Date.now() - edgeBadAt > 3 * 60 * 1000);
+  const edgeOk = /^https:\/\//.test(ed) && (Date.now() - edgeBadAt > 3 * 60 * 1000);
   const home = '/api/play/direct?pc=' + pcE + q + '&_=' + t;
-  const edge = eb + '/d.m3u8?pc=' + pcE + q + '&_=' + t;
+  const edge = edgeOk ? ed + q + '&_=' + t : '';
   pDirectCands = (remote && edgeOk) ? [edge, home] : [home];
   if (edgeOk && !pDirectCands.includes(edge)) pDirectCands.push(edge);
   pDirectCands.push('/api/play/direct?pc=' + pcE + q + '&r=1&_=' + t);
@@ -2844,13 +2844,13 @@ function attachHls(pc) {
   const hn = location.hostname;
   const privateHost = hn === '127.0.0.1' || hn === 'localhost'
     || /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|100\.)/.test(hn);
-  const eb = String(window.EDGE_BASE || '');
+  const em = String(window.EDGE_M3U8 || '');
   const useEdge = !privateHost && window.IS_LOCAL === false
     && !window.__pEdgeFallback && (window.__pEdgeBad || 0) < 2
-    && /^https:\/\//.test(eb);
+    && /^https:\/\//.test(em);
   const pcE = encodeURIComponent(pc);
   pCurM3u8 = useEdge
-    ? eb + '/v.m3u8?pc=' + pcE + '&_=' + Date.now()
+    ? em
     : '/api/play/m3u8?pc=' + pcE + '&_=' + Date.now();
   if (pHls) { try { pHls.destroy(); } catch (e) { /* 忽略 */ } pHls = null; }
   $('#pSpin').classList.add('on');
@@ -3117,6 +3117,8 @@ async function playItem(id, dir, title, opt) {
     if (r.title) $('#pTitle').textContent = r.title;
     window.EDGE_ON = !!r.edge;
     if (r.edgeBase) window.EDGE_BASE = String(r.edgeBase).replace(/\/+$/, '');
+    window.EDGE_DIRECT = r.edgeDirect ? String(r.edgeDirect) : '';
+    window.EDGE_M3U8 = r.m3u8 && /^https:\/\//.test(String(r.m3u8)) ? String(r.m3u8) : '';
     window.P_DEFS = r.defs || window.P_DEFS || {};
     pCurPc = r.pc || '';
     window.P_DEFS = r.defs || {};

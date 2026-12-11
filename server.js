@@ -21,6 +21,7 @@ const site = require('./lib/site');
 const favs = require('./lib/favs');
 const ST = require('./lib/stats');
 const P = require('./lib/pack');
+const MAINT = require('./lib/maint-lock');
 const subLib = require('./lib/sub');
 const HOT = require('./lib/hot');
 const DAY = require('./lib/daily');
@@ -456,11 +457,29 @@ function edgeBase() {
   const b = String(EDGE.base || '').trim().replace(/\/+$/, '');
   return /^https:\/\/[^\s]+$/i.test(b) ? b : '';
 }
+// 边缘签名密钥：优先读环境变量 / edge.json，其次读部署脚本生成的本地文件。
+// 这个值只在本机和 Worker Secret 之间共享，接口只返回 hasKey，不把密钥发给浏览器。
+const EDGE_KEY_FILE = PATHS.p('config', 'edge-key.txt');
+function edgeKey() {
+  const k = String(EDGE.key || process.env.EDGE_KEY || '').trim();
+  if (k) return k;
+  try { return String(fs.readFileSync(EDGE_KEY_FILE, 'utf8')).trim(); } catch (e) { return ''; }
+}
+const EDGE_SIGN = require('./lib/edge-sign');
+function edgeUrl(pathname, params, ttlSec) {
+  const b = edgeBase();
+  const k = edgeKey();
+  if (!b || !k) return '';
+  return EDGE_SIGN.signUrl(b, pathname, params, k, ttlSec);
+}
 // 播放地址：配了边缘就交给 Worker，没配就走本机代理
 function playUrl(pc) {
-  const b = edgeBase();
-  if (b) return b + '/v.m3u8?pc=' + encodeURIComponent(pc);
+  const u = edgeUrl('/v.m3u8', { pc }, 2 * 60 * 60);
+  if (u) return u;
   return '/api/play/m3u8?pc=' + encodeURIComponent(pc);
+}
+function edgeDirectUrl(pc) {
+  return edgeUrl('/d.m3u8', { pc }, 10 * 60);
 }
 
 const SEARCH_CACHE = new Map();
@@ -3647,6 +3666,7 @@ const routes = {
   ...require('./lib/routes/maint')({
     getSettings, saveSettings, ST, favs, LIVE, nmKey,
     playhouse, runHeavy, cleanPlan, cleanRun, trashPlan, trashRun, pushLog, autoLibSet,
+    MAINT,
     isAdminReq, isOwnerReq, readLogs,
     audit, actorOf, ipOf,
   }),
@@ -3928,13 +3948,21 @@ function authed(req) {
 
 // 注册限速：同一 IP 10 分钟最多 2 次，全天最多 8 次
 const REG = new Map();
-function regTooMany(ip) {
-  const f = REG.get(ip) || { n: 0, at: Date.now(), total: 0 };
+function regEntry(ip) {
+  const f = REG.get(ip) || { n: 0, at: Date.now(), total: 0, day: '' };
+  const today = dayStr();
+  // total 是「当天」总量，不是进程生命周期总量；不按天清零会把同一公网 IP 永久锁死
+  if (f.day !== today) { f.day = today; f.total = 0; }
   if (Date.now() - f.at > 10 * 60 * 1000) { f.n = 0; f.at = Date.now(); }
+  REG.set(ip, f);
+  return f;
+}
+function regTooMany(ip) {
+  const f = regEntry(ip);
   return f.n >= 2 || f.total >= 8;
 }
 function bumpReg(ip) {
-  const f = REG.get(ip) || { n: 0, at: Date.now(), total: 0 };
+  const f = regEntry(ip);
   f.n += 1; f.total += 1;
   REG.set(ip, f);
 }
@@ -4119,13 +4147,13 @@ Object.assign(routes, require('./lib/routes/search')({
 // ---------------- 外部连接（lib/routes/media.js）：海报 / 刮削 / 详情 / 边缘加速 / 发信 ----------------
 Object.assign(routes, require('./lib/routes/media')({
   PATHS, LIVE, SCRAPE, META, RECS, isAdminReq, markLiveDirty,
-  EDGE, edgeBase, saveEdge, audit, actorOf, ipOf, N, MAIL,
+  EDGE, edgeBase, edgeKey, edgeUrl, saveEdge, audit, actorOf, ipOf, N, MAIL,
   CAST_DEVICES, DLNA, newCastToken, castTokenOk, lanBase, is115PlayUrl,
 }));
 // ---------------- 播放（lib/routes/play.js）：播放信息 / m3u8 / 直连 / 分片 / 选集 ----------------
 Object.assign(routes, require('./lib/routes/play')({
-  N, PLAY_M3U8, PLAY_DIRECT, warmPlaylist, playUrl, sourceMeta, resolvePlayTarget,
-  is115PlayUrl, rewritePlaylist, directList, edgeBase,
+  N, PLAY_M3U8, PLAY_DIRECT, warmPlaylist, playUrl, edgeDirectUrl, sourceMeta, resolvePlayTarget,
+  is115PlayUrl, rewritePlaylist, directList, edgeBase, edgeUrl,
   audit, actorOf, ipOf,
 }));
 // ---------------- 下载与任务（lib/routes/grab.js）：一键入库 / 入库并播 / 云下载归档 / 队列维护 ----------------
@@ -4736,6 +4764,8 @@ async function autoQuota() {
   const st = getSettings();
   if (!st.autoClean) return;
   if (Date.now() - lastQuotaRun < 30 * 60 * 1000) return;
+  const lock = MAINT.enter('容量清理');
+  if (!lock) return;   // 回收站/手动清理正在动文件，这轮先让开
   try {
     const ph = await playhouse();
     const p = await runHeavy(() => cleanPlan(ph));
@@ -4748,12 +4778,16 @@ async function autoQuota() {
     console.log('[容量守则] 清理', out.filter((x) => x.ok).length, '项，释放', fmtGB(freed));
   } catch (e) {
     console.log('[容量守则] 失败', e.message);
+  } finally {
+    lock.release();
   }
 }
 
 async function autoTrash() {
   const st = getSettings();
   if (!st.autoTrash) return;
+  const lock = MAINT.enter('回收站清理');
+  if (!lock) return;   // 容量清理/手动清理正在动文件，这轮先让开
   try {
     const ph = await playhouse();
     const r = await trashRun(ph, st.trashKeepMin);
@@ -4764,6 +4798,8 @@ async function autoTrash() {
     }
   } catch (e) {
     console.log('[回收站] 失败', e.message);
+  } finally {
+    lock.release();
   }
 }
 
