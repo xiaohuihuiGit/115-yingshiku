@@ -4254,6 +4254,8 @@ Object.assign(routes, require('./lib/routes/system')({
   currentUser, progressUid,
   audit, actorOf, ipOf,
 }));
+// ---------------- 在线更新（lib/routes/update.js）：版本 / 检查 / 下载 / 应用 ----------------
+Object.assign(routes, require('./lib/routes/update')({ isAdminReq }));
 // ---------------- 家庭想看申请（lib/routes/requests.js） ----------------
 Object.assign(routes, require('./lib/routes/requests')({
   REQ, currentUser, isAdminReq, ownerOf,
@@ -4302,6 +4304,8 @@ function ownerOnlyKey(method, p) {
   if (p === '/api/scrape/settings' && method === 'POST') return true;
   if (p === '/api/scrape/run' || p === '/api/scrape/stop') return true;
   if (p === '/api/dup/clean') return true;
+  // 在线更新会覆盖程序文件，只给超级管理员
+  if (/^\/api\/update(\/|$)/.test(p)) return true;
   return false;
 }
 Object.keys(routes).forEach((k) => {
