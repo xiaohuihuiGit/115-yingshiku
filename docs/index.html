@@ -305,8 +305,8 @@ footer{border-top:1px solid var(--line);padding:54px 0 calc(40px + env(safe-area
   .cmp{display:block;min-width:0;border:0;border-radius:0;background:none;box-shadow:none}
   .cmp colgroup{display:none}
   .cmp thead,.cmp tbody{display:block}
-  .cmp thead tr{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:10px}
-  .cmp thead th{display:block;padding:16px 15px!important;border:1px solid var(--line);border-radius:15px;background:rgba(255,255,255,.02);vertical-align:top}
+  .cmp thead tr{display:flex;gap:9px;margin-bottom:10px}
+  .cmp thead th{display:block;flex:1 1 0;min-width:0;min-height:112px;padding:16px 15px!important;border:1px solid var(--line);border-radius:15px;background:rgba(255,255,255,.02);vertical-align:top}
   .cmp thead th:first-child{display:none}
   .cmp thead th:nth-child(2){background:rgba(255,255,255,.02)}
   .cmp thead th:nth-child(3){border-color:rgba(79,123,255,.3);background:linear-gradient(180deg,rgba(79,123,255,.15),rgba(79,123,255,.045));box-shadow:none}
