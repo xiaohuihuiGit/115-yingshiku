@@ -1473,6 +1473,13 @@ function canPlayFile(name) {
     });
   } catch (e) { return false; }
 }
+// 这条片子是不是只有浏览器解不了的音轨（DTS / TrueHD）。
+// 有画面没声音基本都出在这里：115 的 4K 原盘常带 DTS-HD，手机浏览器只认 AAC/MP3。
+function onlyUnsupportedAudio() {
+  const list = (((pTracks && pTracks.ok && pTracks.tracks) || [])).filter((t) => t && t.type === 'audio');
+  if (!list.length) return false;
+  return list.every((t) => /^A_(DTS|TRUEHD)/i.test(String(t.codec || '')));
+}
 function preferredMode() {
   const f = playModePref();
   const userPicked = (() => { try { return localStorage.getItem('wb-play-mode-user') === f; } catch (e) { return false; } })();
@@ -2145,6 +2152,13 @@ function startFile(pc) {
   pCurM3u8 = '';
   v.preload = 'auto';
   setQualityMenu();
+  // 手机/外网浏览器解不了 MKV 容器，也解不了 DTS/TrueHD 音轨：
+  // 原画这条路必然是「等第一帧」或者「有画面没声音」，别让用户白等，直接走兼容。
+  const ttl = ($('#pTitle') && $('#pTitle').textContent) || '';
+  if (!canPlayFile(ttl) || onlyUnsupportedAudio()) {
+    switchPlayMode('proxy', true);
+    return;
+  }
   $('#pMsg').textContent = '正在打开原画…';
   $('#pMsg').classList.remove('hide', 'err');
   const url = '/api/play/file?pc=' + encodeURIComponent(pc) + '&_=' + Date.now();
@@ -2158,7 +2172,7 @@ function startFile(pc) {
     if (pGotMedia || pMode !== 'file' || !$('#player').classList.contains('on')) return;
     $('#pMsg').textContent = '原画加载慢，正在切回转码线路…';
     switchPlayMode('proxy', true);
-  }, 6000);
+  }, 3000);
 }
 
 // 原生 HLS 直连：本站只签一张列表（约 1KB），分片由手机直接向 115 CDN 拉。
@@ -2236,7 +2250,7 @@ function tryDirectNext() {
       } catch (e) { /* 忽略 */ }
     }
     tryDirectNext();   // 这条没起来就换下一条，别干等
-  }, isEdgeCand ? 8000 : 4000);
+  }, isEdgeCand ? 8000 : 3000);
 }
 
 function switchPlayMode(m, auto) {
@@ -2524,6 +2538,11 @@ async function loadTracks(pc) {
   if (pTracksPc === pc) {
     if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
     setAudioMenu();
+    // 原画这条路只有 DTS/TrueHD：手机一定是「有画面没声音」，别让用户自己找原因，直接切兼容。
+    if (pMode === 'file' && window.IS_LOCAL === false && onlyUnsupportedAudio()) {
+      toast('这条原画只有 DTS 音轨，手机解不了，已切到兼容线路（有声音）', { kind: 'warn', duration: 4500 });
+      switchPlayMode('proxy', true);
+    }
   }
 }
 
