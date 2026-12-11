@@ -3942,7 +3942,9 @@ async function playItem(id, dir, title, opt) {
     const moreX = $('#pMoreX'); if (moreX) moreX.onclick = moreClose;
     moreSheet.addEventListener('click', (e) => { if (e.target === moreSheet) moreClose(); });
     moreSheet.querySelectorAll('[data-more]').forEach((row) => {
-      row.onclick = () => {
+      row.onclick = (e) => {
+        // 别让这一下继续冒泡到播放器，否则刚点开的设置菜单会被当成「点了外面」立刻关掉
+        e.stopPropagation();
         moreClose();
         const map = { eps: '#pEpsBtn', rate: '#pRate', qual: '#pQual', sub: '#pSub', audio: '#pAudio' };
         const target = $(map[row.dataset.more]);
@@ -3959,7 +3961,8 @@ async function playItem(id, dir, title, opt) {
   };
   if (!window.__pSubLoop) { window.__pSubLoop = 1; requestAnimationFrame(subLoop); }
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('.pmenu-wrap')) {
+    // 从「更多」面板点进来的这一下不算点外面，否则面板刚弹出的设置菜单会被立刻关掉
+    if (!e.target.closest('.pmenu-wrap') && !e.target.closest('#pMoreSheet')) {
       $('#pQualMenu').classList.remove('on');
       $('#pSubMenu').classList.remove('on');
       $('#pAudioMenu').classList.remove('on');
