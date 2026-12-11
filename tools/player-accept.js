@@ -227,7 +227,9 @@ async function pickEpisode() {
       ctlH:Math.round(ctl.getBoundingClientRect().height),
       rowOverflow: row.scrollWidth - row.clientWidth,
       prev: force(q('#pPrev')), next: force(q('#pNext')), mute: force(q('#pMute')),
-      pip: force(q('#pPiP')), shot: force(q('#pShot')),
+      pip: force(q('#pPiP')), shot: force(q('#pShot')), more: force(q('#pMore')),
+      fs: (()=>{const r=q('#pFs').getBoundingClientRect();return {right:Math.round(r.right),w:Math.round(r.width)};})(),
+      vw: innerWidth,
       txtFs: q('#pRate') ? parseFloat(getComputedStyle(q('#pRate')).fontSize) : 0,
     };
   })())`);
@@ -238,6 +240,8 @@ async function pickEpisode() {
     ['prev', 'next', 'mute', 'pip', 'shot'].every((k) => mv[k] === 'none' || mv[k] === 'missing'),
     `prev=${mv.prev} next=${mv.next} mute=${mv.mute} pip=${mv.pip} shot=${mv.shot}`);
   check('手机端底栏高度 60–100', mv.ctlH >= 60 && mv.ctlH <= 100, `高 ${mv.ctlH}`);
+  check('手机端全屏键完整可见', mv.fs && mv.fs.right <= mv.vw && mv.fs.w >= 30, `right=${mv.fs && mv.fs.right} vw=${mv.vw} w=${mv.fs && mv.fs.w}`);
+  check('手机端没有更多折叠按钮', mv.more === 'none' || mv.more === 'missing', `more=${mv.more}`);
   check('手机端底栏无横向溢出', mv.rowOverflow <= 0, `溢出 ${mv.rowOverflow}px`);
   check('手机端字号没被电脑端 clamp 抬高', mv.txtFs <= 13, `${mv.txtFs}px`);
   await shot('phone-390.png');

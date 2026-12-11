@@ -2696,3 +2696,86 @@ body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);tran
 
 /* 画中画按钮点了没反应（浏览器/片源不支持），按用户要求直接去掉 */
 #pPiP{display:none!important}
+
+/* ===== 20261212a 手机端按腾讯视频：不折叠，底栏直接给文字设置 ===== */
+@media (max-width:640px),(pointer:coarse){
+  .phead{padding:.55rem .65rem 1.55rem;gap:.5rem;background:linear-gradient(180deg,rgba(0,0,0,.72),rgba(0,0,0,.26) 62%,transparent)}
+  .ptitlebox .ptitle{font-size:.94rem;font-weight:600;letter-spacing:.01em}
+  .phead .pback.pic{width:2.35rem;min-width:2.35rem;height:2.35rem;min-height:2.35rem;border-radius:.62rem}
+  .phead .pback.pic svg{width:1.35rem;height:1.35rem}
+  .phtxt{padding:.3rem .42rem;gap:.22rem}
+  .phtxt svg{width:1.05rem;height:1.05rem}
+  .phtxt span{font-size:.64rem}
+  .pctl{padding:.18rem .6rem calc(.35rem + env(safe-area-inset-bottom))}
+  .pseek{height:1.05rem;margin-bottom:.06rem}
+  .pseek::before,.pseek .pbuf,.pseek .pdone{height:3px}
+  .pknob{width:.62rem;height:.62rem;margin-left:-.31rem}
+  .prow{gap:.06rem;justify-content:flex-start;align-items:center}
+  .prow #pToggle{width:2.35rem;height:2.6rem;margin-right:.1rem}
+  .prow #pToggle svg{width:1.45rem;height:1.45rem}
+  .ptime{font-size:.76rem;margin:0 .28rem 0 .12rem;min-width:2.9rem;white-space:nowrap}
+  .prow #pEpsBtn,.prow #pRate,.prow #pQual,.prow #pSub,.prow #pAudio{
+    display:inline-flex!important;flex:0 0 auto;width:auto;min-width:0;height:2.6rem;
+    padding:0 .2rem;font-size:.7rem;font-weight:500;line-height:1;gap:0;
+    flex-direction:row;align-items:center;justify-content:center;
+    background:transparent;color:rgba(255,255,255,.9);white-space:nowrap
+  }
+  .prow #pEpsBtn::before,.prow #pRate::before,.prow #pQual::before,.prow #pSub::before,.prow #pAudio::before{display:none!important}
+  #pQual{font-size:.7rem!important;min-width:0!important;gap:0!important}
+  #pQual::after{content:none!important}
+  .prow .pmore{display:none!important}
+  .prow #pFs{margin-left:auto;width:2.35rem;height:2.6rem;flex-direction:column;gap:.06rem}
+  .prow #pFs svg{width:1.05rem;height:1.05rem}
+  #pFs::after{content:"全屏";font-size:.6rem;line-height:1;color:rgba(255,255,255,.72)}
+  .pmore,.pmoresheet{display:none!important}
+}
+
+/* ===== 20261212b 手机端浮窗收成腾讯式小卡，不铺满屏 ===== */
+@media (max-width:640px),(pointer:coarse){
+  #pQualMenu,#pSubMenu.pmenu,#pAudioMenu.pmenu{
+    left:50%!important;right:auto!important;width:min(19rem,calc(100vw - 1.6rem))!important;
+    transform:translateX(-50%)!important;bottom:calc(4.55rem + env(safe-area-inset-bottom,0px))!important;
+    max-height:min(52vh,24rem);border-radius:1.05rem;padding:.5rem .55rem calc(.55rem + env(safe-area-inset-bottom,0px));
+    box-shadow:0 1.4rem 3.4rem rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.08)
+  }
+  #pQualMenu{width:min(18rem,calc(100vw - 1.6rem))!important}
+  .peps{
+    left:50%!important;right:auto!important;width:min(24rem,calc(100vw - 1.6rem))!important;
+    transform:translateX(-50%);bottom:calc(4.55rem + env(safe-area-inset-bottom,0px))!important;
+    max-height:52%;border-radius:1.05rem
+  }
+  .prow #pEpsBtn,.prow #pRate,.prow #pQual,.prow #pSub,.prow #pAudio{font-size:.72rem}
+  #pFs{padding-bottom:.1rem}
+}
+
+/* ===== 20261212c 手机端补回总时长；360 以下再收一档 ===== */
+@media (max-width:640px),(pointer:coarse){
+  .ptime-all{display:inline!important;color:rgba(255,255,255,.52)}
+  .ptime{min-width:0}
+}
+@media (max-width:360px){
+  .ptime-all{display:none!important}
+  .prow #pEpsBtn,.prow #pRate,.prow #pQual,.prow #pSub,.prow #pAudio{font-size:.66rem;padding:0 .12rem}
+  .ptime{font-size:.7rem;margin-right:.16rem}
+}
+
+/* ===== 20261212d 手机竖屏：全屏键永远固定在右下，设置项可横滑不被挤掉 ===== */
+@media (max-width:640px),(pointer:coarse){
+  .pctl{position:relative}
+  .prow{
+    padding-right:2.75rem;overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;
+    scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch
+  }
+  .prow::-webkit-scrollbar{display:none}
+  .prow #pFs{
+    position:absolute;right:.55rem;bottom:calc(.35rem + env(safe-area-inset-bottom,0px));
+    z-index:3;margin:0;flex:0 0 2.35rem;
+    background:linear-gradient(90deg,rgba(0,0,0,0),rgba(0,0,0,.78) 38%,rgba(0,0,0,.9));
+    border-radius:.4rem
+  }
+  #pQual{max-width:4.4rem;overflow:hidden;text-overflow:ellipsis;display:inline-block;text-align:left}
+  #pSub{max-width:2.9rem;overflow:hidden;text-overflow:ellipsis;display:inline-block;text-align:left}
+  #pAudio{max-width:3.1rem;overflow:hidden;text-overflow:ellipsis;display:inline-block;text-align:left}
+  #pEpsBtn{max-width:2.8rem;overflow:hidden;text-overflow:ellipsis}
+  #pRate{max-width:2.6rem;overflow:hidden;text-overflow:ellipsis}
+}
