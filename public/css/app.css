@@ -2351,3 +2351,13 @@ body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);tran
   #pQualMenu{width:min(17rem,calc(100vw - 2rem))!important;max-height:min(42vh,18rem)!important}
 }
 
+
+/* 20261211e 手机端「远程看 / 订阅通知」面板：面板在 header 的 z-index:30 层叠上下文里，
+   z-index:60 出不来，会被 z-index:59 的遮罩盖住。面板打开时把 header 抬到 60，
+   header 暂时不接收点击，面板自己接收，避免整页连面板一起被模糊。 */
+@media (max-width:820px),(pointer:coarse){
+  body:has(#tsPanel.on) header,
+  body:has(#notifPanel.on) header{z-index:60;pointer-events:none}
+  body:has(#tsPanel.on) #tsPanel,
+  body:has(#notifPanel.on) #notifPanel{pointer-events:auto}
+}
