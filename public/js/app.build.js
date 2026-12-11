@@ -1245,12 +1245,16 @@ function paintSourceInfo(s) {
   const el = $('#pSrc'); if (!el) return;
   if (!s) { el.style.display = 'none'; el.textContent = ''; return; }
   const bits = [];
-  if (s.width && s.height) bits.push(s.width + '×' + s.height);
+  // 顶栏只给用户看得懂的档位，不再挂 2048×1152 这种调试参数；完整参数还在画质说明里
+  const h = Number(s.height) || 0;
+  if (h >= 2000) bits.push('4K');
+  else if (h >= 1000) bits.push('1080P');
+  else if (h >= 700) bits.push('720P');
+  else if (h) bits.push(h + 'P');
   bits.push(s.hdr && s.hdr !== 'sdr' ? String(s.hdr).toUpperCase() : 'SDR');
   if (s.dolbyVision) bits.push('杜比视界');
-  bits.push(s.audioCount > 1 ? s.audioCount + ' 音轨' : 'AAC 2.0');
-  const full = '片源 ' + bits.join(' · ');
-  // 窄屏同一行放不下整串：只留分辨率和 SDR，字号仍是 1rem，别缩字
+  const full = bits.join(' · ');
+  // 窄屏放不下就只留档位和 HDR
   const mini = bits.slice(0, Math.min(2, bits.length)).join(' · ');
   el.textContent = '';
   const a = document.createElement('span'); a.className = 'psrc-full'; a.textContent = full;
@@ -1442,7 +1446,7 @@ function setPlayerVolume(val, persist) {
   const n = Math.min(1, Math.max(0, Number(val) || 0));
   x.volume = n;
   x.muted = n <= 0;
-  const mb = $('#pMute'); if (mb) { mb.textContent = x.muted ? '🔇' : '🔊'; mb.title = x.muted ? '取消静音（M）' : '静音（M）'; }
+  paintPMute(x.muted);
   const vb = $('#pVol'); if (vb) vb.value = String(Math.round(n * 100));
   if (persist) {
     try {
@@ -1816,6 +1820,22 @@ function askTipFrame(t, force) {
 }
 
 // ---- 控制条 ----
+// 播放器主按钮统一用线性/实心 SVG，别再让 emoji 和文字符号在不同手机上各长各的
+const P_ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+const P_ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
+const P_ICON_VOL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5Z"/><path d="M17 9.5a4 4 0 0 1 0 5M19.5 7a7.5 7.5 0 0 1 0 10"/></svg>';
+const P_ICON_MUTE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5Z"/><path d="M17 9l5 5M22 9l-5 5"/></svg>';
+function paintPToggle(paused) {
+  const b = $('#pToggle'); if (!b) return;
+  b.innerHTML = paused ? P_ICON_PLAY : P_ICON_PAUSE;
+  b.setAttribute('aria-label', paused ? '播放' : '暂停');
+}
+function paintPMute(muted) {
+  const b = $('#pMute'); if (!b) return;
+  b.innerHTML = muted ? P_ICON_MUTE : P_ICON_VOL;
+  b.title = muted ? '取消静音（M）' : '静音（M）';
+  b.setAttribute('aria-label', muted ? '取消静音' : '静音');
+}
 function syncSeek() {
   const v = PV();
   const d = v.duration || 0;
@@ -1825,8 +1845,10 @@ function syncSeek() {
   const b = v.buffered;
   $('#pBuf').style.width = (b && b.length && d ? (b.end(b.length - 1) / d) * 100 : 0) + '%';
   // 时长还没读到的时候别显示 0:00 / 0:00，看着像片长为零
-  $('#pTime').textContent = fmtT(v.currentTime) + ' / ' + (isFinite(d) && d > 0 ? fmtT(d) : '--:--');
-  $('#pToggle').textContent = v.paused ? '▶' : '⏸';
+  const cur = $('#pTimeCur'), all = $('#pTimeAll');
+  if (cur) cur.textContent = fmtT(v.currentTime);
+  if (all) all.textContent = ' / ' + (isFinite(d) && d > 0 ? fmtT(d) : '--:--');
+  paintPToggle(v.paused);
   $('#pStage').classList.toggle('paused', v.paused);
   // 记忆播放位置（每 5 秒存一次）
   if (pCurPc && d > 60 && v.currentTime > 10 && Date.now() - pPosAt > 5000) {
@@ -1874,11 +1896,31 @@ function setQualityMenu() {
   const box = $('#pQualMenu');
   const foot = '<div class="pmf" id="pmQualityNote">画质 / 杜比说明</div>';
   const bindNote = () => { const f = $('#pmQualityNote'); if (f) f.onclick = qualityNote; };
+  const decorate = () => {
+    box.querySelectorAll(':scope > div[data-l], :scope > div[data-low], :scope > div[data-q]').forEach((row) => {
+      if (row.querySelector('.qmain')) return;
+      const raw = row.textContent.trim();
+      if (!raw) return;
+      let title = raw, sub = '';
+      const pm = raw.match(/^(.*?)（(.+)）$/);
+      if (pm) { title = pm[1].trim(); sub = pm[2].trim(); }
+      else { const dot = raw.indexOf(' · '); if (dot > 0) { title = raw.slice(0, dot); sub = raw.slice(dot + 3); } }
+      row.textContent = '';
+      row.classList.add('qrow');
+      const main = document.createElement('span'); main.className = 'qmain';
+      const b = document.createElement('b'); b.textContent = title; main.appendChild(b);
+      if (sub) { const em = document.createElement('em'); em.textContent = sub; main.appendChild(em); }
+      const side = document.createElement('span'); side.className = 'qside';
+      side.textContent = row.classList.contains('on') ? '当前' : '';
+      row.appendChild(main); row.appendChild(side);
+    });
+  };
+  const finish = () => { decorate(); bindNote(); };
   // 原片直连没有「档位」可选，115 发什么就是什么
   if (pMode === 'file') {
-    box.innerHTML = '<div class="pmh">画质</div><div class="on" data-l="-2">原画（原文件，不转码）</div>' + foot;
+    box.innerHTML = '<div class="pmh">清晰度</div><div class="on" data-l="-2">原画（原文件，不转码）</div>' + foot;
     $('#pQual').textContent = qualTxt('原画');
-    bindNote();
+    finish();
     return;
   }
   // 秒播直连走浏览器原生 HLS，没有 hls.js 的 levels；清晰度靠服务端签不同的列表
@@ -1888,7 +1930,7 @@ function setQualityMenu() {
     // 强制从 4K 起播会让外网首片变慢，所以交给播放器自动挑，桌面本机则由 hls.js 锁最高档。
     const items = [['all', '自动（最高 4K）'], ['max', '优先最高画质（自动升 4K）'], ['low', '1080P 省流量']];
     const label = { all: '自动', max: '4K', low: '1080P' };
-    box.innerHTML = '<div class="pmh">画质（默认最高）</div>'
+    box.innerHTML = '<div class="pmh">清晰度</div>'
       + items.map(([q, n]) => `<div data-q="${q}" class="${q === cur ? 'on' : ''}">${n}</div>`).join('')
       + foot;
     $('#pQual').textContent = qualTxt(label[cur] || '自动');
@@ -1905,13 +1947,13 @@ function setQualityMenu() {
             : '已放开全部档位（最高 4K / 7.5Mbps），由播放器按网速自动选');
       };
     });
-    bindNote();
+    finish();
     return;
   }
   if (!pHls || !pHls.levels || !pHls.levels.length) {
-    box.innerHTML = '<div class="pmh">画质（默认最高）</div><div class="on" data-l="-1">自动</div>' + foot;
+    box.innerHTML = '<div class="pmh">清晰度</div><div class="on" data-l="-1">自动</div>' + foot;
     $('#pQual').textContent = qualTxt('自动');
-    bindNote();
+    finish();
     return;
   }
   const maxI = maxLevelIndex(pHls);
@@ -1927,7 +1969,7 @@ function setQualityMenu() {
     return n;
   };
   const items = [{ i: -1, n: '自动（按网速）' }].concat(pHls.levels.map((L, i) => ({ i, n: qLabel(L, i) })));
-  box.innerHTML = '<div class="pmh">画质（默认最高）</div>'
+  box.innerHTML = '<div class="pmh">清晰度</div>'
     + items.map((x) => `<div data-l="${x.i}" class="${x.i === cur ? 'on' : ''}">${x.n}</div>`).join('')
     + foot;
   const c = items.find((x) => x.i === cur);
@@ -2057,8 +2099,12 @@ function renderEps() {
   // 同一文件夹里是不是只有一季：只有一季就把 S01E01 显示成「第 1 集」
   const oneSeason = epsOneSeason();
   const curLabel = cur >= 0 ? epLabel(pEpsList[cur].name || pEpsList[cur].n, cur, oneSeason) : '';
-  box.innerHTML = '<div class="eph"><span>选集 <span class="pcnt">' + pEpsList.length + ' 集' + (curLabel ? ' · 正在看' + curLabel : '') + '</span></span><button class="pic" id="pEpsX" aria-label="关闭选集">✕</button></div>'
-    + '<div class="epl">' + pEpsList.map((x, i) => `<div class="epi${x.pc === pCurPc ? ' on' : ''}" data-i="${i}" title="${esc(x.name || '')}">${esc(epLabel(x.name || x.n, i, oneSeason))}</div>`).join('') + '</div>';
+  const shortEp = (x, i) => {
+    const n = epNum(x.name || x.n);
+    return Number.isFinite(n) && n > 0 ? String(n) : String(i + 1);
+  };
+  box.innerHTML = '<div class="eph"><div class="epht"><b>选集</b><span class="pcnt">共 ' + pEpsList.length + ' 集' + (curLabel ? ' · 正在看 ' + curLabel : '') + '</span></div><button class="pic" id="pEpsX" aria-label="关闭选集">✕</button></div>'
+    + '<div class="epl">' + pEpsList.map((x, i) => `<div class="epi${x.pc === pCurPc ? ' on' : ''}" data-i="${i}" title="${esc(x.name || '')}"><span class="epn">${shortEp(x, i)}</span></div>`).join('') + '</div>';
   $('#pEpsX').onclick = () => { box.classList.remove('on'); pEpsOpen = false; hubPop('eps'); };
   const on = box.querySelector('.epi.on');
   if (on && box.classList.contains('on')) {
@@ -3356,12 +3402,13 @@ async function playItem(id, dir, title, opt) {
       if (hasGesture) {
         try { v.muted = false; } catch (e) { /* 忽略 */ }
         pAutoMuted = false;
+        paintPMute(false);
       } else {
         pAutoMuted = false;
-        const pm = $('#pMute'); if (pm) pm.textContent = '🔇';
+        paintPMute(true);
         const unmuteOnce = () => {
           try { v.muted = false; } catch (e) { /* 忽略 */ }
-          const mb = $('#pMute'); if (mb) mb.textContent = '🔊';
+          paintPMute(false);
           const vol = $('#pVol'); if (vol && vol.value === '0') vol.value = '100';
         };
         v.addEventListener('pointerdown', unmuteOnce, { once: true });
@@ -3456,7 +3503,7 @@ async function playItem(id, dir, title, opt) {
     const x = PV();
     x.muted = !x.muted;
     if (!x.muted && x.volume === 0) x.volume = 1;
-    $('#pMute').textContent = x.muted ? '🔇' : '🔊';
+    paintPMute(x.muted);
     $('#pVol').value = x.muted ? 0 : Math.round(x.volume * 100);
     try { localStorage.setItem('wb-play-mute', x.muted ? '1' : '0'); } catch (e) { /* 忽略 */ }
   };
@@ -3875,6 +3922,34 @@ async function playItem(id, dir, title, opt) {
     $('#pQualMenu').classList.remove('on');
     $('#pAudioMenu').classList.toggle('on');
   };
+
+  // 手机端「更多」：只复用上面这些按钮，不另起一套播放逻辑
+  const moreBtn = $('#pMore'), moreSheet = $('#pMoreSheet');
+  if (moreBtn && moreSheet) {
+    const moreClose = () => moreSheet.classList.remove('on');
+    const moreFill = () => {
+      const put = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+      put('#pmsEps', pEpsList.length > 1 ? '共 ' + pEpsList.length + ' 集' : '单集');
+      put('#pmsRate', ($('#pRate') && $('#pRate').textContent.trim()) || '1.0×');
+      const q = ($('#pQual') && $('#pQual').textContent.trim()) || '自动';
+      put('#pmsQual', q.replace(/^画质[·\s]*/, '') || '自动');
+      const sub = ($('#pSub') && $('#pSub').textContent.trim()) || '';
+      put('#pmsSub', sub && sub !== '字幕' ? sub : '选择字幕');
+      const aud = ($('#pAudio') && $('#pAudio').textContent.trim()) || '';
+      put('#pmsAudio', aud && aud !== '音轨' ? aud : '选择音轨');
+    };
+    moreBtn.onclick = (e) => { e.stopPropagation(); moreFill(); moreSheet.classList.add('on'); };
+    const moreX = $('#pMoreX'); if (moreX) moreX.onclick = moreClose;
+    moreSheet.addEventListener('click', (e) => { if (e.target === moreSheet) moreClose(); });
+    moreSheet.querySelectorAll('[data-more]').forEach((row) => {
+      row.onclick = () => {
+        moreClose();
+        const map = { eps: '#pEpsBtn', rate: '#pRate', qual: '#pQual', sub: '#pSub', audio: '#pAudio' };
+        const target = $(map[row.dataset.more]);
+        if (target) target.click();
+      };
+    });
+  }
   // 拍照键已从两端去掉（2026-11-16）：不再给 #pShot 绑事件，元素不存在时也不报错
   $('#pSubFile').onchange = (e) => {
     const f = e.target.files && e.target.files[0];
@@ -4086,8 +4161,7 @@ async function playItem(id, dir, title, opt) {
     }
     if (localStorage.getItem('wb-play-mute') === '1') v.muted = true;
   } catch (e) { /* 忽略 */ }
-  $('#pMute').title = v.muted ? '取消静音（M）' : '静音（M）';
-  $('#pMute').textContent = v.muted ? '🔇' : '🔊';
+  paintPMute(v.muted);
   $('#pVol').value = v.muted ? 0 : Math.round(v.volume * 100);
 
   $('#pEpsBtn').onclick = () => {
@@ -5728,7 +5802,7 @@ function applySetSec() {
   document.querySelectorAll('#ovwGroup [data-jump]').forEach((b) => {
     b.style.display = window.IS_ADMIN ? '' : 'none';
   });
-  if (CUR_SEC === 'ovw') paintOverview();
+  if (CUR_SEC === 'ovw') { paintOverview(); setTimeout(maybeAutoCheckUpdate, 400); }
 }
 function setSec(sec, focusSel) {
   // 老的深链还在传 basic/adv/net/tools，统一换算到新分区
@@ -5754,6 +5828,143 @@ document.querySelectorAll('#ovwGroup [data-jump]').forEach((b) => {
 });
 $('#setNav').onclick = (e) => { const b = e.target.closest('button[data-sec]'); if (b) setSec(b.dataset.sec); };
 applySetSec();
+
+/* ---------------- 在线更新（超级管理员） ---------------- */
+// 一条路走完：检查 → 下载 → 校验就绪 → 点一下重启。用户不用管压缩包、路径、命令。
+const UPD = { timer: null, autoTried: false, mode: 'idle', latest: '' };
+
+function updPaint(s) {
+  const cur = $('#updCur'), st = $('#updState'), go = $('#updGo'), tip = $('#updTip');
+  if (!st) return;
+  if (cur) cur.textContent = (s && s.current) || '—';
+  const p = (s && s.progress) || {};
+  if (p.phase === 'downloading') {
+    st.textContent = '正在下载 ' + (p.percent || 0) + '%';
+    if (tip) tip.textContent = p.msg || '下载中，别关这个页面就行。';
+    if (go) go.style.display = 'none';
+    return;
+  }
+  if (p.phase === 'staging') {
+    st.textContent = '正在解压校验…';
+    return;
+  }
+  if (s && s.canApply && s.latest) {
+    st.textContent = '新版本 ' + s.latest + ' 已就绪';
+    if (go) { go.style.display = ''; go.textContent = '立即重启并更新'; go.dataset.mode = 'apply'; }
+    if (tip) tip.textContent = '已下载并校验通过。点“立即重启并更新”，服务会重启一次，十几秒后页面自动刷新。';
+    return;
+  }
+  if (s && s.latest && s.latest !== s.current) {
+    st.textContent = '发现新版本 ' + s.latest;
+    if (go) { go.style.display = ''; go.textContent = '下载更新'; go.dataset.mode = 'download'; }
+    if (tip) tip.textContent = (s.notes ? s.notes + '　' : '') + '包大小约 ' + Math.round((s.size || 0) / 1048576) + ' MB。';
+    return;
+  }
+  if (s && s.latest === s.current) {
+    st.textContent = '已是最新';
+    if (go) go.style.display = 'none';
+    if (tip) tip.textContent = '当前就是最新版。有新版本时会自动提示。';
+    return;
+  }
+  if (s && s.error) {
+    st.textContent = '检查失败';
+    if (tip) tip.textContent = s.error + '（不影响使用，稍后再点一次）';
+    return;
+  }
+  st.textContent = '还没检查';
+}
+
+function updStopPoll() {
+  if (UPD.timer) { clearInterval(UPD.timer); UPD.timer = null; }
+}
+
+async function updPoll() {
+  const r = await api('GET', '/api/update/state', null, { noRetry: true, timeoutMs: 20000 });
+  if (s && s.ok) {
+    updPaint(s);
+    if (s.applied) { location.reload(); return; }
+    if (s.canApply) updStopPoll();            // 已经就绪，别再刷了
+    if (s.progress && s.progress.phase === 'error') updStopPoll();
+  }
+}
+
+async function updCheck(force) {
+  const st = $('#updState');
+  if (st) st.textContent = '正在检查…';
+  const r = await api('POST', '/api/update/check', { force: !!force }, { noRetry: true, timeoutMs: 25000 });
+  if (!r || r.ok === false) {
+    if (st) st.textContent = '检查失败';
+    const tip = $('#updTip');
+    if (tip) tip.textContent = (r && r.msg) || '检查失败，稍后再试';
+    return r;
+  }
+  UPD.latest = r.latest || '';
+  updPaint({ current: r.current, latest: r.latest, notes: r.notes, size: r.size, canApply: false, error: '' });
+  return r;
+}
+
+async function updDownload() {
+  const r = await api('POST', '/api/update/download', {}, { noRetry: true, timeoutMs: 20000 });
+  if (!r || r.ok === false) { toast((r && r.msg) || '下载没能开始'); return; }
+  const go = $('#updGo');
+  if (go) go.style.display = 'none';
+  updStopPoll();
+  UPD.timer = setInterval(() => { updPoll().catch(() => {}); }, 900);
+  updPoll().catch(() => {});
+}
+
+async function updApply() {
+  if (!window.confirm('现在重启服务并更新？正在看片的话会被打断，可以先选“取消”，下次再更新。')) return;
+  const st = $('#updState'), tip = $('#updTip'), go = $('#updGo');
+  if (st) st.textContent = '正在更新…';
+  if (tip) tip.textContent = '服务马上会重启一次，页面自己会刷新，别关浏览器。';
+  if (go) go.style.display = 'none';
+  // 先记下“现在”的版本：重启期间旧进程可能还会应答，不能拿空值做比较，否则会立刻刷回旧页面
+  let before = '';
+  try { const v = await api('GET', '/api/version', null, { noRetry: true, timeoutMs: 4000 }); before = (v && v.version) || ''; } catch (e) { /* 记不到就退化成只看服务是否恢复 */ }
+  const r = await api('POST', '/api/update/apply', {}, { noRetry: true, timeoutMs: 60000 });
+  if (!r || r.ok === false) {
+    if (st) st.textContent = '更新失败';
+    if (tip) tip.textContent = (r && r.msg) || '更新失败，旧文件已备份在 _update_backup 里';
+    return;
+  }
+  // 等新版起来：版本号变了就刷新页面
+  let n = 0;
+  const wait = setInterval(async () => {
+    n++;
+    try {
+      const v = await api('GET', '/api/version', null, { noRetry: true, timeoutMs: 4000 });
+      if (v && v.ok && v.version && before && v.version !== before) { clearInterval(wait); location.reload(); return; }
+      if (v && v.ok && v.version && !before && n > 4) { clearInterval(wait); location.reload(); return; }
+    } catch (e) { /* 重启中连不上是正常的 */ }
+    if (n > 40) { clearInterval(wait); if (st) st.textContent = '已更新，请手动刷新页面'; }
+  }, 1500);
+}
+
+// 打开设置概览时静默查一次（服务端有 6 小时缓存，不会每次都打网络）。只给超级管理员。
+function maybeAutoCheckUpdate() {
+  try {
+    if (!window.IS_OWNER || UPD.autoTried) return;
+    UPD.autoTried = true;
+    updCheck(false).catch(() => {});
+  } catch (e) { /* 更新模块还没就绪就算了 */ }
+}
+
+function initUpdate() {
+  const chk = $('#updCheck'), go = $('#updGo');
+  if (chk) chk.onclick = () => updCheck(true);
+  if (go) {
+    go.onclick = () => {
+      if (go.dataset.mode === 'apply') return updApply();
+      return updDownload();
+    };
+  }
+  if (!window.IS_OWNER) return;
+  api('GET', '/api/version', null, { noRetry: true, timeoutMs: 8000 })
+    .then((v) => { const cur = $('#updCur'); if (cur && v && v.version) cur.textContent = v.version; })
+    .catch(() => {});
+}
+initUpdate();
 
 /* ---------------- 待审批账号：不用打开设置也能看到 ---------------- */
 let PENDING_N = 0, PENDING_SEEN = false;
@@ -11694,7 +11905,7 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
 (function () {
   var el = document.getElementById('pTitle');
   if (!el) return;
-  function clipped() { return el.scrollHeight - el.clientHeight > 4; }
+  function clipped() { return el.scrollHeight - el.clientHeight > 4 || el.scrollWidth - el.clientWidth > 4; }
   function sync() {
     if (el.classList.contains('expanded')) { el.classList.remove('trunc'); return; }
     el.classList.toggle('trunc', clipped());

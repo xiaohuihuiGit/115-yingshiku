@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261211e">
+  <link rel="stylesheet" href="/css/app.css?v=20261211r">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -547,6 +547,17 @@
         <button class="ghost sm" data-jump="logs-diagnose">运行统计</button>
         <button class="ghost sm" data-jump="logs-src">搜索源健康</button>
       </div>
+    </div>
+
+    <div class="dgroup" data-sec="ovw" data-noOwner="1" id="updGroup">
+      <div class="dlabel">版本与更新</div>
+      <div class="ditem"><span class="dk">当前版本</span><span class="dv" id="updCur">—</span></div>
+      <div class="ditem"><span class="dk">更新状态</span><span class="dv" id="updState">还没检查</span></div>
+      <div class="ovwacts">
+        <button class="ghost sm" id="updCheck">检查更新</button>
+        <button class="ghost sm" id="updGo" style="display:none">下载更新</button>
+      </div>
+      <div class="dtip" id="updTip">有新版本会在这里提示，点一下就自动下载、校验、替换，重启后生效。你的账号、收藏、观看记录、片源配置都不会动。</div>
     </div>
 
     <div class="dgroup" data-sec="ovw">
@@ -1135,12 +1146,23 @@
       </div>
     </div>
     <div class="phead">
-      <button class="pic pback" id="pClose" title="返回上一页" aria-label="返回上一页"><span class="pback-ar">‹</span><span class="pback-tx">返回</span></button>
-      <div class="ptitle" id="pTitle">播放</div>
-      <span class="psrc" id="pSrc" style="display:none" title="点击查看画质与音质说明"></span>
-      <button class="ghost sm" id="pSkipBtn" style="display:none">跳过片头</button>
-      <a class="ghost sm" id="pOpen115" target="_blank" rel="noreferrer" style="display:none">用 115 打开</a>
-      <button class="ghost sm" id="pModeBtn" style="display:none" title="切换线路">线路</button>
+      <button class="pic pback" id="pClose" title="返回上一页" aria-label="返回上一页">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        <span class="pback-tx">返回</span>
+      </button>
+      <div class="ptitlebox">
+        <div class="ptitle" id="pTitle">播放</div>
+        <span class="psrc" id="pSrc" style="display:none" title="点击查看画质与音质说明"></span>
+      </div>
+      <div class="phead-actions">
+        <button class="ghost sm" id="pSkipBtn" style="display:none">跳过片头</button>
+        <a class="ghost sm" id="pOpen115" target="_blank" rel="noreferrer" style="display:none">用 115 打开</a>
+        <button class="ghost sm" id="pModeBtn" style="display:none" title="切换线路">线路</button>
+        <button class="phtxt" id="pCast" title="投屏到电视">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-7"/><path d="M2 12a8 8 0 0 1 8 8"/><path d="M2 16a4 4 0 0 1 4 4"/><path d="M2 20h.01"/></svg>
+          <span>投屏</span>
+        </button>
+      </div>
     </div>
     <div class="phint" id="pRemoteTip" style="display:none">
       <span></span>
@@ -1150,7 +1172,9 @@
       <video id="pv" playsinline webkit-playsinline x5-playsinline x5-video-player-type="h5" x5-video-player-fullscreen="true" x5-video-orientation="landscape" disableRemotePlayback disablePictureInPicture controlsList="nodownload noremoteplayback noplaybackrate" preload="metadata" crossorigin="anonymous"></video>
       <div class="psub" id="pSubLayer"><span id="pSubLine"></span></div>
       <input type="file" id="pSubFile" accept=".srt,.ass,.ssa,.vtt,.sub,text/plain" style="display:none">
-      <button class="pbig" id="pBig">▶</button>
+      <button class="pbig" id="pBig" aria-label="播放">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+      </button>
       <div class="pspin on" id="pSpin"></div>
       <div class="pmsg" id="pMsg">正在连接 115…</div>
       <div class="pgest" id="pGest" aria-hidden="true"></div>
@@ -1186,11 +1210,19 @@
         <div class="ptip noframe" id="pTip"><canvas id="pTipCv" width="176" height="99"></canvas><span id="pTipT">0:00</span></div>
       </div>
       <div class="prow">
-        <button class="pic" id="pPrev" title="上一集（←）" style="display:none">⏮</button>
-        <button class="pic" id="pToggle" title="播放 / 暂停（空格）">▶</button>
-        <button class="pic" id="pNext" title="下一集（→）" style="display:none">⏭</button>
-        <span class="ptime" id="pTime">0:00 / --:--</span>
-        <button class="pic" id="pMute" title="静音（M）">🔊</button>
+        <button class="pic" id="pPrev" title="上一集（←）" aria-label="上一集" style="display:none">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM18 5v14L9 12z"/></svg>
+        </button>
+        <button class="pic" id="pToggle" title="播放 / 暂停（空格）" aria-label="播放">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+        </button>
+        <button class="pic" id="pNext" title="下一集（→）" aria-label="下一集" style="display:none">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM6 5v14l9-7z"/></svg>
+        </button>
+        <span class="ptime" id="pTime"><span id="pTimeCur">0:00</span><span class="ptime-all" id="pTimeAll"> / --:--</span></span>
+        <button class="pic" id="pMute" title="静音（M）" aria-label="静音">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5Z"/><path d="M17 9.5a4 4 0 0 1 0 5M19.5 7a7.5 7.5 0 0 1 0 10"/></svg>
+        </button>
         <input type="range" id="pVol" class="pvol" min="0" max="100" value="100" title="音量">
         <span class="pgrow"></span>
         <button class="ptxt" id="pEpsBtn" style="display:none">选集</button>
@@ -1207,9 +1239,26 @@
           <button class="ptxt" id="pAudio" title="音轨">音轨</button>
           <div class="pmenu" id="pAudioMenu"></div>
         </div>
-        <button class="ptxt" id="pCast" title="投屏到电视">投屏</button>
-        <button class="pic" id="pPiP" title="画中画" style="display:none">▣</button>
-        <button class="pic" id="pFs" title="全屏（F）">⛶</button>
+        <button class="pic" id="pPiP" title="画中画" aria-label="画中画" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="12" width="7" height="6" rx="1" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="pic pmore" id="pMore" title="更多播放设置" aria-label="更多播放设置">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+          <span class="pmlabel">更多</span>
+        </button>
+        <button class="pic" id="pFs" title="全屏（F）" aria-label="全屏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="pmoresheet" id="pMoreSheet">
+      <div class="pmscard">
+        <div class="pmshead"><b>播放设置</b><button class="pmsx" id="pMoreX" aria-label="关闭更多设置">✕</button></div>
+        <button class="pmsrow" data-more="eps"><span class="pmst"><b>选集</b><em id="pmsEps">—</em></span><i>›</i></button>
+        <button class="pmsrow" data-more="rate"><span class="pmst"><b>倍速</b><em id="pmsRate">—</em></span><i>›</i></button>
+        <button class="pmsrow" data-more="qual"><span class="pmst"><b>画质</b><em id="pmsQual">—</em></span><i>›</i></button>
+        <button class="pmsrow" data-more="sub"><span class="pmst"><b>字幕</b><em id="pmsSub">—</em></span><i>›</i></button>
+        <button class="pmsrow" data-more="audio"><span class="pmst"><b>音轨</b><em id="pmsAudio">—</em></span><i>›</i></button>
       </div>
     </div>
   </div>
@@ -1265,7 +1314,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=584d874846b9" defer></script>
+  <script src="/js/app.build.js?v=394d1b6e6b85" defer></script>
 </body>
 </html>
 

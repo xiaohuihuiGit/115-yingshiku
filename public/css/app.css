@@ -2361,3 +2361,338 @@ body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);tran
   body:has(#tsPanel.on) #tsPanel,
   body:has(#notifPanel.on) #notifPanel{pointer-events:auto}
 }
+
+/* ===== 20261211f 播放器 UI：视频优先、控件退后（腾讯视频式极简） ===== */
+.pwrap{--p-accent:#3d7dff;--p-accent2:#3ed6ff}
+/* 顶栏：只留返回、片名/档位、投屏；去掉玻璃胶囊和大号参数 */
+.phead{padding:max(.65rem,env(safe-area-inset-top)) 1rem 2.6rem;gap:.5rem;align-items:flex-start;background:linear-gradient(180deg,rgba(0,0,0,.72),rgba(0,0,0,.34) 58%,transparent)}
+.ptitlebox{flex:1;min-width:0;display:flex;flex-direction:column;gap:.16rem;padding-top:.12rem}
+.ptitlebox .ptitle{flex:none;font-size:1.05rem;font-weight:600;line-height:1.25;letter-spacing:.01em;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+.psrc{font-size:.72rem;line-height:1.2;color:rgba(255,255,255,.62);border:0;padding:0;width:max-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+.psrc:hover{color:rgba(255,255,255,.92)}
+.pback.pic{width:2.5rem;min-width:2.5rem;height:2.5rem;min-height:2.5rem;margin:0 .08rem 0 -.4rem;padding:0;border:0!important;border-radius:50%;background:transparent!important;background-image:none!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;color:#fff}
+.pback.pic svg{width:1.55rem;height:1.55rem;display:block}
+.pback.pic:hover{background:rgba(255,255,255,.13)!important;transform:none}
+.phead-actions{display:flex;align-items:center;gap:.1rem;flex:none;padding-top:.1rem}
+.phead-actions .ghost.sm{background:transparent;border:0;box-shadow:none;color:rgba(255,255,255,.7);font-size:.74rem;padding:.25rem .35rem}
+.phead-actions .ghost.sm:hover{color:#fff;background:rgba(255,255,255,.1)}
+.phtxt{display:inline-flex;align-items:center;justify-content:center;gap:.28rem;background:transparent;border:0;color:rgba(255,255,255,.86);font-family:inherit;font-size:.76rem;line-height:1;padding:.38rem .42rem;border-radius:.4rem;cursor:pointer}
+.phtxt svg{width:1.18rem;height:1.18rem;display:block}
+.phtxt:hover{background:rgba(255,255,255,.12);color:#fff}
+/* 进度条：视觉 3px，触摸热区不缩 */
+.pctl{padding:.25rem .95rem calc(.42rem + env(safe-area-inset-bottom));background:linear-gradient(to top,rgba(0,0,0,.86),rgba(0,0,0,.46) 52%,transparent)}
+.pseek{height:1.05rem;margin:0 0 .12rem}
+.pseek::before{height:3px;border-radius:2px;background:rgba(255,255,255,.22)}
+.pseek:hover::before{height:4px}
+.pseek .pbuf,.pseek .pdone{height:3px;border-radius:2px}
+.pseek:hover .pbuf,.pseek:hover .pdone{height:4px}
+.pseek .pbuf{background:rgba(255,255,255,.34)}
+.pseek .pdone{background:linear-gradient(90deg,#2f7cff,#3ed6ff)}
+.pknob{width:.68rem;height:.68rem;margin-left:-.34rem;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45);transform:translateY(-50%) scale(1)}
+.pseek:hover .pknob,.pseek.drag .pknob{transform:translateY(-50%) scale(1.15)}
+.ptip{bottom:1.1rem}
+/* 操作行：播放键略大，其余降字号、降亮度 */
+.prow{gap:.12rem}
+.prow .pic{width:2rem;height:2rem;padding:0;border-radius:50%;color:rgba(255,255,255,.92);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.prow .pic svg{width:1.12rem;height:1.12rem;display:block}
+.prow #pToggle{width:2.35rem;height:2.35rem;color:#fff}
+.prow #pToggle svg{width:1.42rem;height:1.42rem}
+.prow #pPrev,.prow #pNext{color:rgba(255,255,255,.78)}
+.prow .pic:hover{background:rgba(255,255,255,.13)}
+.ptime{font-size:.72rem;line-height:1;color:rgba(255,255,255,.72);min-width:0;margin:0 .38rem 0 .28rem;letter-spacing:.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pvol{width:3.4rem;height:.18rem;accent-color:#fff;opacity:.72}
+.pvol:hover{opacity:1}
+.ptxt{font-size:.72rem;line-height:1;color:rgba(255,255,255,.76);padding:.38rem .3rem;min-width:0;border-radius:.35rem;display:inline-flex;align-items:center;gap:.25rem;white-space:nowrap}
+.ptxt:hover{background:rgba(255,255,255,.11);color:#fff}
+.ptxt.act{color:#8fc0ff}
+/* 设置项用细线性图标，不再靠文字堆成设置菜单 */
+#pEpsBtn::before,#pRate::before,#pQual::before,#pSub::before,#pAudio::before{content:"";width:.95rem;height:.95rem;flex:none;background:currentColor;opacity:.9;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat}
+#pEpsBtn::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8'%3E%3Crect x='3' y='3' width='7' height='7' rx='1'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1'/%3E%3Crect x='14' y='14' width='7' height='7' rx='1'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8'%3E%3Crect x='3' y='3' width='7' height='7' rx='1'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1'/%3E%3Crect x='14' y='14' width='7' height='7' rx='1'/%3E%3C/svg%3E")}
+#pRate::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='13' r='8'/%3E%3Cpath d='M12 13l3.2-3.2'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='13' r='8'/%3E%3Cpath d='M12 13l3.2-3.2'/%3E%3C/svg%3E")}
+#pQual::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='12' rx='2'/%3E%3Cpath d='M8 21h8M12 17v4'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='12' rx='2'/%3E%3Cpath d='M8 21h8M12 17v4'/%3E%3C/svg%3E")}
+#pSub::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2'/%3E%3Cpath d='M10 10.5a2.4 2.4 0 1 0 0 3M17 10.5a2.4 2.4 0 1 0 0 3'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2'/%3E%3Cpath d='M10 10.5a2.4 2.4 0 1 0 0 3M17 10.5a2.4 2.4 0 1 0 0 3'/%3E%3C/svg%3E")}
+#pAudio::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9v6h4l5 4V5L9 9H5Z'/%3E%3Cpath d='M17 9.5a4 4 0 0 1 0 5'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9v6h4l5 4V5L9 9H5Z'/%3E%3Cpath d='M17 9.5a4 4 0 0 1 0 5'/%3E%3C/svg%3E")}
+/* 菜单：小浮层收干净，当前项用细蓝边，不再像调试面板 */
+.pmenu{background:rgba(18,20,25,.96);border:1px solid rgba(255,255,255,.11);border-radius:.85rem;padding:.4rem;box-shadow:0 1.2rem 3rem rgba(0,0,0,.6);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+.pmenu .pmh{font-size:.76rem;font-weight:600;color:rgba(255,255,255,.9)}
+.pmenu .pmitem{border-radius:.5rem}
+.pmenu .pmitem.on{background:rgba(61,125,255,.14);box-shadow:inset 0 0 0 1px rgba(110,168,255,.42);color:#fff!important}
+.pmenu .pmitem.on .pmcheck{color:#8fc0ff}
+/* 加载态：去掉黑底提示框和粗动画条，只留细圈 + 一行小字 */
+.pspin{width:2rem;height:2rem;margin:-1rem 0 0 -1rem;border-width:2.5px;border-color:rgba(255,255,255,.2);border-top-color:#fff;background:none;box-shadow:none}
+.pmsg{transform:translate(-50%,1.7rem);padding:0;background:transparent;border:0;color:rgba(255,255,255,.72);font-size:.78rem;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.pmsg.err{padding:.95rem 1.1rem;background:rgba(0,0,0,.78);border:1px solid rgba(255,255,255,.08);border-radius:.75rem;color:#c7cbd3}
+.ploadbar{display:none!important}
+.pbig{width:4.4rem;height:4.4rem;background:rgba(0,0,0,.38);border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.pbig svg{width:1.7rem;height:1.7rem;display:block;margin-left:.12rem}
+.pbig:hover{background:rgba(0,0,0,.5)}
+/* 手机/竖屏：顶栏更瘦，投屏只留图标，底部一行优先放得下 */
+@media (max-width:640px),(pointer:coarse){
+  .phead{padding:max(.5rem,env(safe-area-inset-top)) .65rem 2rem;gap:.2rem}
+  .ptitlebox{padding-top:.2rem}
+  .ptitlebox .ptitle{font-size:.96rem}
+  .psrc{font-size:.64rem}
+  .pback.pic{width:2.2rem;min-width:2.2rem;height:2.2rem;min-height:2.2rem;margin-left:-.28rem}
+  .pback.pic svg{width:1.4rem;height:1.4rem}
+  .phead-actions .ghost.sm{font-size:.66rem;padding:.2rem .25rem}
+  .phtxt{padding:.42rem;gap:0}
+  .phtxt span{display:none}
+  .phtxt svg{width:1.22rem;height:1.22rem}
+  .pctl{padding:.15rem .55rem calc(.3rem + env(safe-area-inset-bottom))}
+  .pseek{height:1.9rem;margin:0}
+  .pseek::before,.pseek .pbuf,.pseek .pdone{height:3px}
+  .pseek:hover::before,.pseek:hover .pbuf,.pseek:hover .pdone{height:3px}
+  .pknob{width:.72rem;height:.72rem;margin-left:-.36rem;transform:translateY(-50%) scale(1)}
+  .prow{gap:.02rem;justify-content:flex-start}
+  .pgrow{display:block;flex:1 1 auto;min-width:.1rem}
+  .prow .pic{width:1.85rem;height:2.25rem;padding:0}
+  .prow .pic svg{width:1.05rem;height:1.05rem}
+  .prow #pToggle{width:2.15rem;height:2.25rem}
+  .prow #pToggle svg{width:1.3rem;height:1.3rem}
+  .ptime{font-size:.62rem;margin:0 .18rem 0 .12rem;letter-spacing:-.01em}
+  .ptxt{font-size:.66rem;padding:.45rem .13rem;gap:.16rem;min-width:0}
+  .ptxt::before{width:.82rem;height:.82rem}
+  .pvol{display:none}
+  .pmenu{border-radius:.9rem}
+  .pmenu .pmh{font-size:.78rem}
+  .pmenu .pmitem.on{box-shadow:inset 0 0 0 1px rgba(110,168,255,.36)}
+  .pbig{width:4.2rem;height:4.2rem}
+  .pbig svg{width:1.55rem;height:1.55rem}
+  /* 480 以下旧规则会隐藏投屏，这里把它收回到右上角图标 */
+  .phead #pCast{display:inline-flex!important}
+  /* 极窄屏：倍速/画质文案再收一点，别把全屏挤出去 */
+  @media (max-width:380px){
+    .ptxt{font-size:.62rem;padding:.4rem .08rem}
+    .ptime{font-size:.58rem;margin:0 .08rem}
+    .prow .pic{width:1.7rem}
+    .prow #pToggle{width:2rem}
+  }
+}
+/* 横屏矮屏：顶栏底栏都再薄一点，画面优先 */
+@media (max-height:520px) and (orientation:landscape){
+  .phead{padding-top:max(.35rem,env(safe-area-inset-top));padding-bottom:1.6rem}
+  .pctl{padding-bottom:calc(.28rem + env(safe-area-inset-bottom))}
+  .pseek{height:.9rem}
+}
+
+/* 20261211g 手机竖屏不再挤总时长：只显示当前时间，横屏仍保留总时长 */
+.ptime-all{color:rgba(255,255,255,.46)}
+@media (max-width:640px) and (orientation:portrait),(pointer:coarse) and (max-width:640px){
+  .ptime-all{display:none}
+}
+
+/* 20261211h 手机竖屏：设置项收成图标，只保留倍速数字，避免把字幕/音轨/全屏挤出屏幕 */
+@media (max-width:640px),(pointer:coarse){
+  #pEpsBtn,#pQual,#pSub,#pAudio{font-size:0;gap:0;padding:.45rem .28rem;min-width:1.75rem;justify-content:center}
+  #pEpsBtn::before,#pQual::before,#pSub::before,#pAudio::before{width:1.02rem;height:1.02rem}
+  #pRate{font-size:.64rem;padding:.45rem .12rem;gap:.15rem}
+  #pRate::before{width:.78rem;height:.78rem}
+}
+
+/* ===== 20261211j 电脑端放大一档：字号、按钮、进度条都别再小家子气；投屏给深色胶囊底 ===== */
+@media (min-width:641px) and (pointer:fine){
+  .phead{padding:1rem 1.3rem 3rem;background:linear-gradient(180deg,rgba(0,0,0,.82),rgba(0,0,0,.42) 58%,transparent)}
+  .pback.pic{width:2.8rem;min-width:2.8rem;height:2.8rem;min-height:2.8rem;margin-left:-.45rem}
+  .pback.pic svg{width:1.75rem;height:1.75rem}
+  .ptitlebox{padding-top:.16rem;gap:.22rem}
+  .ptitlebox .ptitle{font-size:1.28rem;line-height:1.3}
+  .psrc{font-size:.86rem}
+  .phead-actions{gap:.3rem}
+  .phtxt{font-size:.9rem;gap:.4rem;padding:.52rem .7rem;background:rgba(0,0,0,.42);border:1px solid rgba(255,255,255,.28);box-shadow:0 4px 16px rgba(0,0,0,.38);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+  .phtxt svg{width:1.35rem;height:1.35rem}
+  .phtxt:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.5)}
+  .phead-actions .ghost.sm{font-size:.82rem;padding:.32rem .45rem}
+  .pctl{padding:.4rem 1.15rem calc(.7rem + env(safe-area-inset-bottom));background:linear-gradient(to top,rgba(0,0,0,.9),rgba(0,0,0,.55) 52%,transparent)}
+  .pseek{height:1.25rem;margin-bottom:.18rem}
+  .pseek::before{height:4px}
+  .pseek:hover::before{height:5px}
+  .pseek .pbuf,.pseek .pdone{height:4px}
+  .pseek:hover .pbuf,.pseek:hover .pdone{height:5px}
+  .pknob{width:.85rem;height:.85rem;margin-left:-.425rem}
+  .prow{gap:.18rem}
+  .prow .pic{width:2.35rem;height:2.35rem}
+  .prow .pic svg{width:1.35rem;height:1.35rem}
+  .prow #pToggle{width:2.8rem;height:2.8rem}
+  .prow #pToggle svg{width:1.7rem;height:1.7rem}
+  .ptime{font-size:.9rem;margin:0 .5rem 0 .35rem}
+  .pvol{width:4.2rem;height:.22rem}
+  .ptxt{font-size:.85rem;padding:.5rem .42rem;gap:.32rem}
+  #pEpsBtn::before,#pRate::before,#pQual::before,#pSub::before,#pAudio::before{width:1.08rem;height:1.08rem}
+  #pRate::before{width:.92rem;height:.92rem}
+}
+
+/* ===== 20261211k 返回键恢复毛玻璃：电脑端带“返回”文字，手机端保留玻璃圆角按钮 ===== */
+.phead .pback.pic{
+  display:inline-flex;align-items:center;justify-content:center;gap:.48rem;
+  width:auto;min-width:0;height:auto;min-height:2.75rem;
+  margin:0 .1rem 0 -.2rem;padding:.42rem .85rem .42rem .68rem;
+  border-radius:.68rem;color:#fff;
+  background-color:rgba(12,14,18,.52)!important;
+  background-image:linear-gradient(145deg,rgba(255,255,255,.22),rgba(255,255,255,.03) 55%,rgba(255,255,255,.08))!important;
+  border:1px solid rgba(255,255,255,.36)!important;
+  box-shadow:0 8px 22px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.24)!important;
+  backdrop-filter:blur(14px) saturate(160%)!important;
+  -webkit-backdrop-filter:blur(14px) saturate(160%)!important;
+}
+.phead .pback.pic svg{width:1.55rem;height:1.55rem;flex:none}
+.phead .pback .pback-tx{display:inline;font-size:.9rem;font-weight:600;line-height:1;letter-spacing:.04em;color:#fff;white-space:nowrap}
+.phead .pback.pic:hover{background-color:rgba(255,255,255,.18)!important;border-color:rgba(255,255,255,.55)!important;transform:none}
+.phead .pback.pic:active{background-color:rgba(255,255,255,.24)!important;transform:scale(.985)}
+@media (min-width:641px){
+  .phead .pback.pic{min-height:2.95rem;padding:.5rem 1.05rem .5rem .78rem;gap:.55rem}
+  .phead .pback.pic svg{width:1.72rem;height:1.72rem}
+  .phead .pback .pback-tx{font-size:.94rem}
+}
+@media (max-width:640px),(pointer:coarse){
+  .phead .pback.pic{width:2.55rem;min-width:2.55rem;height:2.55rem;min-height:2.55rem;padding:0;border-radius:.68rem}
+  .phead .pback.pic svg{width:1.45rem;height:1.45rem}
+  .phead .pback .pback-tx{display:none}
+}
+
+/* ===== 20261211m 电脑端再放大一档：按 1080P 全屏观看距离校准 ===== */
+@media (min-width:641px) and (pointer:fine){
+  .ptitlebox .ptitle{font-size:1.38rem}
+  .psrc{font-size:.92rem}
+  .phead .pback.pic{min-height:3rem;padding:.55rem 1.1rem .55rem .8rem;gap:.58rem}
+  .phead .pback.pic svg{width:1.8rem;height:1.8rem}
+  .phead .pback .pback-tx{font-size:1rem}
+  .phtxt{font-size:1rem;padding:.58rem .82rem;gap:.45rem}
+  .phtxt svg{width:1.5rem;height:1.5rem}
+  .pctl{padding:.45rem 1.25rem calc(.75rem + env(safe-area-inset-bottom))}
+  .pseek{height:1.35rem}
+  .prow{gap:.2rem}
+  .prow .pic{width:2.5rem;height:2.5rem}
+  .prow .pic svg{width:1.45rem;height:1.45rem}
+  .prow #pToggle{width:3rem;height:3rem}
+  .prow #pToggle svg{width:1.85rem;height:1.85rem}
+  .ptime{font-size:1rem;margin:0 .55rem 0 .4rem}
+  .pvol{width:4.6rem}
+  .ptxt{font-size:.95rem;padding:.55rem .48rem;gap:.34rem}
+  #pEpsBtn::before,#pRate::before,#pQual::before,#pSub::before,#pAudio::before{width:1.18rem;height:1.18rem}
+  #pRate::before{width:1rem;height:1rem}
+}
+
+/* ===== 20261211n 按腾讯视频再收口：电脑端设置项纯文字，手机端图标下面带中文名，投屏换成标准投屏图标 ===== */
+@media (min-width:641px) and (pointer:fine){
+  .ptitlebox .ptitle{font-size:1.5rem}
+  .psrc{font-size:.95rem}
+  .phead .pback.pic{min-height:3.1rem;padding:.58rem 1.15rem .58rem .85rem}
+  .phead .pback.pic svg{width:1.85rem;height:1.85rem}
+  .phead .pback .pback-tx{font-size:1.05rem}
+  .phtxt{font-size:1.05rem;padding:.6rem .85rem}
+  .phtxt svg{width:1.55rem;height:1.55rem}
+  .prow{gap:.16rem}
+  .prow .pic{width:2.55rem;height:2.55rem}
+  .prow .pic svg{width:1.5rem;height:1.5rem}
+  .prow #pToggle{width:3.2rem;height:3.2rem}
+  .prow #pToggle svg{width:2.35rem;height:2.35rem}
+  .ptime{font-size:1.08rem;margin:0 .6rem 0 .45rem}
+  .pvol{width:5rem}
+  .ptxt{font-size:1.05rem;padding:.58rem .72rem;gap:0}
+  #pEpsBtn::before,#pRate::before,#pQual::before,#pSub::before,#pAudio::before{display:none!important}
+}
+@media (max-width:640px),(pointer:coarse){
+  .prow{gap:.02rem;justify-content:space-between}
+  .prow .pic{width:2.05rem;height:2.7rem;flex-direction:column;gap:.12rem}
+  .prow .pic svg{width:1.12rem;height:1.12rem}
+  .prow #pToggle{width:2.2rem;height:2.7rem}
+  .prow #pToggle svg{width:1.4rem;height:1.4rem}
+  .prow .ptxt{flex-direction:column;gap:.14rem;font-size:.62rem;line-height:1;padding:.28rem .08rem;min-width:2.3rem;min-height:2.7rem;justify-content:center}
+  #pEpsBtn::before,#pRate::before,#pSub::before,#pAudio::before{width:1.12rem;height:1.12rem;margin:0}
+  #pRate::before{width:.92rem;height:.92rem}
+  #pQual{font-size:0;min-width:2.3rem;gap:0}
+  #pQual::before{display:none!important}
+  #pQual::after{content:"画质";font-size:.62rem;line-height:1;color:inherit}
+  #pFs{width:2.3rem;gap:.12rem}
+  #pFs::after{content:"全屏";font-size:.62rem;line-height:1;color:inherit}
+  .phtxt{padding:.38rem .5rem;gap:.3rem}
+  .phtxt svg{width:1.2rem;height:1.2rem}
+  .phtxt span{font-size:.62rem;display:inline}
+}
+
+/* ===== 20261211p 画质/选集浮窗重做 + 手机端「更多」设置面板 ===== */
+#pQualMenu{width:min(23rem,calc(100vw - 1.4rem));min-width:0;padding:.55rem;border-radius:1rem}
+#pQualMenu .pmh{padding:.2rem .45rem .5rem;font-size:.78rem;font-weight:700;color:#f4f5f7}
+#pQualMenu .qrow{display:flex;align-items:center;gap:.7rem;min-height:3.5rem;padding:.72rem .8rem!important;border-radius:.7rem;white-space:normal;margin-top:.16rem}
+#pQualMenu .qrow:hover{background:rgba(255,255,255,.07)}
+#pQualMenu .qrow.on{background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+#pQualMenu .qmain{display:flex;flex-direction:column;gap:.18rem;min-width:0;flex:1}
+#pQualMenu .qmain b{font-size:.95rem;font-weight:700;line-height:1.25;color:#f2f4f8}
+#pQualMenu .qmain em{font-style:normal;font-size:.72rem;line-height:1.35;color:#9199a6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pQualMenu .qside{flex:none;font-size:.72rem;font-weight:600;color:#8fc0ff;letter-spacing:.02em}
+#pQualMenu .qrow.on .qside::before{content:"✓";margin-right:.22rem}
+#pQualMenu .pmf{margin-top:.45rem;padding:.55rem .5rem .25rem;font-size:.68rem}
+.peps{position:absolute;right:.9rem;top:4.4rem;bottom:7rem;width:min(430px,38%);border-radius:1rem;background:linear-gradient(180deg,rgba(32,33,38,.98),rgba(14,15,18,.99));border:1px solid rgba(255,255,255,.12);box-shadow:0 24px 70px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.06);backdrop-filter:blur(18px);overflow:hidden}
+.peps .eph{position:relative;display:block;padding:1rem 1.15rem .7rem;border-bottom:0}
+.peps .epht b{display:block;font-size:1.05rem;line-height:1.2;color:#f4f5f7;letter-spacing:.02em}
+.peps .epht .pcnt{display:block;margin-top:.22rem;font-size:.7rem;font-weight:400;color:#8f97a4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.peps .eph #pEpsX{position:absolute;right:.7rem;top:.7rem;width:1.7rem;height:1.7rem;border-radius:50%;background:rgba(255,255,255,.08);color:#cfd4dd;font-size:1rem}
+.peps .eph #pEpsX:hover{background:rgba(255,255,255,.18);color:#fff}
+.peps .epl{grid-template-columns:repeat(5,minmax(0,1fr));gap:.5rem;padding:.75rem 1rem 1.2rem;scrollbar-width:thin}
+.peps .epi{aspect-ratio:1;min-height:0;padding:0;border:1px solid rgba(255,255,255,.08);border-radius:.62rem;background:rgba(255,255,255,.06);font-size:.95rem;font-weight:600;color:#e7e9ee;transition:background .16s,border-color .16s,color .16s,transform .16s}
+.peps .epi:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.22)}
+.peps .epi.on{background:rgba(64,132,255,.2);border-color:rgba(120,170,255,.55);color:#cfe4ff;box-shadow:inset 0 0 0 1px rgba(120,170,255,.28)}
+.peps .epi:active{transform:scale(.95)}
+
+.pmoresheet{display:none}
+.pmore{display:none!important}
+.pmlabel{display:none}
+@media (max-width:640px),(pointer:coarse){
+  .phead{gap:.55rem;padding:.55rem .7rem 1.9rem}
+  .ptitlebox{min-width:0;flex:1;padding-top:0}
+  .ptitlebox .ptitle{font-size:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+  .psrc{display:none}
+  .phead .pback.pic{width:2.45rem;min-width:2.45rem;height:2.45rem;min-height:2.45rem}
+  .phtxt{padding:.38rem .48rem;gap:.28rem;flex:none}
+  .phtxt svg{width:1.12rem;height:1.12rem}
+  .phtxt span{font-size:.6rem;display:inline}
+  .prow{gap:.04rem;justify-content:space-between}
+  .prow #pToggle{width:2.35rem;height:2.75rem}
+  .prow #pToggle svg{width:1.5rem;height:1.5rem}
+  .ptime{font-size:.72rem;margin:0 .1rem}
+  .prow #pEpsBtn,.prow #pRate,.prow #pQual,.prow #pSub,.prow #pAudio{display:none!important}
+  .prow .pmore{display:inline-flex!important;width:2.25rem;height:2.75rem;flex-direction:column;gap:.12rem;color:rgba(255,255,255,.9)}
+  .prow .pmore svg{width:1.15rem;height:1.15rem}
+  .pmlabel{display:block;font-size:.62rem;line-height:1;color:rgba(255,255,255,.7)}
+  .prow #pFs{width:2.3rem;height:2.75rem;flex-direction:column;gap:.12rem}
+  .prow #pFs svg{width:1.12rem;height:1.12rem}
+  #pFs::after{content:"全屏";font-size:.62rem;line-height:1;color:rgba(255,255,255,.7)}
+
+  .peps{left:.5rem;right:.5rem;width:auto;top:auto;bottom:calc(4.5rem + env(safe-area-inset-bottom,0px));max-height:54%;border-radius:1rem}
+  .peps .eph{padding:.95rem .95rem .65rem}
+  .peps .epht b{font-size:1rem}
+  .peps .epl{grid-template-columns:repeat(5,minmax(0,1fr));gap:.42rem;padding:.65rem .75rem 1rem}
+  .peps .epi{font-size:.9rem;border-radius:.55rem}
+
+  #pQualMenu,#pSubMenu,#pAudioMenu{position:fixed!important;left:.5rem!important;right:.5rem!important;top:auto!important;bottom:calc(4.5rem + env(safe-area-inset-bottom,0px))!important;width:auto!important;min-width:0!important;max-height:62vh;z-index:70!important;border-radius:1rem;padding:.55rem;transform:none!important}
+  #pQualMenu .qrow{min-height:3.25rem;padding:.65rem .7rem!important}
+  #pQualMenu .qmain b{font-size:.9rem}
+  .pmenu .pmx{width:1.7rem;height:1.7rem}
+
+  .pmoresheet{position:fixed;inset:0;z-index:80;display:none;align-items:flex-end;background:rgba(0,0,0,.48);backdrop-filter:blur(2px)}
+  .pmoresheet.on{display:flex}
+  .pmscard{width:100%;background:linear-gradient(180deg,#202126,#121317);border-radius:1.15rem 1.15rem 0 0;border-top:1px solid rgba(255,255,255,.12);box-shadow:0 -20px 60px rgba(0,0,0,.5);padding:.7rem .75rem calc(.9rem + env(safe-area-inset-bottom,0px));animation:pmsUp .23s ease-out both}
+  @keyframes pmsUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
+  .pmshead{display:flex;align-items:center;justify-content:space-between;padding:.2rem .35rem .65rem}
+  .pmshead b{font-size:1rem;font-weight:700;color:#f4f5f7;letter-spacing:.02em}
+  .pmsx{width:1.8rem;height:1.8rem;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:#cfd4dd;font-size:1rem;line-height:1;font-family:inherit}
+  .pmsrow{width:100%;display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.95rem .6rem;background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.07);color:#f2f4f8;font-family:inherit;text-align:left;cursor:pointer}
+  .pmsrow:active{background:rgba(255,255,255,.06)}
+  .pmst{display:flex;flex-direction:column;gap:.16rem;min-width:0}
+  .pmst b{font-size:.96rem;font-weight:600;line-height:1.2}
+  .pmst em{font-style:normal;font-size:.7rem;line-height:1.3;color:#8f97a4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pmsrow i{font-style:normal;font-size:1.25rem;line-height:1;color:#6f7681}
+}
+
+/* 手机端长片名点开后仍然可以展开，不被单行省略锁死 */
+@media (max-width:640px),(pointer:coarse){
+  .ptitlebox .ptitle.expanded{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;-webkit-line-clamp:unset!important;display:block!important;max-height:5.4rem}
+}
+
+/* 选集格子再加一点对比度，暗室里也看得清 */
+.peps .epi{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.16);color:#f2f4f8}
+.peps .epi:hover{background:rgba(255,255,255,.17);border-color:rgba(255,255,255,.3)}
+.peps .epi.on{background:rgba(64,132,255,.3);border-color:rgba(140,190,255,.72);color:#fff;box-shadow:inset 0 0 0 1px rgba(160,205,255,.3),0 0 18px rgba(64,132,255,.18)}
+
+/* 画中画按钮点了没反应（浏览器/片源不支持），按用户要求直接去掉 */
+#pPiP{display:none!important}

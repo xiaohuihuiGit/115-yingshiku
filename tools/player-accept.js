@@ -6,7 +6,7 @@
  *   node tools/player-accept.js                 只跑断言，不走截图
  *   node tools/player-accept.shots=1            额外把每个档位的截图存到 %TEMP%\player-accept\
  *
- * 依赖：本机 Edge（无头）+ 服务已在 7788 跑着。不占桌面、不弹窗口。
+ * 依赖：本机 Edge（无头）+ 服务已在 7788 跑着（可用 PLAYER_BASE 指到预览端口）。不占桌面、不弹窗口。
  * 判定：一条不过就 exit 1，全过 exit 0，可直接挂到 CI 或定时任务里。
  */
 const { spawn } = require('child_process');
@@ -16,7 +16,7 @@ const os = require('os');
 const path = require('path');
 
 const PORT = 9421;
-const BASE = 'http://127.0.0.1:7788';
+const BASE = process.env.PLAYER_BASE || 'http://127.0.0.1:7788';
 const EDGE = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -135,13 +135,13 @@ async function pickEpisode() {
       const v=getComputedStyle(el).display; el.style.display=old; return v; };
     const wrap=q('.pwrap'), ctl=q('.pctl'), seek=q('.pseek'), knob=q('.pknob'),
           txt=q('.prow .ptxt'), time=q('.ptime'), vol=q('.pvol'),
-          back=q('.pback .pback-tx'), title=q('#pTitle'), src=q('#pSrc');
+          backSvg=q('.pback svg'), title=q('#pTitle'), src=q('#pSrc');
     return {
       wrap:r(wrap), ctl:r(ctl), seek:r(seek),
       knobW:knob?parseFloat(getComputedStyle(knob).width):0,
       txtFs:txt?fs2(txt):0, timeFs:time?fs2(time):0,
       volW:vol?r(vol).w:0,
-      backFs:back?fs2(back):0, titleFs:fs2(title), srcFs:src?fs2(src):0,
+      backSvg:!!backSvg, titleFs:fs2(title), srcFs:src?fs2(src):0,
       prevDisp:force(q('#pPrev')), nextDisp:force(q('#pNext')),
       vw:innerWidth
     };
@@ -150,14 +150,14 @@ async function pickEpisode() {
   try { dv = JSON.parse(d); } catch (e) { dv = {}; }
 
   check('播放器宽度接近满屏（≥1500）', dv.wrap && dv.wrap.w >= 1500, `宽 ${dv.wrap ? dv.wrap.w : '?'}`);
-  check('底栏高度 ≥70', dv.ctl && dv.ctl.h >= 70, `高 ${dv.ctl ? dv.ctl.h : '?'}`);
-  check('进度条高度 ≥24', dv.seek && dv.seek.h >= 24, `高 ${dv.seek ? dv.seek.h : '?'}`);
-  check('滑块直径 ≥15', dv.knobW >= 15, `${dv.knobW}`);
-  check('右侧按钮字号 ≥15.5', dv.txtFs >= 15.5, `${dv.txtFs}`);
-  check('时间字号 ≥14', dv.timeFs >= 14, `${dv.timeFs}`);
-  check('音量条宽 ≥85', dv.volW >= 85, `${dv.volW}`);
-  const fsEqual = Math.abs(dv.titleFs - dv.backFs) <= 0.6 && Math.abs(dv.srcFs - dv.backFs) <= 0.6;
-  check('顶栏三处字号一致（返回/片名/片源）', fsEqual, `返回 ${dv.backFs} / 片名 ${dv.titleFs} / 片源 ${dv.srcFs}`);
+  check('底栏高度 58–120（放大后仍紧凑）', dv.ctl && dv.ctl.h >= 58 && dv.ctl.h <= 120, `高 ${dv.ctl ? dv.ctl.h : '?'}`);
+  check('进度条触摸区高度 ≥16', dv.seek && dv.seek.h >= 16, `高 ${dv.seek ? dv.seek.h : '?'}`);
+  check('滑块直径 ≥9', dv.knobW >= 9, `${dv.knobW}`);
+  check('右侧按钮字号 12–18', dv.txtFs >= 12 && dv.txtFs <= 18, `${dv.txtFs}`);
+  check('时间字号 12–18', dv.timeFs >= 12 && dv.timeFs <= 18, `${dv.timeFs}`);
+  check('音量条宽 ≥40', dv.volW >= 40, `${dv.volW}`);
+  check('顶栏返回键是线性箭头（SVG）', dv.backSvg === true, String(dv.backSvg));
+  check('片名比片源信息更突出', dv.titleFs >= dv.srcFs + 3, `片名 ${dv.titleFs} / 片源 ${dv.srcFs}`);
   check('电脑端强制显示后上下集仍是 block（没被 !important 藏掉）', dv.prevDisp === 'block' && dv.nextDisp === 'block', `prev=${dv.prevDisp} next=${dv.nextDisp}`);
   await shot('desktop-1600.png');
 
@@ -228,7 +228,7 @@ async function pickEpisode() {
       rowOverflow: row.scrollWidth - row.clientWidth,
       prev: force(q('#pPrev')), next: force(q('#pNext')), mute: force(q('#pMute')),
       pip: force(q('#pPiP')), shot: force(q('#pShot')),
-      txtFs: q('.prow .ptxt') ? parseFloat(getComputedStyle(q('.prow .ptxt')).fontSize) : 0,
+      txtFs: q('#pRate') ? parseFloat(getComputedStyle(q('#pRate')).fontSize) : 0,
     };
   })())`);
   let mv = {};
@@ -237,7 +237,7 @@ async function pickEpisode() {
   check('手机端底栏五键强制显示后仍为 none',
     ['prev', 'next', 'mute', 'pip', 'shot'].every((k) => mv[k] === 'none' || mv[k] === 'missing'),
     `prev=${mv.prev} next=${mv.next} mute=${mv.mute} pip=${mv.pip} shot=${mv.shot}`);
-  check('手机端底栏高度 80–110', mv.ctlH >= 80 && mv.ctlH <= 110, `高 ${mv.ctlH}`);
+  check('手机端底栏高度 60–100', mv.ctlH >= 60 && mv.ctlH <= 100, `高 ${mv.ctlH}`);
   check('手机端底栏无横向溢出', mv.rowOverflow <= 0, `溢出 ${mv.rowOverflow}px`);
   check('手机端字号没被电脑端 clamp 抬高', mv.txtFs <= 13, `${mv.txtFs}px`);
   await shot('phone-390.png');
@@ -303,7 +303,7 @@ async function pickEpisode() {
   })())`);
   let lv = {};
   try { lv = JSON.parse(land); } catch (e) {}
-  check('横屏 844×390 底栏高度 80–110', lv.ctlH >= 80 && lv.ctlH <= 110, `高 ${lv.ctlH}`);
+  check('横屏 844×390 底栏高度 55–95', lv.ctlH >= 55 && lv.ctlH <= 95, `高 ${lv.ctlH}`);
   check('横屏 844×390 底栏无溢出', lv.overflow <= 0, `溢出 ${lv.overflow}px`);
   check('横屏 844×390 上下集仍隐藏', lv.prev === 'none' && lv.next === 'none', `prev=${lv.prev} next=${lv.next}`);
   await shot('land-844x390.png');
