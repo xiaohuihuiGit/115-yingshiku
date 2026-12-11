@@ -198,6 +198,19 @@ async function runMain() {
   assert.strictEqual(L.inspect().id, 'new-owner', '锁文件里仍是后来者的那把');
   fs.rmSync(TMP, { force: true });
 
+  // ---------- 四之五、心跳不能给别人的锁续命 ----------
+  const hp = L.enter('心跳竞争');
+  assert.ok(hp);
+  fs.rmSync(TMP, { force: true });
+  fs.writeFileSync(TMP, JSON.stringify({ id: 'other-owner', pid: 4242, host: os.hostname(), label: '别人', at: Date.now() }), 'utf8');
+  const m0 = fs.statSync(TMP).mtimeMs;
+  assert.strictEqual(L.__test.touchHeld(), false, '锁已经被换人，续租必须失败');
+  assert.strictEqual(fs.statSync(TMP).mtimeMs, m0, '不能修改别人锁的文件时间');
+  hp.release();
+  assert.ok(fs.existsSync(TMP), '释放也不能删掉别人的锁');
+  assert.strictEqual(L.inspect().id, 'other-owner', '别人的锁内容不能被改动');
+  fs.rmSync(TMP, { force: true });
+
   // ---------- 五、四个独立进程同时抢，只能有一个成功 ----------
   const start = Date.now() + 800;
   const goFile = TMP + '.go';

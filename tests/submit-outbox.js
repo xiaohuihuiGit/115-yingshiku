@@ -17,6 +17,7 @@ if (!process.env.HUB115_OUTBOX_LOCK_MS) process.env.HUB115_OUTBOX_LOCK_MS = '400
 const LOCKFILE = path.join(process.env.HUB115_DB_DIR, 'submit-outbox.json.lock');
 
 const OB = require('../lib/submit-outbox');
+const FL = require('../lib/file-lock');
 
 if (process.argv.includes('--child')) {
   const argOf = (n) => {
@@ -108,12 +109,56 @@ function unlockGuardTest() {
   OB.clear();
   const mine = OB.__test.tryLock(200);
   assert.ok(mine, '应当能创建锁');
-  fs.writeFileSync(LOCKFILE, JSON.stringify({ id: 'later-owner', pid: 999, at: Date.now() }), 'utf8');
-  OB.__test.unlock(mine);
+  // 在“决定释放 → 真正动手”之间插一手：锁被后来者接管（模拟旧持有者卡了一下）
+  let fired = false;
+  FL.__test.setHook((point) => {
+    if (point !== 'beforeReleaseRename' || fired) return;
+    fired = true;
+    fs.rmSync(LOCKFILE, { force: true });
+    fs.writeFileSync(LOCKFILE, JSON.stringify({ id: 'later-owner', pid: 999, host: os.hostname(), at: Date.now() }), 'utf8');
+  });
+  try {
+    OB.__test.unlock(mine);
+  } finally {
+    FL.__test.setHook(null);
+  }
+  assert.ok(fired, '钩子应被触发，否则这条测试没测到竞争窗口');
   assert.ok(fs.existsSync(LOCKFILE), '释放时发现锁不是自己的，不能删');
   assert.strictEqual(JSON.parse(fs.readFileSync(LOCKFILE, 'utf8')).id, 'later-owner', '锁里应仍是后来者的 id');
   fs.rmSync(LOCKFILE, { force: true });
-  console.log('outbox 释放校验 owner PASS');
+  console.log('outbox 延迟释放 PASS');
+}
+
+// ---------- 回收过期锁时撞上别人新建的锁 ----------
+function staleRaceTest() {
+  OB.clear();
+  // 造一把“看着过期”的锁：老 owner、60 秒前的时间
+  fs.writeFileSync(LOCKFILE, JSON.stringify({ id: 'old-owner', pid: 909090, host: os.hostname(), at: Date.now() - 60000 }), 'utf8');
+  const old = new Date(Date.now() - 60000);
+  fs.utimesSync(LOCKFILE, old, old);
+
+  // 在“判定过期 → rename 搬走”之间插一手：换成别人刚建的新锁
+  let fired = false;
+  FL.__test.setHook((point) => {
+    if (point !== 'beforeStealRename' || fired) return;
+    fired = true;
+    fs.rmSync(LOCKFILE, { force: true });
+    fs.writeFileSync(LOCKFILE, JSON.stringify({ id: 'new-owner', pid: 777, host: os.hostname(), at: Date.now() }), 'utf8');
+  });
+
+  let mine = null;
+  try {
+    mine = OB.__test.tryLock(150);
+  } finally {
+    FL.__test.setHook(null);
+  }
+
+  assert.strictEqual(mine, null, '要回收的已经不是我判定过期的那把，不能把锁抢过来');
+  assert.ok(fs.existsSync(LOCKFILE), '别人新建的锁必须还在原位');
+  assert.strictEqual(JSON.parse(fs.readFileSync(LOCKFILE, 'utf8')).id, 'new-owner', '新锁不能被搬走或删掉');
+  if (mine) OB.__test.unlock(mine);
+  fs.rmSync(LOCKFILE, { force: true });
+  console.log('outbox 回收撞新锁 PASS');
 }
 
 // ---------- 三个进程同时各记一条，不能互相覆盖 ----------
@@ -145,6 +190,7 @@ async function multiProcess() {
 
 lockedWriteTest();
 unlockGuardTest();
+staleRaceTest();
 multiProcess().catch((e) => {
   console.error(e && e.stack || e);
   process.exitCode = 1;
