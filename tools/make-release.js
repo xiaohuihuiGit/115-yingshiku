@@ -75,7 +75,7 @@ function main() {
     size: size,
     sha256: digest,
     sources: [
-      'https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v' + VER + '/115-yingshiku-' + VER + '.zip',
+      'https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v' + VER + '/115-yingshiku-' + VER + '.zip?download=1',
       'https://hub.xiaohuihui001.xyz/update/115-yingshiku-' + VER + '.zip',
     ],
   };
