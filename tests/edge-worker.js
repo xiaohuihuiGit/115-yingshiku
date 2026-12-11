@@ -26,7 +26,7 @@ function mockFetch() {
         status: 200, headers: { 'content-type': 'application/json' },
       });
     }
-    if (s === 'https://cdn.115.com/master.m3u8') {
+    if (s.startsWith('https://cdn.115.com/master.m3u8')) {
       return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=7500000,RESOLUTION=3840x2160\nhttps://cdn.115.com/4k/index.m3u8\n', { status: 200 });
     }
     if (s === 'https://cdn.115.com/4k/index.m3u8') {
@@ -94,6 +94,13 @@ function mockFetch() {
   r = await worker.fetch(new Request(seg, { headers: { Range: 'bytes=0-1' } }), env);
   assert.strictEqual(r.status, 200);
   assert.strictEqual(await r.text(), 'TS');
+  m.restore();
+
+  // 4.1) 选 115 音轨：audio 必须参与签名，并落到上游 m3u8 的 audio_track
+  m = mockFetch();
+  r = await worker.fetch(new Request(urlFor('/v.m3u8', { pc: 'abc', audio: '1' }, 600, NOW)), env);
+  assert.strictEqual(r.status, 200);
+  assert.ok(m.calls.some((x) => x === 'https://cdn.115.com/master.m3u8?audio_track=1'), '应带上游 audio_track=1');
   m.restore();
 
   // 5) 签名有效但目标不是 115：仍要被域名白名单挡住

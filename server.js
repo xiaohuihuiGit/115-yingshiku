@@ -473,11 +473,14 @@ function edgeUrl(pathname, params, ttlSec) {
   if (!b || !k) return '';
   return EDGE_SIGN.signUrl(b, pathname, params, k, ttlSec);
 }
-// 播放地址：配了边缘就交给 Worker，没配就走本机代理
-function playUrl(pc) {
-  const u = edgeUrl('/v.m3u8', { pc }, 2 * 60 * 60);
+// 播放地址：配了边缘就交给 Worker，没配就走本机代理。
+// audio 是 115 multitrack_list 的下标；不传就是 115 默认音轨，保持老地址不变。
+function playUrl(pc, audio) {
+  const n = Number(audio);
+  const hasAudio = Number.isInteger(n) && n >= 0;
+  const u = edgeUrl('/v.m3u8', hasAudio ? { pc, audio: String(n) } : { pc }, 2 * 60 * 60);
   if (u) return u;
-  return '/api/play/m3u8?pc=' + encodeURIComponent(pc);
+  return '/api/play/m3u8?pc=' + encodeURIComponent(pc) + (hasAudio ? '&audio=' + n : '');
 }
 function edgeDirectUrl(pc) {
   return edgeUrl('/d.m3u8', { pc }, 10 * 60);
@@ -578,9 +581,23 @@ function subStem(name) {
 // 115 的 /files/video 除了转码 m3u8，还带源片规格、HDR/杜比视界标记与音轨列表。
 // 网页只能拿到转码流，把源片规格如实回传，前端才能解释「为什么没有杜比音轨」，
 // 也避免把 115 的「4K」档误当成原始 4K 母版（源文件可能只有 1080P）。
+// multitrack_list 是 115 转码时可切的音轨清单，下标就是 m3u8 的 audio_track 参数。
+function audioTrackMeta(v) {
+  let list = v.multitrack_list;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch (e) { list = []; }
+  }
+  if (!Array.isArray(list)) list = [];
+  return list.map((t, i) => {
+    const raw = typeof t === 'string' ? t : (t && (t.title || t.name || t.label));
+    const title = String(raw || ('音轨 ' + (i + 1))).trim();
+    const sel = !!(t && typeof t === 'object' && (t.is_selected === true || t.is_selected === 1 || t.is_selected === '1' || t.is_selected === 'true'));
+    return { index: i, title, selected: sel };
+  });
+}
 function sourceMeta(v) {
   const al = Array.isArray(v.audio_list) ? v.audio_list : (v.audio_list ? String(v.audio_list).split(',') : []);
-  const multi = Array.isArray(v.multitrack_list) ? v.multitrack_list.length : 0;
+  const tracks = audioTrackMeta(v);
   const defs = v.definition_list || {};
   const bps = Object.keys(defs).map(Number).filter((n) => Number.isFinite(n) && n > 0);
   return {
@@ -588,9 +605,10 @@ function sourceMeta(v) {
     height: Number(v.height) || 0,
     hdr: String(v.hdr_type || '') || 'sdr',
     dolbyVision: Number(v.is_dolby_vision) > 0,
-    audioCount: al.filter(Boolean).length || multi,
+    audioCount: tracks.length || al.filter(Boolean).length,
     maxKbps: bps.length ? Math.round(Math.max(...bps) / 1000) : 0,
     defaultDef: Number(v.play_default_definition) || 0,
+    audioTracks: tracks,
   };
 }
 
@@ -3627,27 +3645,27 @@ async function findWithFix(q, opt = {}) {
 const QR_SESSION = { token: null, at: 0 };
 
 // ---------- 投屏（DLNA）：把播放地址推给电视，电视自己去拉流，不经过手机 ----------
-const CAST_TOKENS = new Map();          // 一次性播放令牌：电视不能登录，靠这个白名单放行
+const CAST_TOKEN = require('./lib/cast-token');
 const CAST_DEVICES = { at: 0, list: [] };
 
 // 电视只能访问同一个 Wi-Fi 下的局域网 IP（隧道域名它进不去；IPv6 电视多半不支持）
 function lanBase() {
   const list = addrs().filter((x) => !x.ts && !x.v6 && !/^169\.254\./.test(x.ip));
-  const ip = (list[0] && list[0].ip) || '127.0.0.1';
+  // Windows 上 Hyper-V / VPN / 虚拟网卡可能排在 Wi-Fi 前面；按名字排一下，优先物理网卡。
+  const rank = (x) => {
+    const n = String(x.iface || '');
+    if (/(vEthernet|Hyper-V|VMware|VirtualBox|TAP-|Tailscale|VPN|Loopback|WSL|Docker)/i.test(n)) return 2;
+    if (/^(WLAN|Wi-?Fi|无线|以太网|Ethernet)/i.test(n)) return 0;
+    return 1;
+  };
+  const ip = (list.slice().sort((a, b) => rank(a) - rank(b))[0] || {}).ip || '127.0.0.1';
   return 'http://' + ip + ':' + PORT;
 }
-function newCastToken(pc) {
-  const t = crypto.randomBytes(9).toString('hex');
-  CAST_TOKENS.set(t, { pc: String(pc), at: Date.now() });
-  const now = Date.now();
-  for (const [k, v] of CAST_TOKENS) if (now - v.at > 60 * 60 * 1000) CAST_TOKENS.delete(k);
-  return t;
+function newCastToken(pc, url) {
+  return CAST_TOKEN.sign(pc, url);
 }
-function castTokenOk(t) {
-  const rec = CAST_TOKENS.get(String(t || ''));
-  if (!rec) return null;
-  if (Date.now() - rec.at > 6 * 60 * 60 * 1000) { CAST_TOKENS.delete(String(t)); return null; }
-  return rec;
+function castTokenOk(t, url) {
+  return CAST_TOKEN.verify(t, url);
 }
 
 const routes = {
@@ -3975,6 +3993,11 @@ function bumpReg(ip) {
   f.n += 1; f.total += 1;
   REG.set(ip, f);
 }
+// 公开注册的 IP 表不能只增不减；每小时清掉一天没动静的条目。
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, f] of REG) if (now - f.at > 24 * 60 * 60 * 1000) REG.delete(ip);
+}, 60 * 60 * 1000).unref();
 
 // 从 User-Agent 看出「什么设备、什么浏览器」。只做展示，不参与鉴权。
 function deviceOf(req) {
@@ -4072,6 +4095,11 @@ function bumpFail(ip) {
   else FAILS.set(ip, { n: 1, at: Date.now() });
 }
 function clearFail(ip) { FAILS.delete(ip); }
+// 登录失败表同样不能只增不减；每 10 分钟清掉过期 IP。
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, f] of FAILS) if (now - f.at > 10 * 60 * 1000) FAILS.delete(ip);
+}, 10 * 60 * 1000).unref();
 
 // 100.64.0.0/10 是 Tailscale 的地址段
 function addrs() {
@@ -4536,6 +4564,10 @@ const handleReq = async (req, res) => {
   const ext = path.extname(file);
   const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.apk': 'application/vnd.android.package-archive' }[ext] || 'application/octet-stream';
   const st = fs.statSync(file);
+  // 目录也会通过 existsSync；不拦掉的话 createReadStream 会抛 EISDIR，未处理会直接把进程打挂。
+  if (!st.isFile()) {
+    res.writeHead(404); return res.end('Not Found');
+  }
   const textType = /\.(html?|js|css|json|webmanifest|svg)$/i.test(file);
   // 首页：把「当前设置」注进 HTML，第一帧就是真实值。
   // ETag 里带上这份状态的指纹 —— 设置一改 ETag 就变，浏览器不会拿旧页面显示旧数字。
@@ -4581,9 +4613,23 @@ const handleReq = async (req, res) => {
     return res.end(buf);
   }
   res.writeHead(200, { 'Content-Type': mime, 'Content-Length': st.size });
-  fs.createReadStream(file).pipe(res);
+  const rs = fs.createReadStream(file);
+  rs.on('error', (e) => {
+    console.log('[STATIC ERR]', e && e.message ? e.message : e);
+    try { res.destroy(); } catch (x) { /* 已断开 */ }
+  });
+  rs.pipe(res);
 };
-const server = http.createServer(handleReq);
+const server = http.createServer((req, res) => {
+  // async 路由里任何漏掉的异常都在这里收口，避免一个坏请求把 Node 进程带走。
+  Promise.resolve(handleReq(req, res)).catch((e) => {
+    console.log('[REQ ERR]', e && e.message ? e.message : e);
+    try {
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      if (!res.writableEnded) res.end('服务处理失败');
+    } catch (x) { /* 已断开 */ }
+  });
+});
 
 // cloudflared 会复用 HTTP/2 长连接，Node 默认 5 秒 keepAlive 会把仍在复用的连接掐断，
 // 隧道日志刷 "http2: stream closed"，外网表现就是页面能开、点什么都没数据回来。
@@ -4617,6 +4663,11 @@ server.on('error', (e) => {
     listenRetried = true;
     console.log('  IPv6 监听不可用（' + e.code + '），改为只监听 IPv4');
     server.listen(PORT, '0.0.0.0', banner);
+    return;
+  }
+  // 只有端口被占用才必须退出；其它运行期错误（如 TLS/连接重置）记日志即可，别把整个影视库带下线。
+  if (e.code !== 'EADDRINUSE') {
+    console.log('[server] 监听异常：' + e.code + ' ' + e.message + '（服务继续运行）');
     return;
   }
   console.log('[server] 启动失败：' + e.code + ' ' + e.message);

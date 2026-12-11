@@ -20,13 +20,13 @@ const MAX_TTL = 12 * 60 * 60;
 const SUB_TTL = 2 * 60 * 60;   // 子列表/分片只签 2 小时，够一部电影；泄露窗口比 12 小时小
 const SIGN_KEYS = {
   '/d.m3u8': ['pc'],
-  '/v.m3u8': ['pc'],
+  '/v.m3u8': ['pc', 'audio'],
   '/l.m3u8': ['pc', 'u'],
   '/s': ['u'],
 };
 const ALLOWED_PARAMS = {
   '/d.m3u8': ['pc', 'q', '_', 'e', 'sig'],
-  '/v.m3u8': ['pc', 'e', 'sig'],
+  '/v.m3u8': ['pc', 'audio', 'e', 'sig'],
   '/l.m3u8': ['pc', 'u', 'e', 'sig'],
   '/s': ['u', 'e', 'sig'],
 };
@@ -48,6 +48,19 @@ function is115(u) {
     const h = x.hostname;
     return x.protocol === 'https:' && (h === '115.com' || h.endsWith('.115.com'));
   } catch (e) { return false; }
+}
+
+// 115 的 m3u8 用 audio_track 选音轨；audio 来自 Worker 签名参数，必须是纯数字下标。
+function withAudioTrack(url, audio) {
+  const n = String(audio == null ? '' : audio);
+  if (!/^\d+$/.test(n)) return url;
+  try {
+    const x = new URL(String(url));
+    x.searchParams.set('audio_track', n);
+    return x.href;
+  } catch (e) {
+    return url;
+  }
 }
 
 function clientUA(request) {
@@ -208,9 +221,10 @@ export default {
       if (!r.ok) return new Response('115 api ' + r.status, { status: 502, headers: c });
       const j = await r.json();
       if (!j || j.state !== true || !j.video_url) return new Response('取播放地址失败', { status: 502, headers: c });
-      const m = await fetch115(j.video_url, env, null, ua);
+      const playUrl = withAudioTrack(j.video_url, p.audio);
+      const m = await fetch115(playUrl, env, null, ua);
       const txt = await m.text();
-      return new Response(await rewrite(txt, j.video_url, pc, url.origin, env), {
+      return new Response(await rewrite(txt, playUrl, pc, url.origin, env), {
         headers: { ...c, 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' },
       });
     }

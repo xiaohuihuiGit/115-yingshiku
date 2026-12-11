@@ -4,6 +4,8 @@ Use your 115 cloud drive as the storage of a media library — no NAS, no Docker
 
 Search a title → find a torrent → 115 offline download → auto rename → sort into the right library folder. Streaming, posters, subtitles, DLNA casting and an automatic quota guard run on your own Windows machine.
 
+> **2.0.0 (2026-12-11)**: multi-audio switching, only playable tracks/subtitles are listed, cast tokens bound to the media URL, upstream cancellation on disconnect, and credential-free safe backups. See [CHANGELOG](CHANGELOG.md).
+
 ## What it does
 
 - **Search & grab**: query a resource site, push the torrent to 115 offline download, auto-rename with `Title (Year) S01E02`.

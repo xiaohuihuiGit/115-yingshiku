@@ -1,5 +1,12 @@
 'use strict';
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+// 测试不能跟正在运行的 7788 抢同一把锁；用临时锁文件隔离。
+const TMP = path.join(os.tmpdir(), 'hub115-maint-lock-' + process.pid + '-' + Date.now() + '.json');
+process.env.HUB115_MAINT_LOCK_FILE = TMP;
+process.on('exit', () => { try { fs.rmSync(TMP, { force: true }); } catch (e) { /* 忽略 */ } });
 const L = require('../lib/maint-lock');
 
 const a = L.enter('容量清理');
