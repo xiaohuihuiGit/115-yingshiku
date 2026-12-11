@@ -152,16 +152,49 @@ figure.shot.wide{grid-column:1/-1}
 .shotbox{border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:var(--card);box-shadow:0 30px 60px -40px rgba(0,0,0,.9)}
 .shotbox img{display:block;width:100%}
 
-/* ---------- table ---------- */
-.tbl{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;font-size:14.5px;background:var(--card)}
-.tbl th,.tbl td{padding:15px 18px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.65}
-.tbl thead th{background:rgba(255,255,255,.04);font-weight:600;font-size:14px;color:var(--dim)}
-.tbl tbody tr:last-child td{border-bottom:0}
-.tbl tbody tr:hover td{background:rgba(255,255,255,.02)}
-.tbl td:first-child{color:var(--dim2);white-space:nowrap}
-.tbl th:last-child,.tbl td:last-child{background:rgba(79,123,255,.06)}
-.tbl .yes{color:var(--acc2);font-weight:600}
-.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+/* ---------- compare ---------- */
+.cmp-shell{position:relative;max-width:1000px;margin:0 auto;isolation:isolate}
+.cmp-shell::before{content:"";position:absolute;inset:7% 3% -7%;z-index:-1;background:radial-gradient(55% 65% at 72% 42%,rgba(79,123,255,.18),transparent 72%);filter:blur(34px);pointer-events:none}
+.cmp-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:24px}
+.cmp{width:100%;min-width:760px;border-collapse:separate;border-spacing:0;background:linear-gradient(180deg,rgba(19,24,34,.98),rgba(12,16,23,.98));border:1px solid var(--line2);border-radius:24px;overflow:hidden;box-shadow:0 34px 90px -58px rgba(0,0,0,.95),0 0 80px -46px rgba(79,123,255,.35),inset 0 1px 0 rgba(255,255,255,.06);font-size:14.5px}
+.cmp col.cmp-col-label{width:20%}
+.cmp col.cmp-col-old{width:38%}
+.cmp col.cmp-col-ours{width:42%}
+.cmp th,.cmp td{padding:0 26px;text-align:left;vertical-align:middle}
+.cmp thead th{position:relative;padding-top:26px;padding-bottom:24px;border-bottom:1px solid var(--line);vertical-align:bottom}
+.cmp thead th:nth-child(2){background:rgba(255,255,255,.012)}
+.cmp thead th:nth-child(3){background:linear-gradient(180deg,rgba(79,123,255,.16),rgba(79,123,255,.045));box-shadow:inset 1px 0 0 rgba(255,255,255,.07),inset -1px 0 0 rgba(255,255,255,.04)}
+.cmp thead th:nth-child(3)::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,transparent,#6f92ff 30%,#59e0c5 70%,transparent)}
+.cmp-corner{vertical-align:bottom!important;padding-bottom:27px!important}
+.cmp-corner span{display:block;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim2);font-weight:700}
+.cmp-kicker{display:block;margin-bottom:7px;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim2);font-weight:700}
+.cmp-name{display:block;font-size:17px;line-height:1.35;letter-spacing:-.25px;font-weight:750;color:var(--text)}
+.cmp-plan-ours .cmp-name{font-size:18px;color:#fff}
+.cmp-sub{display:block;margin-top:5px;font-size:12px;line-height:1.5;color:var(--dim2)}
+.cmp-badge{display:inline-flex;align-items:center;gap:6px;margin-bottom:9px;padding:4px 9px;border:1px solid rgba(89,224,197,.26);border-radius:999px;background:rgba(89,224,197,.09);color:#86f2dc;font-size:10.5px;font-weight:700;letter-spacing:.04em}
+.cmp-badge .dot{width:5px;height:5px;background:#59e0c5;box-shadow:0 0 0 3px rgba(89,224,197,.1)}
+.cmp tbody th{width:20%;padding-top:19px;padding-bottom:19px;border-bottom:1px solid var(--line);color:var(--dim2);font-size:13px;font-weight:600;white-space:nowrap}
+.cmp tbody td{padding-top:19px;padding-bottom:19px;border-bottom:1px solid var(--line);color:var(--dim);line-height:1.55}
+.cmp tbody td:nth-child(2){background:rgba(255,255,255,.008)}
+.cmp tbody td:nth-child(3){background:rgba(79,123,255,.055);border-left:1px solid rgba(79,123,255,.1);border-right:1px solid rgba(79,123,255,.1);color:#dfe6f3}
+.cmp tbody tr:last-child th,.cmp tbody tr:last-child td{border-bottom:0}
+.cmp tbody tr:hover th{color:var(--text)}
+.cmp tbody tr:hover td{background:rgba(255,255,255,.025)}
+.cmp tbody tr:hover td:nth-child(3){background:rgba(79,123,255,.09)}
+.cmp-row-label{display:flex;align-items:center;gap:9px}
+.cmp-row-label svg{width:15px;height:15px;flex:none;opacity:.65}
+.cmp-cell{display:flex;align-items:flex-start;gap:10px}
+.cmp-mark{display:grid;place-items:center;flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;font-size:10.5px;font-weight:800;line-height:1}
+.cmp-yes{color:#59e0c5;background:rgba(89,224,197,.1);border:1px solid rgba(89,224,197,.28)}
+.cmp-no{color:#687385;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08)}
+.cmp-neutral{color:#8ee8d4;background:rgba(89,224,197,.07);border:1px solid rgba(89,224,197,.18)}
+.cmp-warn{color:#ffc46b;background:rgba(255,196,107,.08);border:1px solid rgba(255,196,107,.22)}
+.cmp-strong{color:#f2f6ff;font-weight:600}
+.cmp-tradeoff td{color:var(--dim2)}
+.cmp-tradeoff td:nth-child(2){color:var(--dim)}
+.cmp-tradeoff td:nth-child(3){color:#b9c4d6}
+.cmp-note{position:relative;max-width:1000px;margin:14px auto 0;padding:0 4px 0 14px;color:var(--dim2);font-size:12.5px;line-height:1.7}
+.cmp-note::before{content:"";position:absolute;left:2px;top:8px;width:5px;height:5px;border-radius:50%;background:var(--acc2);box-shadow:0 0 0 3px rgba(89,224,197,.08)}
 
 /* ---------- steps ---------- */
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:s}
@@ -252,8 +285,6 @@ footer{border-top:1px solid var(--line);padding:54px 0 calc(40px + env(safe-area
   .steps{grid-template-columns:1fr;gap:12px}
   .video-box{border-radius:16px}
   .vbtn{width:60px;height:60px}
-  .tbl{font-size:13px;min-width:520px}
-  .tbl th,.tbl td{padding:12px 13px}
   .final{padding:36px 18px;border-radius:20px}
   .final p{font-size:14px;line-height:1.8;margin-bottom:22px}
   .final-note{font-size:11.5px;margin-top:16px;line-height:1.9}
@@ -267,6 +298,38 @@ footer{border-top:1px solid var(--line);padding:54px 0 calc(40px + env(safe-area
   .totop{justify-content:center;height:44px}
   details{padding:0 15px}
   summary{font-size:15px;padding:15px 0}
+}
+@media(max-width:760px){
+  .cmp-shell::before{inset:4% 0 -4%}
+  .cmp-wrap{overflow:visible;border-radius:0}
+  .cmp{display:block;min-width:0;border:0;border-radius:0;background:none;box-shadow:none}
+  .cmp colgroup{display:none}
+  .cmp thead,.cmp tbody{display:block}
+  .cmp thead tr{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:10px}
+  .cmp thead th{display:block;padding:16px 15px!important;border:1px solid var(--line);border-radius:15px;background:rgba(255,255,255,.02);vertical-align:top}
+  .cmp thead th:first-child{display:none}
+  .cmp thead th:nth-child(2){background:rgba(255,255,255,.02)}
+  .cmp thead th:nth-child(3){border-color:rgba(79,123,255,.3);background:linear-gradient(180deg,rgba(79,123,255,.15),rgba(79,123,255,.045));box-shadow:none}
+  .cmp thead th:nth-child(3)::before{display:none}
+  .cmp-kicker{font-size:9px;margin-bottom:5px;letter-spacing:.1em}
+  .cmp-name{font-size:13.5px;line-height:1.35}
+  .cmp-plan-ours .cmp-name{font-size:14px}
+  .cmp-sub{font-size:10.5px;line-height:1.45;margin-top:4px}
+  .cmp-badge{font-size:9px;padding:3px 7px;margin-bottom:6px;gap:4px}
+  .cmp-badge .dot{width:4px;height:4px}
+  .cmp tbody{display:block}
+  .cmp tbody tr{display:block;margin-bottom:10px;border:1px solid var(--line);border-radius:15px;background:rgba(255,255,255,.018);overflow:hidden}
+  .cmp tbody th{display:flex;width:auto;padding:11px 14px;background:rgba(255,255,255,.03);border-bottom:1px solid var(--line);white-space:normal;font-size:12px}
+  .cmp tbody td{display:flex;align-items:flex-start;gap:4px;padding:12px 14px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.55}
+  .cmp tbody td::before{content:attr(data-label);flex:0 0 76px;color:var(--dim2);font-size:10.5px;line-height:1.55;padding-top:2px}
+  .cmp tbody td:nth-child(2){background:transparent}
+  .cmp tbody td:nth-child(3){background:rgba(79,123,255,.055);border-left:0;border-right:0}
+  .cmp tbody tr:last-child td:last-child{border-bottom:0}
+  .cmp-cell{gap:8px}
+  .cmp-mark{width:16px;height:16px;font-size:9.5px;margin-top:2px}
+  .cmp-row-label{gap:7px}
+  .cmp-row-label svg{width:14px;height:14px}
+  .cmp-note{font-size:12px;margin-top:12px;padding:0 2px 0 14px}
 }
 @media(prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
@@ -420,24 +483,63 @@ footer{border-top:1px solid var(--line);padding:54px 0 calc(40px + env(safe-area
   </div>
 </section>
 
-<section>
+<section id="compare">
   <div class="wrap">
     <div class="sec-head">
       <div class="eyebrow">Compare</div>
       <h2>和传统 NAS 方案比</h2>
       <p>不是谁更强，是解决同一个问题时，你要付出多少。</p>
     </div>
-    <div class="tbl-wrap">
-      <table class="tbl">
-        <thead><tr><th style="width:18%"></th><th style="width:41%">NAS + Emby / Jellyfin</th><th style="width:41%">115 影视库助手</th></tr></thead>
-        <tbody>
-          <tr><td>硬件</td><td>买 NAS、硬盘、内存，一次性几千块</td><td class="yes">不用买，现有 Windows 电脑就行</td></tr>
-          <tr><td>部署</td><td>Docker、权限、路径映射、转码设置</td><td class="yes">解压 + 装 Node + 双击 启动.bat</td></tr>
-          <tr><td>存储</td><td>硬盘容量，4K 原盘很快见底</td><td class="yes">115 网盘空间，片子不落本地</td></tr>
-          <tr><td>维护</td><td>系统更新、硬盘健康、备份策略</td><td class="yes">一个文件夹，删掉就干净了</td></tr>
-          <tr><td>代价</td><td>数据自主、断网可用</td><td>依赖 115 会员、接口和风控规则</td></tr>
-        </tbody>
-      </table>
+    <div class="cmp-shell">
+      <div class="cmp-wrap">
+        <table class="cmp">
+          <colgroup><col class="cmp-col-label"><col class="cmp-col-old"><col class="cmp-col-ours"></colgroup>
+          <thead>
+            <tr>
+              <th class="cmp-corner" scope="col"><span>对比项</span></th>
+              <th class="cmp-plan" scope="col">
+                <span class="cmp-kicker">传统方案</span>
+                <span class="cmp-name">NAS + Emby / Jellyfin</span>
+                <span class="cmp-sub">买硬件、装 Docker、自己维护</span>
+              </th>
+              <th class="cmp-plan cmp-plan-ours" scope="col">
+                <span class="cmp-badge"><span class="dot"></span>更轻的方案</span>
+                <span class="cmp-kicker">本方案</span>
+                <span class="cmp-name">115 影视库助手</span>
+                <span class="cmp-sub">现有 Windows + 115 网盘</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><span class="cmp-row-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 13h6"/></svg>硬件</span></th>
+              <td data-label="NAS + Emby / Jellyfin"><span class="cmp-cell"><span class="cmp-mark cmp-no" aria-hidden="true">−</span><span>买 NAS、硬盘、内存，一次性几千块</span></span></td>
+              <td data-label="115 影视库助手"><span class="cmp-cell"><span class="cmp-mark cmp-yes" aria-hidden="true">✓</span><span><b class="cmp-strong">不用买</b>，现有 Windows 电脑就行</span></span></td>
+            </tr>
+            <tr>
+              <th scope="row"><span class="cmp-row-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>部署</span></th>
+              <td data-label="NAS + Emby / Jellyfin"><span class="cmp-cell"><span class="cmp-mark cmp-no" aria-hidden="true">−</span><span>Docker、权限、路径映射、转码设置</span></span></td>
+              <td data-label="115 影视库助手"><span class="cmp-cell"><span class="cmp-mark cmp-yes" aria-hidden="true">✓</span><span><b class="cmp-strong">解压 + 装 Node</b> + 双击 <code>启动.bat</code></span></span></td>
+            </tr>
+            <tr>
+              <th scope="row"><span class="cmp-row-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Z"/><path d="M4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/><path d="M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5"/></svg>存储</span></th>
+              <td data-label="NAS + Emby / Jellyfin"><span class="cmp-cell"><span class="cmp-mark cmp-no" aria-hidden="true">−</span><span>硬盘容量，4K 原盘很快见底</span></span></td>
+              <td data-label="115 影视库助手"><span class="cmp-cell"><span class="cmp-mark cmp-yes" aria-hidden="true">✓</span><span><b class="cmp-strong">115 网盘空间</b>，片子不落本地</span></span></td>
+            </tr>
+            <tr>
+              <th scope="row"><span class="cmp-row-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5 2.5-2.5Z"/></svg>维护</span></th>
+              <td data-label="NAS + Emby / Jellyfin"><span class="cmp-cell"><span class="cmp-mark cmp-no" aria-hidden="true">−</span><span>系统更新、硬盘健康、备份策略</span></span></td>
+              <td data-label="115 影视库助手"><span class="cmp-cell"><span class="cmp-mark cmp-yes" aria-hidden="true">✓</span><span><b class="cmp-strong">一个文件夹</b>，删掉就干净了</span></span></td>
+            </tr>
+            <tr class="cmp-tradeoff">
+              <th scope="row"><span class="cmp-row-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 3 20h18L12 4Z"/><path d="M12 9v5M12 17h.01"/></svg>代价</span></th>
+              <td data-label="NAS + Emby / Jellyfin"><span class="cmp-cell"><span class="cmp-mark cmp-neutral" aria-hidden="true">✓</span><span>数据自主、断网可用</span></span></td>
+              <td data-label="115 影视库助手"><span class="cmp-cell"><span class="cmp-mark cmp-warn" aria-hidden="true">!</span><span>依赖 115 会员、接口和风控规则</span></span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="cmp-note">左边赢在数据自主、断网可用；右边赢在不用买硬件、一个文件夹就能跑。怎么选，看你更在意哪一头。</div>
     </div>
   </div>
 </section>
