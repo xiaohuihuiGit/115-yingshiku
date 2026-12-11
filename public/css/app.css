@@ -2779,3 +2779,13 @@ body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);tran
   #pEpsBtn{max-width:2.8rem;overflow:hidden;text-overflow:ellipsis}
   #pRate{max-width:2.6rem;overflow:hidden;text-overflow:ellipsis}
 }
+/* ===== 20261212e 手机端字幕/音轨只留入口名，当前轨道进菜单看，避免长文案挤掉全屏 ===== */
+@media (max-width:640px),(pointer:coarse){
+  #pSub,#pAudio{
+    font-size:0!important;width:2.55rem;min-width:2.55rem;max-width:2.55rem;
+    padding:0 .1rem!important;gap:0!important;justify-content:center
+  }
+  #pSub::after,#pAudio::after{font-size:.72rem;line-height:1;color:inherit;white-space:nowrap}
+  #pSub::after{content:"字幕"}
+  #pAudio::after{content:"音轨"}
+}
