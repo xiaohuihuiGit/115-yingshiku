@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261211e';
+  const V = '20261211f';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
