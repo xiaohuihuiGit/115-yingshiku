@@ -74,7 +74,10 @@ function main() {
     notes: notes(),
     size: size,
     sha256: digest,
+    // 国内直连 GitHub 经常连不上，前面两个是公益反代，跑得比 GitHub 原链快；后面才是原链和自家备用源。
     sources: [
+      'https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v' + VER + '/115-yingshiku-' + VER + '.zip',
+      'https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v' + VER + '/115-yingshiku-' + VER + '.zip',
       'https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v' + VER + '/115-yingshiku-' + VER + '.zip?download=1',
       'https://hub.xiaohuihui001.xyz/update/115-yingshiku-' + VER + '.zip',
     ],
