@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261211c';
+  const V = '20261211e';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -11029,7 +11029,7 @@ function syncSearchBar() {
   const inLib = v === 'lib';
   const q = $('#q');
   if (inLib) {
-    q.placeholder = '在影视库里找片名…（输入即筛选）';
+    q.placeholder = innerWidth <= 640 ? '搜片名，输入即筛选' : '在影视库里找片名…（输入即筛选）';
     $('#go').style.display = 'none';        // 输入就筛了，不用再点一下「筛选」
     $('#goWeb').style.display = '';         // 库里没有 → 去网上找
     $('#best').style.display = 'none';

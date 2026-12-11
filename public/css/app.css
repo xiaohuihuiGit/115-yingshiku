@@ -1,5 +1,5 @@
   :root{
-    --wb-css-v:20261211b;
+    --wb-css-v:20261211e;
     --bg:#131417; --card:#1b1c20; --card2:#22242a; --line:#2e3038; --line2:#262831;
     --txt:#eceef3; --sub:#9aa1ad; --accent:#4e9ff0; --accent-soft:#152a41; --accent-line:#25507d;
     --ok:#4bc98c; --ok-soft:#12301f; --warn:#e6a942; --warn-soft:#33260f; --danger:#f0736b; --danger-soft:#3a1d1c;
@@ -220,7 +220,10 @@
   /* 找片/追更/我的页底部本来就有搜索和操作入口，这条浮条只留在影视库显示，别压住列表和按钮 */
   body[data-v="find"] .qp-stack,body[data-v="sub"] .qp-stack,body[data-v="me"] .qp-stack{display:none}
   .qp-stack > *{pointer-events:auto}
-  .qp-item{display:flex;align-items:center;gap:.7rem;padding:.6rem .75rem .6rem 1rem;border-radius:12px;background:rgba(22,24,30,.96);border:1px solid rgba(91,140,255,.5);box-shadow:0 10px 30px rgba(0,0,0,.45);color:#e9ecf3;font-size:.9rem;max-width:min(560px,92vw)}
+  .qp-item{display:flex;align-items:center;gap:.7rem;padding:.6rem .75rem .6rem 1rem;border-radius:12px;background:var(--card);border:1px solid var(--accent-line);box-shadow:0 10px 30px -12px rgba(0,0,0,.38);color:var(--txt);font-size:.9rem;max-width:min(560px,92vw)}
+  html[data-theme="light"] .qp-item{background:#fff;box-shadow:0 10px 30px -14px rgba(20,30,45,.22)}
+  .qp-item .ghost{background:var(--card2);border-color:var(--line)}
+  .qp-item .ghost:hover{background:var(--hover)}
   .qp-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   @media (min-width:821px){ .qp-stack{bottom:1.2rem} }
   .toast{position:fixed;left:50%;bottom:5.2rem;transform:translateX(-50%);background:var(--card);color:var(--txt);padding:.6rem 1.1rem;border-radius:.6rem;font-size:.9rem;opacity:0;transition:opacity .18s ease, bottom .18s ease;pointer-events:none;z-index:9;max-width:min(90vw,40rem);text-align:center;border:1px solid var(--line);box-shadow:0 12px 30px -14px rgba(0,0,0,.28)}
@@ -323,19 +326,20 @@
   .pwrap.idle .pstage .pside{opacity:0 !important;pointer-events:none}
   /* 长按卡片弹出的站内操作菜单（底部弹出，不依赖顶部的批量删） */
   .asheet{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
+  html[data-theme="light"] .asheet{background:rgba(20,30,45,.32)}
   /* 鼠标右键：在光标处弹小卡片，不再是整屏蒙层+底部抽屉 */
   .asheet.asctx{background:transparent;display:block}
-  .asheet.asctx .asbox{position:fixed;width:15.5rem;max-width:calc(100vw - 1rem);border-radius:.7rem;padding:.3rem;background:#15181d;border:1px solid rgba(255,255,255,.14);box-shadow:0 14px 40px rgba(0,0,0,.65);backdrop-filter:blur(10px)}
-  .asheet.asctx .asbox .ashd{font-size:.78rem;padding:.5rem .7rem .45rem;color:#9aa3af;font-weight:400;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:.2rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .asheet.asctx .asbox{position:fixed;width:15.5rem;max-width:calc(100vw - 1rem);border-radius:.7rem;padding:.3rem;background:var(--card);border:1px solid var(--line);box-shadow:0 14px 40px -18px rgba(0,0,0,.55);backdrop-filter:blur(10px)}
+  .asheet.asctx .asbox .ashd{font-size:.78rem;padding:.5rem .7rem .45rem;color:var(--sub);font-weight:400;border-bottom:1px solid var(--line2);margin-bottom:.2rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .asheet.asctx .asbox button{border-radius:.45rem;text-align:left;padding:.55rem .7rem;font-size:.88rem;display:block;width:100%;margin:0}
-  .asheet.asctx .asbox button:hover{background:rgba(255,255,255,.09)}
+  .asheet.asctx .asbox button:hover{background:var(--hover)}
   .asheet.asctx .asbox .cancel{display:none}
-  .asbox{width:100%;max-width:560px;background:#15171b;border-radius:14px 14px 0 0;padding:.4rem .5rem calc(.7rem + env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.5)}
-  .ashd{padding:.65rem 1rem;font-size:.82rem;color:#9aa3af;border-bottom:1px solid #23262b;word-break:break-all;line-height:1.4}
-  .asbox button{display:block;width:100%;text-align:left;padding:.9rem 1rem;background:transparent;border:0;border-top:1px solid #23262b;color:#e8eaed;font-size:1rem;cursor:pointer}
+  .asbox{width:100%;max-width:560px;background:var(--card);border-radius:14px 14px 0 0;padding:.4rem .5rem calc(.7rem + env(safe-area-inset-bottom));box-shadow:0 -10px 30px -18px rgba(0,0,0,.45)}
+  .ashd{padding:.65rem 1rem;font-size:.82rem;color:var(--sub);border-bottom:1px solid var(--line2);word-break:break-all;line-height:1.4}
+  .asbox button{display:block;width:100%;text-align:left;padding:.9rem 1rem;background:transparent;border:0;border-top:1px solid var(--line2);color:var(--txt);font-size:1rem;cursor:pointer}
   .asbox button:first-of-type{border-top:0}
-  .asbox button.danger{color:#ff7b7b}
-  .asbox button.cancel{text-align:center;color:#9aa3af}
+  .asbox button.danger{color:var(--danger)}
+  .asbox button.cancel{text-align:center;color:var(--sub)}
   .pseek{position:relative;height:1.15rem;cursor:pointer;margin-bottom:.1rem;touch-action:none;user-select:none}
   .pseek::before{content:'';position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);height:.28rem;border-radius:.3rem;background:rgba(255,255,255,.18)}
   .pseek:hover::before{height:.36rem}
@@ -717,6 +721,7 @@
     .srow .sbtns{width:100%;justify-content:flex-end;gap:.35rem}
   }
   .smsg{font-size:.82rem;line-height:1.55;color:#ffd7a8;background:rgba(255,166,64,.12);border:1px solid rgba(255,166,64,.2);border-radius:.45rem;padding:.42rem .65rem;margin-top:.5rem;word-break:break-word}
+  html[data-theme="light"] .smsg{color:var(--warn);background:var(--warn-soft);border-color:#e8c99a}
   .subint{display:flex;align-items:center;gap:.4rem;font-size:.84rem;color:var(--sub);margin-left:auto;white-space:nowrap}
   .subint input{width:4rem;text-align:center;padding:.4rem .2rem;font-size:.9rem;border-radius:.4rem}
   /* 吸顶搜索 */
@@ -890,18 +895,18 @@
 .logtop .logrole{font-size:.72rem;color:var(--sub);margin-right:auto}
 .logfilter{gap:.45rem}
 .logfilter .dk{min-width:0}
-#logsGroup .loglist{max-height:calc(100vh - 15rem);gap:.35rem}
+#logsGroup .loglist{max-height:calc(100vh - 15rem);gap:.35rem;overflow-x:hidden}
 #logsGroup .loglist[hidden]{display:none}
 #logsGroup .logbox{max-height:calc(100vh - 13rem);background:var(--bg)}
 #logsGroup .logsum{padding:.1rem 0 0}
 #logsGroup .logfoot{font-size:.76rem;line-height:1.55;margin-top:.1rem}
-#logsGroup .logrow{display:flex;flex-direction:column;gap:.14rem;padding:.4rem .55rem;border-radius:.5rem;background:var(--card);border:1px solid var(--line2)}
-#logsGroup .logline{display:flex;align-items:center;gap:.4rem;min-width:0}
+#logsGroup .logrow{display:flex;flex-direction:column;align-items:stretch;flex:none;gap:.14rem;padding:.4rem .55rem;border-radius:.5rem;background:var(--card);border:1px solid var(--line2);width:100%;min-width:0;overflow:hidden}
+#logsGroup .logline{display:flex;align-items:center;gap:.4rem;min-width:0;width:100%}
 #logsGroup .logtime{font-size:.7rem;padding-top:0;flex:none}
 #logsGroup .logact{min-height:1.15rem;padding:0 .3rem;font-size:.68rem;border-radius:.3rem;flex:none}
 #logsGroup .logmain{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.84rem;line-height:1.5;color:var(--txt)}
-#logsGroup .logsubl{display:flex;align-items:center;gap:.45rem;min-width:0;font-size:.72rem;line-height:1.4;color:var(--sub)}
-#logsGroup .logwho{flex:0 1 auto;max-width:56%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#logsGroup .logsubl{display:flex;align-items:center;gap:.45rem;min-width:0;width:100%;overflow:hidden;font-size:.72rem;line-height:1.4;color:var(--sub)}
+#logsGroup .logwho{flex:0 1 auto;min-width:0;max-width:56%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #logsGroup .logip{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 #logsGroup .logip:hover{color:var(--accent)}
 #logsGroup .logsum{display:flex;flex-wrap:wrap;align-items:center;gap:.28rem;padding:.1rem 0 0}
@@ -943,6 +948,15 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   #logsGroup .log-kinds .lg-full{display:none}
   #logsGroup .log-kinds .lg-mini{display:inline}
   #logsGroup #logReload{padding-inline:.6rem}
+}
+/* 320 这类窄屏一行放不下「账号/系统/播放器 + 条数 + 刷新」：
+   标签独占一行，条数选择占满剩余宽度，刷新靠右，别再让标签自己折成两行 */
+@media (max-width:350px){
+  #logsGroup .logtop{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem;align-items:center}
+  #logsGroup .log-kinds{grid-column:1 / -1;width:100%;justify-content:space-between}
+  #logsGroup .log-kinds button{flex:1 1 0;justify-content:center}
+  #logsGroup #logLines{width:100%!important;min-width:0}
+  #logsGroup #logReload{margin-left:0!important}
 }
 .ovwgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem}
 .ovwcell{display:flex;flex-direction:column;gap:.12rem;background:var(--card);border:1px solid var(--line2);border-radius:.55rem;padding:.5rem .6rem;min-width:0}
@@ -1054,6 +1068,9 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   .rolechip.owner{color:#ffd28f;background:rgba(230,169,66,.14);border-color:rgba(230,169,66,.3)}
   .rolechip.admin{color:#9dc7ff;background:rgba(78,159,240,.14);border-color:rgba(78,159,240,.3)}
   .rolechip.member{color:var(--sub);background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1)}
+  html[data-theme="light"] .rolechip.owner{color:#8a5a00;background:var(--warn-soft);border-color:#e8c99a}
+  html[data-theme="light"] .rolechip.admin{color:var(--accent);background:var(--accent-soft);border-color:var(--accent-line)}
+  html[data-theme="light"] .rolechip.member{background:var(--line2);border-color:var(--line)}
   .me-row{display:flex;align-items:flex-start;gap:.6rem;padding:.7rem 1rem;border-top:1px solid var(--line2);font-size:.88rem;min-width:0}
   .me-row .mv{min-width:0;word-break:break-word}
   .me-row .mk{color:var(--sub);min-width:5.1rem;flex:none}
@@ -1397,6 +1414,13 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   .logact.act-trash{background:rgba(240,110,110,.14);color:#ff9b9b}
   .logact.act-settings{background:rgba(120,190,255,.12);color:#9dccff}
   .logact.act-admin{background:rgba(200,150,255,.13);color:#d7b2ff}
+  html[data-theme="light"] #logsGroup .logact.act-login{background:var(--accent-soft);color:var(--accent)}
+  html[data-theme="light"] #logsGroup .logact.act-search{background:var(--ok-soft);color:var(--ok)}
+  html[data-theme="light"] #logsGroup .logact.act-download,
+  html[data-theme="light"] #logsGroup .logact.act-star{background:var(--warn-soft);color:var(--warn)}
+  html[data-theme="light"] #logsGroup .logact.act-trash{background:var(--danger-soft);color:var(--danger)}
+  html[data-theme="light"] #logsGroup .logact.act-settings{background:var(--accent-soft);color:var(--accent)}
+  html[data-theme="light"] #logsGroup .logact.act-admin{background:#f3e8ff;color:#6b46c1}
   .logbody{min-width:0}
   .logmain{color:var(--txt);font-size:.82rem;line-height:1.5;word-break:break-word}
   .logsub{color:var(--sub);font-size:.72rem;line-height:1.45;margin-top:.15rem;word-break:break-all}
