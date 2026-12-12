@@ -1,15 +1,15 @@
 {
-  "version": "2.1.13",
+  "version": "2.1.14",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.13 自动补字幕：新入库/每日推荐自动排队找中文，设置页可开关、可一键补全存量；单部最多等 3 分钟，失败 24 小时不重试，剧集先不碰",
-  "size": 8349856,
-  "sha256": "e8f4bf62267e08ffecfdd5d61a1c14db3d855c60a3f2990039298c98d7f7a32b",
+  "notes": "2.1.14 自动补字幕收口：广告文件名和原盘目录不再排队/不占每日名额，剧集仍不自动挂",
+  "size": 8350135,
+  "sha256": "eef95fa6ef2832d7554ca37b994b04f20b652beae14fb5a24772bb441b968a4c",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.13/115-yingshiku-2.1.13.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.13/115-yingshiku-2.1.13.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.13/115-yingshiku-2.1.13.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.13.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.14/115-yingshiku-2.1.14.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.14/115-yingshiku-2.1.14.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.14/115-yingshiku-2.1.14.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.14.zip"
   ]
 }
