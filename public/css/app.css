@@ -2155,19 +2155,19 @@ html[data-theme="light"] header.stuck::before{box-shadow:0 14px 30px -22px rgba(
   box-shadow:0 0 0 1px rgba(255,255,255,.22),0 10px 26px rgba(0,0,0,.55)}
 .pmsg{transform:translate(-50%,2.55rem)}
 
-/* 2) 字幕永远排在控制条上方：控制条出现时不会再压住台词（--pctlh 由 JS 量真实高度） */
-.psub{bottom:calc(var(--pctlh,5.2rem) + 1.1rem + 2%)}
+/* 2) 字幕永远排在控制条上方：控制条出现时不会再压住台词（--pctlh 由 JS 量真实高度）
+   上限 26%：横屏手机控制条很高，纯按高度算会把字幕顶到画面中间；封顶后跟图一一样停在偏下但不贴底的位置 */
+.psub{bottom:min(calc(var(--pctlh,5.2rem) + 1.1rem + 2%),26%)}
 .pwrap .psub.mid{bottom:38%}
 .pwrap .psub.top{bottom:66%}
-.pwrap:not(.idle) .psub{bottom:calc(var(--pctlh,5.2rem) + 1.3rem + 2%)}
+.pwrap:not(.idle) .psub{bottom:min(calc(var(--pctlh,5.2rem) + 1.3rem + 2%),26%)}
 .pwrap:not(.idle) .psub.mid{bottom:40%}
 .pwrap:not(.idle) .psub.top{bottom:68%}
-.pwrap.idle .psub{bottom:3%}
-.pwrap.idle .psub.mid{bottom:34%}
-.pwrap.idle .psub.top{bottom:64%}
+/* 控制条自动隐藏时字幕不许往下掉：以前 idle 掉到 3%，全屏看着贴到画面最底，
+   跟控制条出现时的位置差一大截。现在隐藏/显示都在同一高度，字幕不动。 */
 @media (max-width:640px),(pointer:coarse){
-  .psub{bottom:calc(var(--pctlh,4.4rem) + .9rem + 1.5%)}
-  .pwrap:not(.idle) .psub{bottom:calc(var(--pctlh,4.4rem) + 1rem + 1.5%)}
+  .psub{bottom:min(calc(var(--pctlh,4.4rem) + .9rem + 1.5%),26%)}
+  .pwrap:not(.idle) .psub{bottom:min(calc(var(--pctlh,4.4rem) + 1rem + 1.5%),26%)}
 }
 
 /* 3) 「正在自动加速」浮层：放宽一点、文案不再挤成两截，左右切集大圆钮让位 */

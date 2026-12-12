@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const REPO = 'xiaohuihuiGit/115-yingshiku';
-const VER = '2.1.2';
+const VER = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version;
 const ZIP = path.join(__dirname, '..', 'dist', '115-yingshiku-' + VER + '.zip');
 const MANIFEST = path.join(__dirname, '..', 'version.json');
 

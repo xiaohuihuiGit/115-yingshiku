@@ -1,15 +1,15 @@
 {
-  "version": "2.1.24",
+  "version": "2.1.25",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.24 字幕稳定性：①同目录字幕按集自动挂上，不用手点；②清单只列本集，不再串集；③字幕正文随清单一起取，冷启动从十几秒降到 1~4 秒；④关过字幕只对当前这部生效，换片会恢复自动；⑤修更新失败残留 .part；⑥音轨 7.1 拦截/5.1 自动兜底回归通过",
-  "size": 8373346,
-  "sha256": "481b0dcbca23f4f00ab04e2482a00fb6644917dc7384302888cbb194274b7f46",
+  "notes": "2.1.25 字幕位置：控制条自动隐藏时不再掉到最底部，横屏/全屏保持图一位置；手机竖屏、电脑端同步，字幕与控制条始终留出间距",
+  "size": 8373521,
+  "sha256": "4cb346f927c17eafe136f5c46bbec00916ded0a89b878731c64012d1e28edbc5",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.24/115-yingshiku-2.1.24.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.24/115-yingshiku-2.1.24.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.24/115-yingshiku-2.1.24.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.24.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.25/115-yingshiku-2.1.25.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.25/115-yingshiku-2.1.25.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.25/115-yingshiku-2.1.25.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.25.zip"
   ]
 }
