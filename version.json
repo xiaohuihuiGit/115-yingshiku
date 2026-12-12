@@ -1,15 +1,15 @@
 {
-  "version": "2.1.1",
+  "version": "2.1.2",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.1：更新卡片修好了。安装包下载完直接显示“新版本已就绪 / 立即重启并更新”；下载失败会写明原因并给出“重试下载”；已经装过的版本不再重复提示重启；构建源文件统一成 public/js/app.js。",
-  "size": 8294558,
-  "sha256": "cf985714c23e4d141733ebbcbe9cf3b33bfeca125d4b24cee4fb75653c5ab3bb",
+  "notes": "2.1.2：手机竖屏底栏只留 播放/时间/更多/全屏，选集、倍速、画质、字幕、音轨收进「更多」面板，横屏自动展开；时间与画质不再被裁切。包大小约 8 MB。",
+  "size": 8295748,
+  "sha256": "7a27b1a525088c151e8d6ba3ca14ff8eba85eaece5351a8a4e9235dfe55053e7",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.1/115-yingshiku-2.1.1.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.1/115-yingshiku-2.1.1.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.1/115-yingshiku-2.1.1.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.1.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.2/115-yingshiku-2.1.2.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.2/115-yingshiku-2.1.2.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.2/115-yingshiku-2.1.2.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.2.zip"
   ]
 }
