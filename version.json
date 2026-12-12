@@ -1,15 +1,15 @@
 {
-  "version": "2.1.10",
+  "version": "2.1.11",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.10 补上开源版漏提交的字幕在线模块（subtitle-online / subtitle-providers / mkv-tracks），CI 能加载路由；其余同 2.1.9：播放器消空按钮、选集居中、字幕三种来源",
-  "size": 8339142,
-  "sha256": "81d89ba3baad4df8418862c118d25616e40b8a9ffb48e4d6921b522b456547c9",
+  "notes": "2.1.11 字幕面板只列真正可用的外挂字幕（内置/内封轨道不再混进菜单）；字幕文本取不到时改走 115driver 下载，115 CDN 403 也能出字；在线字幕加两次重试、90 秒超时，连不上时给中文提示；用户点了在线找字幕，挂上后自动选中",
+  "size": 8340577,
+  "sha256": "57aa9606e136b9732a195e07fc653fdb26cf86df51a7f66bb9670921ee945b3c",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.10/115-yingshiku-2.1.10.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.10/115-yingshiku-2.1.10.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.10/115-yingshiku-2.1.10.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.10.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.11/115-yingshiku-2.1.11.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.11/115-yingshiku-2.1.11.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.11/115-yingshiku-2.1.11.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.11.zip"
   ]
 }

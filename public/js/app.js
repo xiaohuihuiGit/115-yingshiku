@@ -2651,7 +2651,7 @@ async function applySubEntry(entry, silent, forPc) {
   const wantPc = String(forPc || pCurPc || '');
   try {
     const u = entry.kind === '115file'
-      ? '/api/subtitle/text?pc=' + encodeURIComponent(entry.pc)
+      ? '/api/subtitle/text?pc=' + encodeURIComponent(entry.pc) + '&n=' + encodeURIComponent(entry.name || '') + '&d=' + encodeURIComponent(entry.dir || '')
       : '/api/subtitle/text?u=' + encodeURIComponent(entry.url);
     const txt = await (await fetch(u, { credentials: 'include' })).text();
     // 取字幕期间切了集：不要把这集的字幕贴到下一集上
@@ -2726,7 +2726,7 @@ function buildSubMenu() {
       html += '<div class="pmgroup">外挂字幕</div>';
       html += pSubList.map((s, i) => {
         const on = pSubOn && pSubName === s.name;
-        const from = s.kind === '115file' ? '115 挂载' : '同目录文件';
+        const from = s.kind === '115file' ? '115 同目录文件' : '115 字幕轨';
         return `<div class="pmitem ${on ? 'on' : ''}" data-s="${i}"><span class="pmico">${esc(subBadge(s.name))}</span><span class="pmmain"><b>${esc(s.name)}</b><em>${from}${s.auto ? ' · 自动匹配' : ''}</em></span><i class="pmcheck">${on ? '✓' : ''}</i></div>`;
       }).join('');
     }
@@ -2847,8 +2847,13 @@ async function pollSubAuto(pc) {
     if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
     if (st.state === 'done') {
       toast('字幕已挂上：' + (st.name || ''));
-      // 传回 115 后重新拉一次列表，同名的会被自动匹配直接显示
-      if (want && String(pCurPc) === want) loadSubList(want);
+      // 传回 115 后重新拉一次列表，同名的会被自动匹配，然后直接把这条挂上
+      if (want && String(pCurPc) === want) {
+        loadSubList(want).then(() => {
+          const hit = pSubList.find((x) => x.auto);
+          if (hit && String(pCurPc) === want) applySubEntry(hit, false, want);
+        }).catch(() => {});
+      }
       return;
     }
     if (st.state === 'error') { toast(st.msg || '找字幕失败'); return; }
