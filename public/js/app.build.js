@@ -5532,6 +5532,7 @@ function drawStorage(s) {
   $('#storageTip').textContent = `海报缓存 ${cacheFmt(s.posterBytes)}，上限 ${s.settings.cacheCapMB} MB；日志 ${cacheFmt(s.logBytes)}，上限 ${s.settings.logCapMB} MB。台账每天自动快照，保留最近 ${bk ? bk.keep : 14} 份。`;
   drawOffsite(s.offsite || {});
   drawCodeBackup(s.code || {});
+  if (typeof CUR_SEC !== 'undefined' && CUR_SEC === 'ovw') paintOverview();
 }
 async function loadStorage() {
   // 这一块只有超级管理员能看。以前非 owner 直接 return，导致「读取中…」永远不消失，
@@ -5539,18 +5540,21 @@ async function loadStorage() {
   const set = (id, txt) => { const el = $('#' + id); if (el) el.textContent = txt; };
   if (!window.IS_OWNER) {
     ['storageTotal', 'offsiteState', 'codeBackupState', 'storageBackup'].forEach((id) => set(id, '仅超级管理员可查看'));
+    if (typeof CUR_SEC !== 'undefined' && CUR_SEC === 'ovw') paintOverview();
     return;
   }
   try {
     const s = await api('GET', '/api/storage', null, { noRetry: true, quiet: true });
     if (!s || !s.ok) {
       ['storageTotal', 'offsiteState', 'codeBackupState'].forEach((id) => set(id, (s && s.msg) || '读取失败'));
+      if (typeof CUR_SEC !== 'undefined' && CUR_SEC === 'ovw') paintOverview();
       return;
     }
     drawStorage(s);
     if (s.offsite) drawOffsite(s.offsite);
   } catch (e) {
     ['storageTotal', 'offsiteState', 'codeBackupState'].forEach((id) => set(id, '读取失败'));
+    if (typeof CUR_SEC !== 'undefined' && CUR_SEC === 'ovw') paintOverview();
   }
 }
 
@@ -6358,11 +6362,12 @@ try {
   if (last) CUR_SEC = SET_SECS.includes(last) ? last : (SET_SEC_OLD[last] || 'ovw');
 } catch (e) { /* 忽略 */ }
 function paintOverview() {
-  const pick = (id) => { const el = $(id); return el ? (el.textContent || '').trim() : ''; };
-  const set = (id, v) => { const el = $(id); if (el && v) el.textContent = v; };
+  const pick = (id) => { const el = $('#' + id); return el ? (el.textContent || '').trim() : ''; };
+  const set = (id, v) => { const el = $('#' + id); if (el && v) el.textContent = v; };
   set('ovw115', pick('d115txt'));
   const cache = pick('storageTotal');
-  set('ovwCache', cache && cache !== '读取中…' ? cache : '—');
+  // 存储接口还没回来时保持「读取中…」，不要先写一条杠；drawStorage 回来会再刷一次。
+  set('ovwCache', cache && cache !== '读取中…' ? cache : '读取中…');
 }
 function applySetSec() {
   if (!SET_SECS.includes(CUR_SEC)) CUR_SEC = 'ovw';
