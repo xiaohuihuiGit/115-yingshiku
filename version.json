@@ -1,15 +1,15 @@
 {
-  "version": "2.1.8",
+  "version": "2.1.9",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.8 在线更新更稳：解压先走系统 Expand-Archive，解不出来自动用内置 JS 解包（有的机器 Expand-Archive 会成功但解出空的）；ES Module 不再被误判语法错；下载完就解压校验，按钮直接变「立即重启并更新」",
-  "size": 8322291,
-  "sha256": "f7ae01a3b2235d9b271acefba4a911c951ef7aa196e959d63a4b83e8e6c63bce",
+  "notes": "2.1.9 播放器按键不再有空按钮：音轨只有一条就不显示入口，单集不显示选集，画质菜单点开就有内容；选集面板在手机上居中不再跑出屏幕；字幕面板没外挂时给「在 115 里找同名字幕」「在线找中文字幕」「打开本地字幕」，内封字幕会说明为什么网页端显示不了；某集转不了码时选集照常可点",
+  "size": 8327073,
+  "sha256": "52454f5fb34a4d5dbebed2cd79f40acbc8566762cc7c415c2e6eb8132fbeec4f",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.8/115-yingshiku-2.1.8.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.8/115-yingshiku-2.1.8.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.8/115-yingshiku-2.1.8.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.8.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.9/115-yingshiku-2.1.9.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.9/115-yingshiku-2.1.9.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.9/115-yingshiku-2.1.9.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.9.zip"
   ]
 }

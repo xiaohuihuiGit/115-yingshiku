@@ -2814,9 +2814,10 @@ body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);tran
     transform:translate(-50%,-50%)!important;width:min(19rem,calc(100vw - 1.6rem))!important;
     max-height:min(70vh,26rem);z-index:90!important
   }
-  .peps{
+  #pEps.peps{
     left:50%!important;right:auto!important;top:50%!important;bottom:auto!important;
-    transform:translate(-50%,-50%);width:min(22rem,calc(100vw - 1.6rem))!important;max-height:66%;z-index:90
+    /* 选集面板有 popIn 动画，动画里的 transform 会盖掉普通声明，这里必须加 !important 才真正居中 */
+    transform:translate(-50%,-50%)!important;width:min(22rem,calc(100vw - 1.6rem))!important;max-height:70vh;z-index:92!important
   }
 }
 @media (max-width:360px) and (orientation:portrait){

@@ -2419,6 +2419,10 @@ function startSlowUI() {
 // 115 的转码流不会把字幕带过来（它的在线字幕库没有开放接口），所以这里做三条来源：
 // 115 上给这部片挂的字幕、同一个文件夹里的 .srt/.ass（按片名自动匹配）、本地字幕文件。
 let pSubList = [], pSubCues = [], pSubOn = false, pSubName = '', pSubOff = 0, pSubLoading = false, pSubSeq = 0;
+// 同目录没字幕时的兜底：在 115 里按片名搜一份现成的（不复制文件，直接挂上）
+let pSubFind = { busy: false, items: [], err: '', title: '' };
+// 在线找中文字幕的进度（服务端后台跑：下 zip → 改同名 → 传回 115 同目录）
+let pSubAuto = { state: 'idle', msg: '', name: '' };
 let pSubLast = '\u0000';
 
 function subPref() {
@@ -2539,6 +2543,8 @@ function resetSubs() {
   pSubSeq++;
   pSubList = []; pSubCues = []; pSubName = ''; pSubOn = false; pSubLast = '\u0000';
   pSubLoading = false;
+  pSubFind = { busy: false, items: [], err: '', title: '' };
+  pSubAuto = { state: 'idle', msg: '', name: '' };
   const layer = $('#pSubLayer');
   if (layer) { layer.classList.remove('on'); $('#pSubLine').textContent = ''; }
   $('#pSub').classList.remove('act');
@@ -2726,7 +2732,20 @@ function buildSubMenu() {
     }
     if (!pSubList.length) {
       html += '<div class="pmgroup">字幕来源</div>'
-        + '<div class="pmempty"><b>没有找到可用的文本字幕</b><span>可以点下面的「打开本地字幕」选一个 .srt / .ass / .vtt 文件。</span></div>';
+        + '<div class="pmempty"><b>同目录没有现成的外挂字幕</b><span>可以在 115 里按片名搜一份，或者选本地的字幕文件。</span></div>';
+      // 内封字幕（PGS/ASS 压在 MKV 里）浏览器切不了，但要让人知道这片子是带字幕的，不是没做。
+      const emb = (typeof embeddedTracks === 'function') ? embeddedTracks('subtitle') : [];
+      if (emb.length) {
+        html += '<div class="pmnote">内封字幕：' + emb.map((t) => esc(trackLabel(t))).join('、') + '（压在原文件里，网页端显示不了，下载后用播放器看才有）</div>';
+      }
+      html += `<div class="pmitem" data-s="find115"><span class="pmico">搜</span><span class="pmmain"><b>在 115 里找同名字幕</b><em>${pSubFind.busy ? '正在搜，稍等…' : '按片名搜 .srt / .ass，选中直接挂上'}</em></span><i class="pmcheck">${pSubFind.busy ? '…' : '›'}</i></div>`;
+      html += `<div class="pmitem" data-s="online"><span class="pmico">网</span><span class="pmmain"><b>${pSubAuto.state === 'running' ? '正在在线找字幕…' : (pSubAuto.state === 'done' ? '在线字幕已挂上' : '在线找中文字幕')}</b><em>${esc(pSubAuto.msg || '从字幕站按片名匹配，下好改名传回 115 同目录')}</em></span><i class="pmcheck">${pSubAuto.state === 'running' ? '…' : '›'}</i></div>`;
+      if (pSubFind.items.length) {
+        html += '<div class="pmgroup">搜到的字幕（点一下直接用）</div>';
+        html += pSubFind.items.map((s, i) => `<div class="pmitem" data-f="${i}"><span class="pmico">${esc(subBadge(s.name))}</span><span class="pmmain"><b>${esc(s.name)}</b><em>${s.size ? (s.size / 1048576).toFixed(1) + ' MB' : '115 文件'}</em></span><i class="pmcheck">›</i></div>`).join('');
+      } else if (pSubFind.err && !pSubFind.busy) {
+        html += `<div class="pmnote">${esc(pSubFind.err)}</div>`;
+      }
     }
   }
   if (pSubOn && pSubName && !pSubList.some((s) => s.name === pSubName)) {
@@ -2753,7 +2772,18 @@ function buildSubMenu() {
       const v = d.dataset.s;
       if (v === 'off') setSubOn(false);
       else if (v === 'file') $('#pSubFile').click();
+      else if (v === 'find115') findSubs115();
+      else if (v === 'online') startOnlineSub();
       else applySubEntry(pSubList[Number(v)]);
+    };
+  });
+  box.querySelectorAll('div[data-f]').forEach((d) => {
+    d.onclick = (e) => {
+      e.stopPropagation();
+      const s = pSubFind.items[Number(d.dataset.f)];
+      if (!s) return;
+      box.classList.remove('on');
+      applySubEntry({ kind: '115file', pc: s.pc, name: s.name });
     };
   });
   box.querySelector('[data-s="close"]').onclick = (e) => { e.stopPropagation(); box.classList.remove('on'); };
@@ -2766,6 +2796,63 @@ function buildSubMenu() {
       buildSubMenu();
     };
   });
+}
+
+// 同目录没有字幕时，按片名去 115 里搜一份现成的：搜到直接挂，不复制、不改名。
+async function findSubs115() {
+  if (pSubFind.busy) return;
+  const ttl = String((pCurItem && pCurItem.name) || ($('#pTitle') ? $('#pTitle').textContent : '') || '')
+    .replace(/\s*第\s*\d+\s*[集话期]\s*$/, '').trim();
+  pSubFind = { busy: true, items: [], err: '', title: ttl };
+  buildSubMenu();
+  try {
+    const r = await api('POST', '/api/subtitle/find', { title: ttl });
+    const items = (r && r.ok && Array.isArray(r.items)) ? r.items : [];
+    pSubFind = { busy: false, items, err: items.length ? '' : ((r && r.msg) || '115 里没搜到同名字幕'), title: ttl };
+  } catch (e) {
+    pSubFind = { busy: false, items: [], err: (e && e.message) || '搜索失败', title: ttl };
+  }
+  buildSubMenu();
+}
+// 在线找中文字幕：服务端去字幕站找、下载、改成视频同名传回 115 同目录；前端只管点一下和等
+async function startOnlineSub() {
+  if (!pCurPc) return toast('先播一集，再找字幕');
+  if (pSubAuto.state === 'running') return;
+  pSubAuto = { state: 'running', msg: '已开始，正在字幕站按片名找…', name: '' };
+  buildSubMenu();
+  try {
+    const cnTitle = String((pCurItem && pCurItem.name) || ($('#pTitle') ? $('#pTitle').textContent : '') || '').trim();
+    const r = await api('POST', '/api/subtitle/auto', { pc: pCurPc, title: cnTitle });
+    if (r && r.ok === false) {
+      pSubAuto = { state: 'error', msg: r.msg || '开不起来', name: '' };
+      buildSubMenu();
+      return toast(r.msg || '开不起来');
+    }
+  } catch (e) {
+    pSubAuto = { state: 'error', msg: (e && e.message) || '请求失败', name: '' };
+    buildSubMenu();
+    return;
+  }
+  pollSubAuto(pSubAuto.pc || pCurPc);
+}
+async function pollSubAuto(pc) {
+  const want = String(pc || '');
+  const t0 = Date.now();
+  while (Date.now() - t0 < 240000) {
+    await new Promise((r) => setTimeout(r, 2500));
+    let st = null;
+    try { st = await api('GET', '/api/subtitle/auto'); } catch (e) { st = null; }
+    if (!st) continue;
+    pSubAuto = { state: st.state || 'idle', msg: st.msg || '', name: st.name || '' };
+    if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
+    if (st.state === 'done') {
+      toast('字幕已挂上：' + (st.name || ''));
+      // 传回 115 后重新拉一次列表，同名的会被自动匹配直接显示
+      if (want && String(pCurPc) === want) loadSubList(want);
+      return;
+    }
+    if (st.state === 'error') { toast(st.msg || '找字幕失败'); return; }
+  }
 }
 
 const AUDIO_LANG = {
@@ -2819,7 +2906,12 @@ function setAudioMenu() {
   const h = pHls;
   const list = (h && h.audioTracks) || [];
   const fileMode = pMode === 'file';
-  wrap.style.display = '';
+  const srcTracks0 = pSrcMeta && Array.isArray(pSrcMeta.audioTracks) ? pSrcMeta.audioTracks : [];
+  // 只有一条音轨时切不了，露个按钮就是空按钮：直接不显示入口，「更多」里那行也跟着藏。
+  const canSwitch = (pMode === 'proxy' && srcTracks0.length > 1) || list.length > 1;
+  wrap.style.display = canSwitch ? '' : 'none';
+  wrap.dataset.can = canSwitch ? '1' : '0';
+  if (!canSwitch) $('#pAudioMenu').classList.remove('on');
   const closeBtn = '<button class="pmx" data-a="close" aria-label="关闭">×</button>';
   const labels = list.map((t, i) => audioLabel(t, i));
   // 转码流有时给出多条同名的 chi · 5.1，光看名字分不清；重名时补音轨序号。
@@ -3216,6 +3308,9 @@ async function playItem(id, dir, title, opt) {
   try {
     const fast = preferredMode() === 'direct' ? '&fast=1' : '';
     const r = await api('GET', '/api/play/info?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || '') + fast);
+    // 选集先落地：即使这一集转不了码，也要能点别的集，不能连选集都是空的
+    pEpsList = sortEps(r.episodes || []);
+    $('#pEpsBtn').style.display = pEpsList.length > 1 ? '' : 'none';
     if (!r.ok) {
       let msg = String(r.msg || '打不开这个文件');
       if (/ISO|原盘|BDMV|不支持在线播放|可在线转码|杜比视界/.test(msg)) {
@@ -3235,8 +3330,6 @@ async function playItem(id, dir, title, opt) {
     resetSubs();
     if (pCurPc) loadSubList(pCurPc);
     paintSourceInfo(r.src);
-    pEpsList = sortEps(r.episodes || []);
-    $('#pEpsBtn').style.display = pEpsList.length > 1 ? '' : 'none';
     $('#pOpen115').href = 'https://115.com/?ct=play&pickcode=' + encodeURIComponent(pCurPc);
     $('#pOpen115').style.display = 'none';
     // 观看记录里除了剧集条目 id，还存了「这一集」的 pickcode。
@@ -3909,6 +4002,8 @@ async function playItem(id, dir, title, opt) {
   $('#pQual').onclick = () => {
     $('#pSubMenu').classList.remove('on');
     $('#pAudioMenu').classList.remove('on');
+    // 档位列表是转码流加载完才填的；这里现填一次，避免点开是个空框
+    try { setQualityMenu(); } catch (e) { /* 忽略 */ }
     $('#pQualMenu').classList.toggle('on');
   };
 
@@ -3923,6 +4018,9 @@ async function playItem(id, dir, title, opt) {
   };
   $('#pAudio').onclick = (e) => {
     e.stopPropagation();
+    // 只有一条音轨时入口是藏起来的；万一被别的路径点到，也不弹空菜单
+    const w = $('#pAudioWrap');
+    if (!w || w.style.display === 'none') return;
     $('#pSubMenu').classList.remove('on');
     $('#pQualMenu').classList.remove('on');
     $('#pAudioMenu').classList.toggle('on');
@@ -3934,7 +4032,12 @@ async function playItem(id, dir, title, opt) {
     const moreClose = () => moreSheet.classList.remove('on');
     const moreFill = () => {
       const put = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
-      put('#pmsEps', pEpsList.length > 1 ? '共 ' + pEpsList.length + ' 集' : '单集');
+      // 用不上的行不出现在面板里（单集没有选集、只有一条音轨没有音轨），别让用户点了个没反应的键
+      const row = (k) => moreSheet.querySelector('[data-more="' + k + '"]');
+      const showRow = (k, on) => { const r = row(k); if (r) r.style.display = on ? '' : 'none'; };
+      showRow('eps', pEpsList.length > 1);
+      showRow('audio', ($('#pAudioWrap') && $('#pAudioWrap').dataset.can === '1'));
+      put('#pmsEps', '共 ' + pEpsList.length + ' 集');
       put('#pmsRate', ($('#pRate') && $('#pRate').textContent.trim()) || '1.0×');
       const q = ($('#pQual') && $('#pQual').textContent.trim()) || '自动';
       put('#pmsQual', q.replace(/^画质[·\s]*/, '') || '自动');
