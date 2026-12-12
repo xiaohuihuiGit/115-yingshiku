@@ -18,7 +18,20 @@ fs.writeFileSync(path.join(ROOT, 'lib', 'a.js'), "module.exports = 'old';\n", 'u
 fs.mkdirSync(path.join(ROOT, 'data', 'db'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, 'data', 'db', 'users.json'), '{"keep":"me"}', 'utf8');
 
-const GOOD = Buffer.from('PK-fake-zip-content-' + 'x'.repeat(200));
+// 下载完会自动解压校验，所以这里必须给一个「真的能解开」的 zip，不能再用假字节。
+const { spawnSync } = require('child_process');
+function makeZip() {
+  const fx = path.join(TMP, 'fixture');
+  fs.mkdirSync(path.join(fx, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(fx, 'server.js'), "console.log('new');\n", 'utf8');
+  fs.writeFileSync(path.join(fx, 'lib', 'a.js'), "module.exports = 'new';\n", 'utf8');
+  const zip = path.join(TMP, 'fixture.zip');
+  const ps = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+    `Compress-Archive -Path '${fx}\\*' -DestinationPath '${zip}' -Force`], { encoding: 'utf8', windowsHide: true });
+  if (ps.status !== 0) throw new Error('打包测试用 zip 失败：' + String(ps.stderr || ps.stdout).slice(0, 200));
+  return fs.readFileSync(zip);
+}
+const GOOD = makeZip();
 const BAD = Buffer.from('PK-other-content-' + 'y'.repeat(200));
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
@@ -113,15 +126,21 @@ async function main() {
   console.log('哈希不匹配拒绝 PASS');
 
   // ---------- 解压目录识别 + 语法自检 ----------
-  const staged = path.join(DIR, 'staged', '2.1.0');
-  fs.mkdirSync(path.join(staged, 'pkg', 'lib'), { recursive: true });
-  fs.writeFileSync(path.join(staged, 'pkg', 'server.js'), "console.log('new');\n", 'utf8');
-  fs.writeFileSync(path.join(staged, 'pkg', 'lib', 'a.js'), "module.exports = 'new';\n", 'utf8');
-  assert.ok(U.__test.findRoot(staged).endsWith('pkg'), '要能在多套一层目录时找到 server.js');
-  assert.deepStrictEqual(U.__test.syntaxCheck(path.join(staged, 'pkg')), [], '正常代码不该报语法错');
-  fs.writeFileSync(path.join(staged, 'pkg', 'lib', 'broken.js'), 'function ( {\n', 'utf8');
-  assert.ok(U.__test.syntaxCheck(path.join(staged, 'pkg')).length === 1, '语法错必须被抓出来');
-  fs.rmSync(path.join(staged, 'pkg', 'lib', 'broken.js'), { force: true });
+  // 用独立目录，别把下载时解压好的那份搅乱（apply 后面还要用它）
+  const probe = path.join(TMP, 'probe', '2.1.0');
+  fs.mkdirSync(path.join(probe, 'pkg', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(probe, 'pkg', 'server.js'), "console.log('new');\n", 'utf8');
+  fs.writeFileSync(path.join(probe, 'pkg', 'lib', 'a.js'), "module.exports = 'new';\n", 'utf8');
+  assert.ok(U.__test.findRoot(probe).endsWith('pkg'), '要能在多套一层目录时找到 server.js');
+  assert.deepStrictEqual(U.__test.syntaxCheck(path.join(probe, 'pkg')), [], '正常代码不该报语法错');
+  fs.writeFileSync(path.join(probe, 'pkg', 'lib', 'broken.js'), 'function ( {\n', 'utf8');
+  assert.ok(U.__test.syntaxCheck(path.join(probe, 'pkg')).length === 1, '语法错必须被抓出来');
+  fs.rmSync(path.join(probe, 'pkg', 'lib', 'broken.js'), { force: true });
+  // edge/worker.js 是 ES Module，有 import/export 是正常的，不能当语法错把整包拒了
+  fs.mkdirSync(path.join(probe, 'pkg', 'edge'), { recursive: true });
+  fs.writeFileSync(path.join(probe, 'pkg', 'edge', 'worker.js'), "export default { fetch() {} };\n", 'utf8');
+  fs.writeFileSync(path.join(probe, 'pkg', 'lib', 'esm.js'), "import fs from 'fs';\nexport const x = 1;\n", 'utf8');
+  assert.deepStrictEqual(U.__test.syntaxCheck(path.join(probe, 'pkg')), [], 'ES Module 不能被误判成语法错');
   console.log('解压识别与语法自检 PASS');
 
   // ---------- 覆盖：代码换了，data 和备份都要在 ----------
