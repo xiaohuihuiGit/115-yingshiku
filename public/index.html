@@ -560,6 +560,19 @@
       <div class="dtip" id="updTip">有新版本会在这里提示，点一下就自动下载、校验、替换，重启后生效。你的账号、收藏、观看记录、片源配置都不会动。</div>
     </div>
 
+    <div class="dgroup" data-sec="ovw" data-noOwner="1" id="subqGroup">
+      <div class="dlabel">字幕自动补全</div>
+      <div class="ditem">
+        <span class="dk">新片自动找字幕</span>
+        <div class="seg" id="segSubq"><button data-v="1">开</button><button data-v="0">关</button></div>
+      </div>
+      <div class="ditem"><span class="dk">队列</span><span class="dv" id="subqState">—</span></div>
+      <div class="ovwacts">
+        <button class="ghost sm" id="subqFill">补全库里缺字幕的片</button>
+      </div>
+      <div class="dtip" id="subqTip">新入库、每日推荐加进来的片，会排到后台按片名去字幕站找中文，下好改成视频同名放进 115 同目录，播放器字幕菜单里直接能选。一天最多 6 部，目录里已有字幕的跳过，失败的下次不再重试。</div>
+    </div>
+
     <div class="dgroup" data-sec="ovw">
       <div class="dlabel">外观</div>
       <div class="ditem">
@@ -1316,7 +1329,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=552c77647ab8" defer></script>
+  <script src="/js/app.build.js?v=57d08b38d0e4" defer></script>
 </body>
 </html>
 

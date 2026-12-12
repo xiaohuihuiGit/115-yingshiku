@@ -6190,6 +6190,54 @@ function initUpdate() {
 }
 initUpdate();
 
+/* ---------------- 字幕自动补全：开关 + 队列状态 ---------------- */
+function paintSubq(s) {
+  if (!s || !s.ok) return;
+  const on = !!s.enabled;
+  document.querySelectorAll('#segSubq button').forEach((b) => {
+    const v = b.dataset.v === '1';
+    b.classList.toggle('on', v === on);
+    b.setAttribute('aria-pressed', v === on ? 'true' : 'false');
+  });
+  const el = $('#subqState'), tip = $('#subqTip');
+  if (el) {
+    el.textContent = !on
+      ? '已关，不自动找'
+      : (s.running ? '正在跑：还剩 ' + s.queue + ' 部' : (s.queue ? '排队 ' + s.queue + ' 部' : '空闲')) +
+        ' · 今日 ' + s.used + '/' + s.dailyLimit + ' · 成功 ' + s.okCount + ' 失败 ' + s.failCount;
+  }
+  if (tip && s.last) tip.textContent = s.last;
+}
+let SUBQ_BUSY = false;
+async function refreshSubq() {
+  if (!window.IS_OWNER || SUBQ_BUSY) return;
+  SUBQ_BUSY = true;
+  try { paintSubq(await api('GET', '/api/subtitle/queue', null, { noRetry: true, timeoutMs: 8000 })); }
+  catch (e) { /* 后端没起来就算了 */ }
+  finally { SUBQ_BUSY = false; }
+}
+function initSubq() {
+  // 绑定不依赖登录态：IS_OWNER 是异步拿到的，早退会让按钮永远没反应
+  document.querySelectorAll('#segSubq button').forEach((b) => {
+    b.onclick = async () => {
+      try { paintSubq(await api('POST', '/api/subtitle/queue', { action: 'toggle', enabled: b.dataset.v === '1' })); }
+      catch (e) { toast('这个操作没成功，等会儿再试'); }
+    };
+  });
+  const fill = $('#subqFill');
+  if (fill) fill.onclick = async () => {
+    fill.disabled = true;
+    try { paintSubq(await api('POST', '/api/subtitle/queue', { action: 'backfill', limit: 20 }, { timeoutMs: 20000 })); toast('已排队，后台一部一部找'); }
+    catch (e) { toast('排队没成功，等会儿再试'); }
+    finally { fill.disabled = false; }
+  };
+  refreshSubq();
+  const setBtn = $('#setBtn');
+  if (setBtn) setBtn.addEventListener('click', () => setTimeout(refreshSubq, 300));
+  setInterval(() => { const d = $('#setDrawer'); if (!d || !d.classList.contains('on')) return; refreshSubq(); }, 5000);
+}
+initSubq();
+
 /* ---------------- 待审批账号：不用打开设置也能看到 ---------------- */
 let PENDING_N = 0, PENDING_SEEN = false;
 async function refreshPending(state, force) {

@@ -1,6 +1,6 @@
 {
   "name": "115hub",
-  "version": "2.1.12",
+  "version": "2.1.13",
   "description": "115 网盘 NAS 平替：低成本影音库、自动整理、容量守则自动腾空间，网页播放 + DLNA 投屏",
   "author": "小灰灰 <3050162909@qq.com> (QQ: 3050162909)",
   "main": "server.js",
@@ -8,7 +8,7 @@
     "build": "node tools/build-frontend.js",
     "prestart": "node tools/build-frontend.js",
     "start": "node server.js",
-    "test": "node tests/json-safe.js && node tests/store-recovery.js && node tests/backup-restore.js && node tests/trash-time.js && node tests/logrot.js && node tests/scrape-name.js && node tests/subtitle-text.js && node tests/authz.js && node tests/progress-guard.js && node tests/grab-guard.js && node tests/notif-scope.js && node tests/session-epoch.js && node tests/daily-balance.js && node tests/security-watch.js && node tests/single-flight.js && node tests/submit-outbox.js && node tests/n115-submit-guard.js && node tests/dav-cache.js && node tests/dav-routes.js && node tests/dav-admin.js && node tests/strm-token.js && node tests/strm-routes.js && node tests/edge-worker.js && node tests/maint-lock.js && node tests/audit-fixes.js && node tests/update.js",
+    "test": "node tests/json-safe.js && node tests/store-recovery.js && node tests/backup-restore.js && node tests/trash-time.js && node tests/logrot.js && node tests/scrape-name.js && node tests/subtitle-text.js && node tests/subtitle-auto.js && node tests/authz.js && node tests/progress-guard.js && node tests/grab-guard.js && node tests/notif-scope.js && node tests/session-epoch.js && node tests/daily-balance.js && node tests/security-watch.js && node tests/single-flight.js && node tests/submit-outbox.js && node tests/n115-submit-guard.js && node tests/dav-cache.js && node tests/dav-routes.js && node tests/dav-admin.js && node tests/strm-token.js && node tests/strm-routes.js && node tests/edge-worker.js && node tests/maint-lock.js && node tests/audit-fixes.js && node tests/update.js",
     "release": "node tools/make-release.js",
     "test:edge": "node tests/edge-worker.js",
     "test:maint": "node tests/maint-lock.js",
