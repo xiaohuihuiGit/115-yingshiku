@@ -1,6 +1,6 @@
 {
   "name": "115hub",
-  "version": "2.1.26",
+  "version": "2.1.27",
   "description": "115 网盘 NAS 平替：低成本影音库、自动整理、容量守则自动腾空间，网页播放 + DLNA 投屏",
   "author": "小灰灰 <3050162909@qq.com> (QQ: 3050162909)",
   "main": "server.js",

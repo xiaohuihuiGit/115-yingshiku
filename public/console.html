@@ -475,8 +475,9 @@
 
     paintKpi('k115', n115.ok ? 'ok' : 'bad', n115.ok ? '已连接' : '未连接', n115.ok ? ('' + (n115.name || '115 账号在线')) : (n115.msg || '先扫码登录'));
     var used = Number(sp.used) || 0, remain = Number(sp.remain) || 0, total = used + remain;
-    paintKpi('kspace', remain && total && remain / total < 0.1 ? 'warn' : '', fmtGB(used) + ' <small>/ ' + fmtGB(total) + '</small>', '剩余 ' + fmtGB(remain));
-    var sb = $('kspaceBar'); if (sb && total) sb.style.width = Math.min(100, remain / total * 100).toFixed(1) + '%';
+    var usedPct = total ? Math.min(100, Math.max(0, used / total * 100)) : 0;
+    paintKpi('kspace', total && usedPct >= 85 ? 'warn' : '', fmtGB(used) + ' <small>/ ' + fmtGB(total) + '</small>', '已用 ' + usedPct.toFixed(1) + '% · 剩余 ' + fmtGB(remain));
+    var sb = $('kspaceBar'); if (sb && total) sb.style.width = usedPct.toFixed(1) + '%';
     var offRemain = (typeof off.remain === 'number') ? fmtGB(off.remain) : String(off.remain || '—');
     paintKpi('koff', (off.quota && off.quota >= 2900) ? 'warn' : '', offRemain + ' <small>剩余</small>', '并发 ' + (off.running || 0) + ' / 配额 ' + (off.quota || 0) + (off.quotaTotal ? ' / 总 ' + off.quotaTotal : ''));
 
