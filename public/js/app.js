@@ -3122,6 +3122,11 @@ window.addEventListener('scroll', () => {
 function playPc(pc, title) {
   if (!pc) return;
   $('#player').classList.add('on');
+  try {
+    const fv = localStorage.getItem('p_fit');
+    const cover = fv ? fv === 'cover' : Math.min(window.innerWidth || 0, window.innerHeight || 0) < 900;
+    $('#pWrap').classList.toggle('fitcover', cover);
+  } catch (e) {}
   // 从选集面板直接起播时也先给个加载反馈，别让用户看着纯黑画面等
   $('#pMsg').textContent = '正在连接 115…'; $('#pMsg').classList.remove('hide', 'err');
   $('#pSpin').classList.add('on');
@@ -4064,9 +4069,9 @@ async function playItem(id, dir, title, opt) {
     return !!(document.fullscreenElement || (w && (w.classList.contains('fsrot-wrap') || w.classList.contains('fsfill'))));
   }
 
-  // 关键：必须先全屏，再锁横屏。反过来锁一定失败。
-  // 全屏宿主用整个播放器层（#player），而不是只有视频容器：
-  // 这样浏览器全屏时黑底、字幕、控制条都一起进全屏，边缘不会留播放器自己的那圈 padding。
+  // 关键：默认不去锁横屏。以前是先 requestFullscreen 再 orientation.lock('landscape')，
+  // 华为/荣耀浏览器锁成功后会直接把系统屏幕转过去：手机还竖着拿，画面就横躺在手里，
+  // 看着像「坏了」。现在只做铺满 + 交给系统自动旋转，想强制转再用「更多 → 画面转向」。
   async function enterFs() {
     const host = $('#player');
     const w = $('#pWrap');
@@ -4077,20 +4082,10 @@ async function playItem(id, dir, title, opt) {
         await w.requestFullscreen();
       }
     } catch (e) { /* 浏览器不给全屏就走兜底 */ }
-    const fsOk = !!document.fullscreenElement;
-    const locked = await lockLandscape();
-    // 不等浏览器给不给全屏：只要是横的（锁成功或手机本来就横着），
-    // 播放区直接铺满整个视口，控制条浮在画面上，四边不留黑边。
-    if (w && (fsOk || locked || isLandscapeNow())) w.classList.add('fsfill');
-    if (locked) {
-      toast('已横屏，转回来点右下角退出');
-      return;
-    }
-    // 浏览器不给锁横屏：把画面自己转 90°，手机横过来就是满屏
-    await new Promise(r => setTimeout(r, 200));
-    if (isLandscapeNow()) { toast(fsOk ? '已全屏' : '全屏'); return; }
-    rotOn();
-    toast('把手机横过来就是满屏，再点一次退出');
+    // 不管浏览器给不给全屏 API，播放区都铺满整个视口
+    if (w) w.classList.add('fsfill');
+    applyFit();
+    if (!isLandscapeNow()) toast('把手机横过来就是满屏；有黑边就去「更多 → 画面 → 铺满」');
   }
 
   function isLandscapeNow() {
@@ -4109,6 +4104,44 @@ async function playItem(id, dir, title, opt) {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }
 
+  // ---- 画面比例：适应（留黑边，不裁画面）/ 铺满（裁两边，不留边） ----
+  function fitIsCover() {
+    try {
+      const v = localStorage.getItem('p_fit');
+      if (v) return v === 'cover';
+    } catch (e) {}
+    // 没选过：手机默认铺满（不留黑边），电脑默认适应（不裁画面）
+    return Math.min(window.innerWidth || 0, window.innerHeight || 0) < 900;
+  }
+  function applyFit() {
+    const w = $('#pWrap');
+    if (w) w.classList.toggle('fitcover', fitIsCover());
+    const t = $('#pmsFitV');
+    if (t) t.textContent = fitIsCover() ? '铺满' : '适应';
+  }
+  function toggleFit() {
+    try { localStorage.setItem('p_fit', fitIsCover() ? 'contain' : 'cover'); } catch (e) {}
+    applyFit();
+    toast(fitIsCover() ? '画面：铺满（裁掉左右两边）' : '画面：适应（保留完整画面）');
+  }
+  const fitRow = $('#pmsFit');
+  if (fitRow) fitRow.onclick = (e) => { e.stopPropagation(); toggleFit(); };
+  const rotRow = $('#pmsRot');
+  if (rotRow) rotRow.onclick = (e) => {
+    e.stopPropagation();
+    const w = $('#pWrap');
+    const on = w && w.classList.contains('fsrot-wrap');
+    if (on) {
+      rotOff();
+      if (w) { w.classList.add('fsfill'); }
+    } else {
+      rotOn();
+    }
+    const t = $('#pmsRotV');
+    if (t) t.textContent = on ? '正常' : '已转 90°';
+    $('#pMoreSheet').classList.remove('on');
+  };
+
   // 横屏键和全屏键功能重叠，已删除横屏按钮；全屏统一走右下角这个。
   $('#pFs').onclick = () => {
     if (isFsNow()) exitFs(); else enterFs();
@@ -4123,11 +4156,11 @@ async function playItem(id, dir, title, opt) {
     }
   });
 
-  // 手机自己转成横屏了（系统自动旋转开着）就把手动旋转撤掉，避免转两次
+  // 手机自己转成横屏了（系统自动旋转开着）就把手动旋转撤掉，改成铺满，别退回小窗
   window.addEventListener('resize', () => {
     const w = $('#pWrap');
     if (!w || !w.classList.contains('fsrot-wrap')) return;
-    if (isLandscapeNow()) rotOff();
+    if (isLandscapeNow()) { rotOff(); w.classList.add('fsfill'); applyFit(); }
   });
 
   // ---- 手机端左右大按钮切集 ----

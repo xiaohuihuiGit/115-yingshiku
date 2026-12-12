@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261212g">
+  <link rel="stylesheet" href="/css/app.css?v=20261212h">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -1259,6 +1259,8 @@
         <button class="pmsrow" data-more="qual"><span class="pmst"><b>画质</b><em id="pmsQual">—</em></span><i>›</i></button>
         <button class="pmsrow" data-more="sub"><span class="pmst"><b>字幕</b><em id="pmsSub">—</em></span><i>›</i></button>
         <button class="pmsrow" data-more="audio"><span class="pmst"><b>音轨</b><em id="pmsAudio">—</em></span><i>›</i></button>
+        <button class="pmsrow" id="pmsFit"><span class="pmst"><b>画面</b><em id="pmsFitV">适应</em></span><i>⇄</i></button>
+        <button class="pmsrow" id="pmsRot"><span class="pmst"><b>画面转向</b><em id="pmsRotV">正常</em></span><i>⟳</i></button>
       </div>
     </div>
   </div>
@@ -1314,7 +1316,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=558b3fa9009c" defer></script>
+  <script src="/js/app.build.js?v=48daf4ac6a50" defer></script>
 </body>
 </html>
 

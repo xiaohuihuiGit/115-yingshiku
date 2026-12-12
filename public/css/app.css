@@ -2852,3 +2852,10 @@ body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);tran
   border-radius:0 !important;
 }
 .player:fullscreen,.player:fullscreen .pwrap{ padding:0 !important }
+
+/* ===== 20261212h 全屏画面：适应 / 铺满（铺满裁两边，不留黑边） ===== */
+.pwrap.fsfill .pstage{ background:#000 }
+@media (orientation:landscape){
+  .pwrap.fsfill.fitcover .pstage video{ object-fit:cover !important }
+}
+.pwrap.fsrot-wrap.fitcover .pstage video{ object-fit:cover !important }
