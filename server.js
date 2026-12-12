@@ -4504,7 +4504,10 @@ const handleReq = async (req, res) => {
     || u.pathname === '/strm' || u.pathname.startsWith('/strm/')
     || u.pathname === '/play' || u.pathname.startsWith('/play/')
     // 安卓安装包：成员还没装 Tailscale 就进不了站点，这个文件先无条件放行（开源包，不含任何私密数据）
-    || u.pathname.startsWith('/dl/');
+    || u.pathname.startsWith('/dl/')
+    // PWA 外壳：manifest 与图标不含数据，被门禁 302 到登录页会让「添加到主屏幕」装不上
+    || u.pathname === '/manifest.json' || u.pathname === '/favicon.ico'
+    || u.pathname === '/icon.svg' || /^\/icon-\d+\.png$/.test(u.pathname);
   if (!openApi && !openPage && !authed(req)) {
     if (u.pathname.startsWith('/api/')) {
       return json(res, 401, { ok: false, needLogin: true, msg: '需要访问密码' });
