@@ -1,15 +1,15 @@
 {
-  "version": "2.1.25",
+  "version": "2.1.26",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.25 字幕位置：控制条自动隐藏时不再掉到最底部，横屏/全屏保持图一位置；手机竖屏、电脑端同步，字幕与控制条始终留出间距",
-  "size": 8373521,
-  "sha256": "4cb346f927c17eafe136f5c46bbec00916ded0a89b878731c64012d1e28edbc5",
+  "notes": "2.1.26 字幕高度按图一固定：横屏/电脑停在画面约三成留白处，控制条显示或隐藏都不移动、不掉底；手机竖屏单独适配",
+  "size": 8373358,
+  "sha256": "28a1be3914e9a5b625fcc3863806e19c96b20e5c762753895726ab7ac1febd8d",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.25/115-yingshiku-2.1.25.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.25/115-yingshiku-2.1.25.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.25/115-yingshiku-2.1.25.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.25.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.26/115-yingshiku-2.1.26.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.26/115-yingshiku-2.1.26.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.26/115-yingshiku-2.1.26.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.26.zip"
   ]
 }
