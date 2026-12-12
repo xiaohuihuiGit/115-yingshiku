@@ -589,11 +589,22 @@ function audioTrackMeta(v) {
     try { list = JSON.parse(list); } catch (e) { list = []; }
   }
   if (!Array.isArray(list)) list = [];
+  // 声道数：115 的标题写的是「7.1环绕声 / 5.1环绕声 / 立体声」。
+  // 浏览器 MSE 只认到 5.1（6 声道），7.1 的 AAC 一 append 就 bufferAppendError，
+  // 所以前端要知道哪条能播，起播先挑能播的那条。
+  const chOf = (t) => {
+    const s = String(t || '');
+    const m = s.match(/([1-8])\.([0-8])/);
+    if (m) return Number(m[1]) + (Number(m[2]) > 0 ? 1 : 0);
+    if (/立体声|stereo|双声道/i.test(s)) return 2;
+    return 0;
+  };
   return list.map((t, i) => {
     const raw = typeof t === 'string' ? t : (t && (t.title || t.name || t.label));
     const title = String(raw || ('音轨 ' + (i + 1))).trim();
     const sel = !!(t && typeof t === 'object' && (t.is_selected === true || t.is_selected === 1 || t.is_selected === '1' || t.is_selected === 'true'));
-    return { index: i, title, selected: sel };
+    const ch = chOf(title);
+    return { index: i, title, selected: sel, ch, webSafe: !ch || ch <= 6 };
   });
 }
 function sourceMeta(v) {

@@ -317,6 +317,9 @@
   .pwrap.idle .phead,.pwrap.idle .pctl,.pwrap.idle .phint,.pwrap.idle .pcastbar{opacity:0}
   /* 隐藏时按钮不再吃点击：否则手机点屏幕会点到「看不见的按钮」，而不是把控制条叫出来 */
   .pwrap.idle .pctl>*,.pwrap.idle .phead>*{pointer-events:none}
+  /* 浮层例外：字幕/音轨/清晰度/选集开着的时候，就算控制条已经淡出，浮层也必须能点。
+     以前这里一淡出，浮层继承 pointer-events:none，看着在、点它完全没反应。 */
+  .pwrap.idle .pmenu,.pwrap.idle .pmenu *,.pwrap.idle .peps,.pwrap.idle .peps *{pointer-events:auto}
   /* 鼠标指针只在触屏设备上隐藏：电脑端永远保留箭头，
      否则「控制条藏了」的时候用户连鼠标在哪都看不见（这是最影响操作的一点）。 */
   @media (hover:none){
@@ -2207,6 +2210,9 @@ html[data-theme="light"] header.stuck::before{box-shadow:0 14px 30px -22px rgba(
   .pmenu .pmgroup{padding:.45rem .45rem .25rem;font-size:.62rem;font-weight:600;color:#7f8794;letter-spacing:.08em;cursor:default;white-space:nowrap}
   .pmenu .pmgroup:hover{background:transparent}
   .pmenu .pmitem{display:flex;align-items:center;gap:.55rem;padding:.5rem .45rem!important;border-radius:.55rem;white-space:normal;color:#dfe3ea}
+  /* 浏览器解不了的音轨（7.1）：淡下去，别做得像能点 */
+  .pmenu .pmitem.off{opacity:.55}
+  .pmenu .pmitem.off em{color:#f0b45a}
   .pmenu .pmitem:hover{background:rgba(255,255,255,.08)}
   .pmenu .pmitem.on{background:rgba(64,132,255,.16);color:#fff!important}
   .pmenu .pmico{flex:none;width:1.7rem;height:1.7rem;border-radius:.45rem;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.08);font-size:.62rem;font-weight:700;color:#aeb6c4;letter-spacing:0}

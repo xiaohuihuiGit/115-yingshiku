@@ -1239,9 +1239,22 @@ let pSrcPc = '';
 // 当前选的 115 转码音轨下标（multitrack_list 的 audio_track）。
 // 0 是 115 默认音轨；只有用户主动切过才 >0。
 let pAudioPick = 0;
+// 用户自己点过音轨以后，起播就别再自动改他的选择
+let pAudioUserPicked = false;
 function paintSourceInfo(s) {
   pSrcMeta = s || null;
   if (!pSrcMeta || !Array.isArray(pSrcMeta.audioTracks) || pAudioPick >= pSrcMeta.audioTracks.length) pAudioPick = 0;
+  // 115 的 4K 片常把默认音轨做成 7.1：Chrome/Edge 的 MSE 只认到 5.1，
+  // 一 append 就 bufferAppendError，画面直接起不来。没手动选过音轨时，
+  // 起播先挑一条浏览器能解的那条（5.1 / 立体声）。
+  const tr = (pSrcMeta && Array.isArray(pSrcMeta.audioTracks)) ? pSrcMeta.audioTracks : [];
+  if (!pAudioUserPicked && tr.length > 1) {
+    const cur = tr[pAudioPick];
+    if (cur && cur.webSafe === false) {
+      const safe = tr.findIndex((t) => t && t.webSafe !== false);
+      if (safe >= 0) pAudioPick = safe;
+    }
+  }
   const el = $('#pSrc'); if (!el) return;
   if (!s) { el.style.display = 'none'; el.textContent = ''; return; }
   const bits = [];
@@ -2190,6 +2203,9 @@ function startPlayback(pc, forceMode, auto) {
   }
   window.__pGaveUp = false;
   window.__pTsHint = false;
+  // 新一集/新一次起播：音轨自动挑选与自动兜底重新给一次机会
+  window.__pAudioFallback = false;
+  pAudioUserPicked = false;
   { const tip = $('#pSlowTs'); if (tip) tip.style.display = 'none'; }
   pUserPaused = false;
   $('#pOpen115').href = 'https://115.com/?ct=play&pickcode=' + encodeURIComponent(pc);
@@ -2423,6 +2439,8 @@ let pSubList = [], pSubCues = [], pSubOn = false, pSubName = '', pSubOff = 0, pS
 let pSubFind = { busy: false, items: [], err: '', title: '' };
 // 在线找中文字幕的进度（服务端后台跑：下 zip → 改同名 → 传回 115 同目录）
 let pSubAuto = { state: 'idle', msg: '', name: '' };
+// AI 识别补字幕的进度（字幕站整站都没有的老片才用，一集一两分钟）
+let pSubAsr = { state: 'idle', msg: '', done: 0, total: 0 };
 let pSubLast = '\u0000';
 
 function subPref() {
@@ -2545,6 +2563,7 @@ function resetSubs() {
   pSubLoading = false;
   pSubFind = { busy: false, items: [], err: '', title: '' };
   pSubAuto = { state: 'idle', msg: '', name: '' };
+  pSubAsr = { state: 'idle', msg: '', done: 0, total: 0 };
   const layer = $('#pSubLayer');
   if (layer) { layer.classList.remove('on'); $('#pSubLine').textContent = ''; }
   $('#pSub').classList.remove('act');
@@ -2737,7 +2756,7 @@ function buildSubMenu() {
     }
     if (!pSubList.length) {
       html += '<div class="pmgroup">字幕来源</div>'
-        + '<div class="pmempty"><b>同目录没有现成的外挂字幕</b><span>可以在 115 里按片名搜一份，或者选本地的字幕文件。</span></div>';
+        + `<div class="pmempty"><b>${pSubAsr.state === 'running' ? '本集字幕还在生成中' : '这一集还没有外挂字幕'}</b><span>${pSubAsr.state === 'running' ? ('整季已补 ' + pSubAsr.done + (pSubAsr.total ? '/' + pSubAsr.total : '') + ' 集，补好的会按集自动挂上，不用手动挑。') : '同目录里别的集的字幕不会列进来，避免点到别集的时间轴。'}</span></div>`;
       // 内封字幕（PGS/ASS 压在 MKV 里）浏览器切不了，但要让人知道这片子是带字幕的，不是没做。
       const emb = (typeof embeddedTracks === 'function') ? embeddedTracks('subtitle') : [];
       if (emb.length) {
@@ -2747,6 +2766,11 @@ function buildSubMenu() {
       html += `<div class="pmitem" data-s="online"><span class="pmico">网</span><span class="pmmain"><b>${pSubAuto.state === 'running' ? '正在在线找字幕…' : (pSubAuto.state === 'done' ? '在线字幕已挂上' : '在线找中文字幕')}</b><em>${esc(pSubAuto.msg || '从字幕站按片名匹配，下好改名传回 115 同目录')}</em></span><i class="pmcheck">${pSubAuto.state === 'running' ? '…' : '›'}</i></div>`;
       // 老番字幕站整站都没有（迪迦就是），给一条不靠外站的路：整季字幕包按集配
       html += `<div class="pmitem" data-s="batch"><span class="pmico">包</span><span class="pmmain"><b>用整季字幕包</b><em>把这一季的 .zip 放进 data\\subtitle-inbox，我按集号配到每一集</em></span><i class="pmcheck">›</i></div>`;
+      // 字幕站整站都没有的老片：让本机语音识别自己出一份中文字幕（不靠外站）
+      const asrEm = pSubAsr.state === 'running'
+        ? ('正在识别' + (pSubAsr.total ? '（' + pSubAsr.done + '/' + pSubAsr.total + '）' : '') + (pSubAsr.msg ? ' · ' + pSubAsr.msg : ''))
+        : (pSubAsr.state === 'done' ? '这一季已经补完，回到列表看字幕' : '字幕站没有的片，用语音识别自己出中文，后台跑，一集一两分钟');
+      html += `<div class="pmitem" data-s="asr"><span class="pmico">AI</span><span class="pmmain"><b>${pSubAsr.state === 'running' ? '正在识别生成字幕…' : 'AI 识别生成字幕'}</b><em>${esc(asrEm)}</em></span><i class="pmcheck">${pSubAsr.state === 'running' ? '…' : '›'}</i></div>`;
       if (pSubFind.items.length) {
         html += '<div class="pmgroup">搜到的字幕（点一下直接用）</div>';
         html += pSubFind.items.map((s, i) => `<div class="pmitem" data-f="${i}"><span class="pmico">${esc(subBadge(s.name))}</span><span class="pmmain"><b>${esc(s.name)}</b><em>${s.size ? (s.size / 1048576).toFixed(1) + ' MB' : '115 文件'}</em></span><i class="pmcheck">›</i></div>`).join('');
@@ -2797,11 +2821,11 @@ async function findSubs115() {
 // 整季字幕包：把一季的 .zip/.srt 丢进 data\subtitle-inbox，按集号配到 115 每一集
 async function runSubBatch() {
   const cid = String((pCurItem && pCurItem.parentCid) || '');
-  if (!cid) return toast('拿不到这一季的目录，先点进某一集再试');
+  if (!cid && !pCurPc) return toast('先点进某一集再试');
   $('#pSubMenu').classList.remove('on');
   toast('正在按集配字幕，别关页面…');
   let r = null;
-  try { r = await api('POST', '/api/subtitle/batch', { folderCid: cid }, { timeoutMs: 30000 }); }
+  try { r = await api('POST', '/api/subtitle/batch', { folderCid: cid, pc: pCurPc }, { timeoutMs: 30000 }); }
   catch (e) { return toast('配字幕请求失败：' + ((e && e.message) || '')); }
   if (!r || r.ok === false) return toast((r && r.msg) || '配字幕失败');
   for (let i = 0; i < 90; i++) {
@@ -2816,8 +2840,84 @@ async function runSubBatch() {
     return;
   }
 }
-async function startOnlineSub() {
-  if (!pCurPc) return toast('先播一集，再找字幕');
+// AI 识别补字幕：字幕站整站都没有的老片（迪迦就是），让本机语音识别自己出中文字幕
+// 打开面板时对一眼后台状态：识别是长任务，用户可能中途关页面再回来
+async function syncSubAsr() {
+  let st = null;
+  try { st = await api('GET', '/api/subtitle/asr', null, { noRetry: true, timeoutMs: 6000 }); } catch (e) { return; }
+  if (!st) return;
+  const running = !!st.running;
+  const done = Number(st.done) || 0;
+  if (running) {
+    pSubAsr = { state: 'running', msg: (st.current || '').replace(/\.(mkv|mp4|ts)$/i, ''), done, total: Number(st.total) || 0 };
+    if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
+    if (!syncSubAsr.timer) syncSubAsr.timer = setInterval(() => {
+      if (!pSubAsr || pSubAsr.state !== 'running') { clearInterval(syncSubAsr.timer); syncSubAsr.timer = null; return; }
+      syncSubAsrOnce();
+    }, 8000);
+  } else if (done && pSubAsr.state !== 'done') {
+    pSubAsr = { state: 'done', msg: '', done, total: Number(st.total) || 0 };
+  }
+}
+async function syncSubAsrOnce() {
+  let st = null;
+  try { st = await api('GET', '/api/subtitle/asr', null, { noRetry: true, timeoutMs: 6000 }); } catch (e) { return; }
+  if (!st) return;
+  pSubAsr = {
+    state: st.running ? 'running' : (st.state === 'error' ? 'error' : 'done'),
+    msg: st.running ? (st.current || '').replace(/\.(mkv|mp4|ts)$/i, '') : '',
+    done: Number(st.done) || 0,
+    total: Number(st.total) || 0,
+  };
+  if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
+}
+async function runSubAsr() {
+  const cid = String((pCurItem && pCurItem.parentCid) || '');
+  if (!cid && !pCurPc) return toast('先点进某一集再试');
+  if (pSubAsr.state === 'running') return toast('已经在识别了，等这一季跑完');
+  pSubAsr = { state: 'running', msg: '正在起识别任务…', done: 0, total: 0 };
+  buildSubMenu();
+  try {
+    const r = await api('POST', '/api/subtitle/asr', { folderCid: cid, pc: pCurPc }, { timeoutMs: 20000 });
+    if (!r || r.ok === false) {
+      pSubAsr = { state: 'error', msg: '', done: 0, total: 0 };
+      buildSubMenu();
+      return toast((r && r.msg) || '起不来识别任务');
+    }
+  } catch (e) {
+    pSubAsr = { state: 'error', msg: '', done: 0, total: 0 };
+    buildSubMenu();
+    return toast('识别请求失败：' + ((e && e.message) || ''));
+  }
+  toast('开始识别，一集一两分钟，可以先看别的');
+  pollSubAsr(cid);
+}
+async function pollSubAsr(cid) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < 3 * 3600 * 1000) {
+    await new Promise((r) => setTimeout(r, 6000));
+    let st = null;
+    try { st = await api('GET', '/api/subtitle/asr', null, { noRetry: true, timeoutMs: 8000 }); } catch (e) { continue; }
+    if (!st) continue;
+    pSubAsr = {
+      state: st.running ? 'running' : (st.state === 'error' ? 'error' : (st.done ? 'done' : 'idle')),
+      msg: st.running ? (st.current || '').replace(/\.(mkv|mp4|ts)$/i, '') : '',
+      done: Number(st.done) || 0,
+      total: Number(st.total) || 0,
+    };
+    if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
+    if (!st.running && pSubAsr.state === 'done') {
+      toast('这一季补了 ' + pSubAsr.done + ' 集字幕');
+      if (pCurPc) loadSubList(pCurPc).then(() => {
+        const hit = pSubList.find((x) => x.auto);
+        if (hit && pSubAsr.state !== 'running') applySubEntry(hit, false, pCurPc);
+      }).catch(() => {});
+      return;
+    }
+    if (!st.running && pSubAsr.state === 'error') { toast('识别中断：' + (st.last || '')); return; }
+  }
+}
+async function startOnlineSub() {  if (!pCurPc) return toast('先播一集，再找字幕');
   if (pSubAuto.state === 'running') return;
   pSubAuto = { state: 'running', msg: '已开始，正在字幕站按片名找…', name: '' };
   buildSubMenu();
@@ -2899,11 +2999,28 @@ function audioLabel(t, i) {
 function switch115Audio(i) {
   const t = pSrcMeta && Array.isArray(pSrcMeta.audioTracks) ? pSrcMeta.audioTracks[i] : null;
   if (!t) return toast('这条音轨暂时取不到地址');
+  // 7.1 的 AAC：Chrome / Edge 的 MSE 只认到 5.1，切过去必然播不了，
+  // 干脆别让它假装能切，直接告诉用户选哪条。
+  if (t.webSafe === false) return toast('这条 7.1 音轨网页端解不了，选 5.1 或立体声那条');
   const v = PV();
   const pos = Number(v && v.currentTime) || 0;
   pAudioPick = i;
+  pAudioUserPicked = true;
   $('#pAudioMenu').classList.remove('on');
-  toast('正在切到 ' + (t.title || ('音轨 ' + (i + 1))));
+  const name = t.title || ('音轨 ' + (i + 1));
+  // 115 的 master 里本来就带全部音轨，hls.js 也已经列出来了：
+  // 直接改 h.audioTrack 是真正的切轨（不重新取流、不掉进度）。
+  // 以前一律重取列表，115 永远按 DEFAULT=YES 回第一条，看着切了、声音没变。
+  const h = pHls;
+  if (h && Array.isArray(h.audioTracks) && h.audioTracks.length > 1) {
+    try {
+      h.audioTrack = i;
+      toast('已切到 ' + name);
+      setAudioMenu();
+      return;
+    } catch (e) { /* 退回到重新取流 */ }
+  }
+  toast('正在切到 ' + name);
   attachHls(pCurPc, { pos: pos, audio: i });
 }
 function setAudioMenu() {
@@ -2934,7 +3051,10 @@ function setAudioMenu() {
     $('#pAudio').textContent = '音轨·' + titleOf(srcTracks[cur], cur).split(' · ')[0];
     $('#pAudioMenu').innerHTML = srcHead
       + '<div class="pmgroup">115 转码音轨（可切换）</div>'
-      + srcTracks.map((t, i) => `<div class="pmitem ${i === cur ? 'on' : ''}" data-at="${i}"><span class="pmico">${i === cur ? '▶' : '音'}</span><span class="pmmain"><b>${esc(titleOf(t, i))}</b><em>${i === cur ? '正在播放' : '点击切换'}</em></span><i class="pmcheck">${i === cur ? '✓' : ''}</i></div>`).join('')
+      + srcTracks.map((t, i) => {
+        const bad = t && t.webSafe === false;
+        return `<div class="pmitem ${i === cur ? 'on' : ''}${bad ? ' off' : ''}" data-at="${i}"${bad ? ' data-unsafe="1"' : ''}><span class="pmico">${i === cur ? '▶' : '音'}</span><span class="pmmain"><b>${esc(titleOf(t, i))}</b><em>${bad ? '网页解不了（7.1），选 5.1 或立体声' : (i === cur ? '正在播放' : '点击切换')}</em></span><i class="pmcheck">${i === cur ? '✓' : ''}</i></div>`;
+      }).join('')
       + '<div class="pmnote">切换会重新取 115 的转码流，约 1~2 秒。</div>';
     $('#pAudioMenu').querySelector('[data-a="close"]').onclick = (e) => { e.stopPropagation(); $('#pAudioMenu').classList.remove('on'); };
     $('#pAudioMenu').querySelectorAll('div[data-at]').forEach((d) => {
@@ -2944,12 +3064,14 @@ function setAudioMenu() {
   }
 
   if (!list.length) {
-    $('#pAudio').textContent = '音轨·无';
+    $('#pAudio').textContent = '音轨';
+    // 115 单音轨转码是把声音混在画面里的，分片里本来就没有独立音轨列表。
+    // 以前这里写「没有音轨 / 网页端没有声音」，实际播放是有声音的，纯属吓人。
     $('#pAudioMenu').innerHTML = head
-      + '<div class="pmitem on"><span class="pmico">静</span><span class="pmmain"><b>这条转码流没有音轨</b><em>网页端播放没有声音</em></span><i class="pmcheck">!</i></div>'
+      + '<div class="pmitem on"><span class="pmico">音</span><span class="pmmain"><b>原声（混在画面里）</b><em>当前这条流只有这一条声音</em></span><i class="pmcheck">✓</i></div>'
       + `<div class="pmnote">${fileMode
-        ? '浏览器解不了当前原文件的音轨，网页端没声音。'
-        : '115 转码没把音轨转出来，网页端没声音。'}</div>`;
+        ? '当前播的是 115 原文件，浏览器只用它自带的那条音轨。'
+        : '115 这条转码流把声音混在画面里，没有可切换的第二条音轨。'}</div>`;
     $('#pAudioMenu').querySelector('[data-a="close"]').onclick = (e) => { e.stopPropagation(); $('#pAudioMenu').classList.remove('on'); };
     return;
   }
@@ -3112,6 +3234,31 @@ function attachHls(pc, opt) {
         return;
       }
       if (!d.fatal) return;
+      // 7.1 声道 AAC：115 常把它当默认音轨，浏览器 MSE 只认到 5.1，
+      // append 就报 bufferAppendError，画面停在 0 秒。自动换一条能播的音轨，别让用户对着报错发呆。
+      const codecFail = /bufferAppendError|bufferAddCodecError|bufferIncompatibleTrackChange/i.test(String(d.details || ''));
+      if (codecFail && pMode === 'proxy' && !window.__pAudioFallback) {
+        const tr = (pSrcMeta && Array.isArray(pSrcMeta.audioTracks)) ? pSrcMeta.audioTracks : [];
+        const alt = tr.findIndex((t, i) => i !== pAudioPick && t && t.webSafe !== false);
+        if (alt >= 0) {
+          window.__pAudioFallback = true;
+          pAudioPick = alt;
+          pAudioUserPicked = true;
+          const pos = Number(v.currentTime) || 0;
+          toast('这条音轨浏览器解不了，已自动换成「' + (tr[alt].title || ('音轨 ' + (alt + 1))) + '」');
+          $('#pMsg').textContent = '正在换一条浏览器能解的音轨…';
+          $('#pMsg').classList.remove('hide', 'err');
+          try { h.destroy(); } catch (e2) { /* 忽略 */ }
+          pHls = null;
+          setTimeout(() => attachHls(pc, { pos, audio: alt }), 120);
+          return;
+        }
+        // 一条能解的音轨都没有：别重试到死，直接说清楚怎么办
+        $('#pMsg').textContent = '这部片的音轨都是 7.1，网页端解不了；切「原画」线路，或用网易爆米花看';
+        $('#pMsg').classList.remove('hide');
+        $('#pSpin').classList.remove('on');
+        return;
+      }
       const netErr = d.type === window.Hls.ErrorTypes.NETWORK_ERROR;
       // manifestLoadError / 分片断流：自动重试一次，别让用户对着错误文字发呆
       if (netErr && !pRetryDone) {
@@ -3823,6 +3970,15 @@ async function playItem(id, dir, title, opt) {
   }
 
   function showCtl() { wrap.classList.remove('idle'); stage.classList.remove('idle'); }
+  // 有没有浮层开着（字幕/音轨/清晰度/选集）：开着的时候控制条不能淡出，
+  // 否则浮层会跟着继承 pointer-events:none，看着在、点不动。
+  function menuOpen() {
+    return ['#pSubMenu', '#pAudioMenu', '#pQualMenu', '#pEps'].some((s) => {
+      const el = $(s);
+      return !!(el && el.classList.contains('on'));
+    });
+  }
+  function pokeCtl() { showCtl(); scheduleHide(); }
   function hideNow() {
     if (!pGotMedia || pDrag || pEpsOpen) { showCtl(); return; }
     wrap.classList.add('idle'); stage.classList.add('idle');
@@ -3834,8 +3990,10 @@ async function playItem(id, dir, title, opt) {
     pHideT = setTimeout(() => {
       const x = PV();
       if (!x || !$('#player').classList.contains('on')) return;
-      // 暂停 / 正拖进度条 / 选集面板开着：一律保持可见
-      if (x.paused || pDrag || pEpsOpen) return;
+      // 字幕/音轨/清晰度/选集面板开着：一律保持可见
+      // 以前只判了 pEpsOpen，字幕面板开着照样淡出，面板跟着 inherits pointer-events:none，
+      // 表现就是「面板明明还在，点它一点反应都没有」。
+      if (x.paused || pDrag || pEpsOpen || menuOpen()) return;
       // 还在起播（没拿到媒体 / 时长 0）：隔 1.5 秒再看一眼。
       // 以前这里直接 return，计时器就断了，等流起来控制条再也不会自己藏。
       if (!pGotMedia) { scheduleHide(1500); return; }
@@ -4011,6 +4169,7 @@ async function playItem(id, dir, title, opt) {
     // 档位列表是转码流加载完才填的；这里现填一次，避免点开是个空框
     try { setQualityMenu(); } catch (e) { /* 忽略 */ }
     $('#pQualMenu').classList.toggle('on');
+    pokeCtl();
   };
 
   // 字幕 / 音轨 / 截屏
@@ -4020,7 +4179,8 @@ async function playItem(id, dir, title, opt) {
     $('#pAudioMenu').classList.remove('on');
     $('#pQualMenu').classList.remove('on');
     const on = $('#pSubMenu').classList.toggle('on');
-    if (on) buildSubMenu();
+    if (on) { buildSubMenu(); syncSubAsr(); }
+    pokeCtl();
   };
   // 字幕面板只挂这一个监听：面板内容随列表/搜索/样式反复重绘，节点换了监听还在
   const subMenuEl = $('#pSubMenu');
@@ -4050,6 +4210,7 @@ async function playItem(id, dir, title, opt) {
     if (v === 'find115') { findSubs115(); return; }
     if (v === 'online') { startOnlineSub(); return; }
     if (v === 'batch') { runSubBatch(); return; }
+    if (v === 'asr') { runSubAsr(); return; }
     const s = pSubList[Number(v)];
     if (!s) { toast('这条字幕失效了，关掉面板重开一次'); return; }
     // 同一条再点一下＝关掉，跟腾讯视频一样
@@ -4066,6 +4227,7 @@ async function playItem(id, dir, title, opt) {
     $('#pSubMenu').classList.remove('on');
     $('#pQualMenu').classList.remove('on');
     $('#pAudioMenu').classList.toggle('on');
+    pokeCtl();
   };
 
   // 手机端「更多」：只复用上面这些按钮，不另起一套播放逻辑
