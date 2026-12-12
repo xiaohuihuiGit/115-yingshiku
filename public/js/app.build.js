@@ -4069,9 +4069,10 @@ async function playItem(id, dir, title, opt) {
     return !!(document.fullscreenElement || (w && (w.classList.contains('fsrot-wrap') || w.classList.contains('fsfill'))));
   }
 
-  // 关键：默认不去锁横屏。以前是先 requestFullscreen 再 orientation.lock('landscape')，
-  // 华为/荣耀浏览器锁成功后会直接把系统屏幕转过去：手机还竖着拿，画面就横躺在手里，
-  // 看着像「坏了」。现在只做铺满 + 交给系统自动旋转，想强制转再用「更多 → 画面转向」。
+  // 点全屏：先铺满，再尝试把画面转成横屏。
+  // 1) 浏览器支持 orientation.lock：整屏转横，用户把手机横过来就满屏；
+  // 2) 不支持（或系统关了自动旋转）：把画面自己转 90°，同样把手机横过来看；
+  // 3) 已经横着：什么都不用做。
   async function enterFs() {
     const host = $('#player');
     const w = $('#pWrap');
@@ -4082,19 +4083,30 @@ async function playItem(id, dir, title, opt) {
         await w.requestFullscreen();
       }
     } catch (e) { /* 浏览器不给全屏就走兜底 */ }
-    // 不管浏览器给不给全屏 API，播放区都铺满整个视口
     if (w) w.classList.add('fsfill');
     applyFit();
-    if (!isLandscapeNow()) toast('把手机横过来就是满屏；有黑边就去「更多 → 画面 → 铺满」');
+    const locked = await lockLandscape();
+    // 有些浏览器 lock() 会「成功」但屏幕根本不动（荣耀/华为内置浏览器就这样），
+    // 所以必须等一会儿看视口到底横没横，没横就自己把画面转过去。
+    if (locked) {
+      await new Promise(r => setTimeout(r, 420));
+      if (isLandscapeNow()) { toast('已横屏，把手机横过来就是满屏'); return; }
+    }
+    await new Promise(r => setTimeout(r, 120));
+    if (isLandscapeNow()) return;
+    rotOn();
+    toast('把手机横过来就是满屏；系统的自动旋转关了也能看');
   }
 
   function isLandscapeNow() {
+    // 以真实视口为准：orientation.type 有时会「报横但屏幕没转」
+    if (window.innerWidth && window.innerHeight) return window.innerWidth > window.innerHeight;
     try {
       if (screen.orientation && typeof screen.orientation.type === 'string') {
         return screen.orientation.type.indexOf('landscape') === 0;
       }
     } catch (e) {}
-    return window.innerWidth > window.innerHeight;
+    return false;
   }
 
   function exitFs() {

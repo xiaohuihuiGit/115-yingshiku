@@ -1,15 +1,15 @@
 {
-  "version": "2.1.2",
+  "version": "2.1.4",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.2：手机竖屏底栏只留 播放/时间/更多/全屏，选集、倍速、画质、字幕、音轨收进「更多」面板，横屏自动展开；时间与画质不再被裁切。包大小约 8 MB。",
-  "size": 8295748,
-  "sha256": "7a27b1a525088c151e8d6ba3ca14ff8eba85eaece5351a8a4e9235dfe55053e7",
+  "notes": "2.1.4 手机端全屏修复：点全屏自动转横屏；横屏后标题栏在顶、进度条在底不再重叠；全屏铺满不留黑边",
+  "size": 8318282,
+  "sha256": "3514fa3e48896d7ce890a19abdeb699ae0996b5ca217170d880fadc2447e5e1d",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.2/115-yingshiku-2.1.2.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.2/115-yingshiku-2.1.2.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.2/115-yingshiku-2.1.2.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.2.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.4/115-yingshiku-2.1.4.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.4/115-yingshiku-2.1.4.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.4/115-yingshiku-2.1.4.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.4.zip"
   ]
 }

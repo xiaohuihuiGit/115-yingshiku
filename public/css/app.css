@@ -2846,6 +2846,18 @@ body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);tran
   max-width:none !important; max-height:none !important;
 }
 .pwrap.fsfill .phead,.pwrap.fsfill .pctl{ z-index:12 }
+/* 舞台改成绝对定位后就不再占流：顶栏和控制条必须各自钉到上下边，
+   否则两个会一起挤到画面顶部（进度条压在标题上就是这么来的） */
+.pwrap.fsfill .phead,.pwrap.fsrot-wrap .phead{
+  position:absolute !important; left:0 !important; right:0 !important; top:0 !important; z-index:13;
+}
+.pwrap.fsfill .pctl,.pwrap.fsrot-wrap .pctl{
+  position:absolute !important; left:0 !important; right:0 !important; bottom:0 !important; z-index:13;
+}
+.pwrap.fsfill .pstage,.pwrap.fsrot-wrap .pstage{ z-index:1 }
+.pwrap.fsfill .phint{ display:none !important }
+/* 「全屏」两个字不能被挤成两行 */
+#pFs::after{ white-space:nowrap }
 .pwrap.fsfill .pside,.pwrap.fsfill .pbig{ z-index:11 }
 .player:fullscreen .pstage,.pwrap:fullscreen .pstage{
   position:absolute !important; inset:0 !important; flex:none !important;
