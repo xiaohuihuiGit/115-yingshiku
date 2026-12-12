@@ -50,7 +50,7 @@
   .card h2 .dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 10px #4ade8080; }
   .row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed rgba(255,255,255,.06); }
   .row:last-child { border-bottom: 0; }
-  .k { color: #9aa4b2; font-size: .875rem; }
+  .k { color: #9aa4b2; font-size: .875rem; white-space: nowrap; }
   .v { text-align: right; font-variant-numeric: tabular-nums; word-break: break-all; }
   .v.ok { color: #6ee7a8; } .v.bad { color: #ff9a9a; } .v.warn { color: #ffd479; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -137,6 +137,37 @@
         <button id="btnQueueClean" class="danger" style="display:none">清理失败</button>
       </div>
       <div class="qlist" id="queueList"><div class="qempty">读取中…</div></div>
+    </section>
+
+    <section class="card" id="cardStrm">
+      <h2><span class="dot"></span>STRM · 远程播放</h2>
+      <div id="strmRows"><div class="row"><span class="k">STRM 目录</span><span class="v">读取中…</span></div></div>
+      <div class="actions">
+        <button id="btnStrmCopy">复制 STRM 地址</button>
+        <button id="btnDrmReset">轮换 .strm 密钥</button>
+        <button id="btnStrmSet">播放器设置</button>
+      </div>
+      <div class="hint" id="strmHint">爆米花 / Infuse 用 STRM 目录：只扫小文本，播放时才拉流。电视、手机连的时候把 127.0.0.1 换成上面的局域网或 Tailscale 地址；轮换密钥后旧的 .strm 全部失效，播放器要重新扫一次。</div>
+    </section>
+
+    <section class="card" id="cardSub">
+      <h2><span class="dot"></span>字幕</h2>
+      <div id="subRows"><div class="row"><span class="k">缺字幕</span><span class="v">读取中…</span></div></div>
+      <div class="actions">
+        <button id="btnSubScan" class="primary">扫一遍缺字幕</button>
+        <button id="btnSubList">看缺字幕清单</button>
+      </div>
+      <div class="hint" id="subHint">先扫出「视频同目录没有字幕」的条目，再按片名在 115 里找现成的 .srt/.ass，只复制到视频目录，不删原文件。</div>
+    </section>
+
+    <section class="card" id="cardUpd">
+      <h2><span class="dot"></span>版本与更新</h2>
+      <div id="updRows"><div class="row"><span class="k">当前版本</span><span class="v">读取中…</span></div></div>
+      <div class="actions">
+        <button id="btnUpdCheck">检查更新</button>
+        <button id="btnUpdGo" class="primary" style="display:none">下载更新</button>
+      </div>
+      <div class="hint" id="updHint">有新版本会显示在这里；下载、校验、替换都在后台做，重启一次后生效，账号和观看记录不动。</div>
     </section>
 
     <section class="card" style="grid-column:1/-1">
@@ -389,6 +420,190 @@
       .then(function () { b.disabled = false; loadQueue(); refresh(); });
   };
 
+  /* ---------------- STRM / 远程播放 ---------------- */
+  function fmtTime(t) {
+    if (!t) return '—';
+    try { return new Date(Number(t) || t).toLocaleString('zh-CN'); } catch (e) { return '—'; }
+  }
+  function loadStrm() {
+    return api('/api/dav/info').then(function (d) {
+      if (!d || !d.ok) {
+        $('strmRows').innerHTML = '<div class="row"><span class="k">STRM 目录</span><span class="v bad">' + esc((d && d.msg) || '读取失败') + '</span></div>';
+        return;
+      }
+      var s = d.strm || {};
+      state.strmUrl = s.url || '';
+      var list = [];
+      list.push(['STRM 目录', s.url || '—', s.url ? 'ok' : 'bad']);
+      list.push(['原片目录（备用）', d.url || '—']);
+      list.push(['WebDAV 账号', 'dav · 密码 ' + (d.password || '—')]);
+      list.push(['.strm 密钥', s.resetAt ? ('轮换于 ' + fmtTime(s.resetAt)) : '还没轮换过']);
+      rows($('strmRows'), list);
+    }).catch(function (e) {
+      $('strmRows').innerHTML = '<div class="row"><span class="k">STRM 目录</span><span class="v bad">' + esc(e.message) + '</span></div>';
+    });
+  }
+  $('btnStrmCopy').onclick = function () {
+    if (!state.strmUrl) { toast('还没读到 STRM 地址'); return; }
+    var done = function () { toast('已复制：' + state.strmUrl); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(state.strmUrl).then(done, function () { toast(state.strmUrl); });
+    else toast(state.strmUrl);
+  };
+  $('btnDrmReset').onclick = function () {
+    if (!confirm('轮换 .strm 密钥？\n旧的 .strm 文件会全部失效，爆米花 / Infuse 需要重新扫一遍 STRM 目录。正在播放的不受影响。')) return;
+    var b = this; b.disabled = true;
+    api('/api/dav/strm/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) { toast(r && r.ok ? ('已轮换 · ' + fmtTime(r.resetAt)) : ((r && r.msg) || '轮换失败')); return loadStrm(); })
+      .catch(function (e) { toast('出错：' + e.message); })
+      .then(function () { b.disabled = false; });
+  };
+  $('btnStrmSet').onclick = function () { window.open('/#set=1', '_blank', 'noopener'); };
+
+  /* ---------------- 字幕 ---------------- */
+  function loadSub() {
+    return api('/api/subtitle/missing').then(function (d) {
+      if (!d || !d.ok) {
+        $('subRows').innerHTML = '<div class="row"><span class="k">缺字幕</span><span class="v bad">' + esc((d && d.msg) || '读取失败') + '</span></div>';
+        return;
+      }
+      var items = d.items || [];
+      var n = (d.count == null) ? items.length : d.count;
+      var list = [];
+      list.push(['缺字幕条目', String(n) + (d.scanned ? ' · 已扫 ' + d.scanned + ' 条' : ''), n ? 'warn' : 'ok']);
+      list.push(['最近扫描', d.at ? fmtTime(d.at) : '还没扫过']);
+      list.push(['扫描状态', d.running ? '扫描中…' : '空闲', d.running ? 'warn' : '']);
+      if (items.length) {
+        var t0 = String(items[0].title || items[0].name || '');
+        if (t0.length > 26) t0 = t0.slice(0, 26) + '…';
+        list.push(['最缺一条', t0]);
+      }
+      rows($('subRows'), list);
+      if (d.msg) $('subHint').textContent = d.msg;
+    }).catch(function (e) {
+      $('subRows').innerHTML = '<div class="row"><span class="k">缺字幕</span><span class="v bad">' + esc(e.message) + '</span></div>';
+    });
+  }
+  var subTimer = null;
+  $('btnSubScan').onclick = function () {
+    var b = this; b.disabled = true; b.textContent = '扫描中…';
+    api('/api/subtitle/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) {
+        if (!r || !r.ok) { toast((r && r.msg) || '扫描没能开始'); b.disabled = false; b.textContent = '扫一遍缺字幕'; return; }
+        toast('开始扫描' + (r.total ? '（' + r.total + ' 条）' : ''));
+        clearInterval(subTimer);
+        var n = 0;
+        subTimer = setInterval(function () {
+          n++;
+          api('/api/subtitle/status').then(function (s) {
+            if (!s || !s.running || n > 120) {
+              clearInterval(subTimer); subTimer = null;
+              b.disabled = false; b.textContent = '扫一遍缺字幕';
+              if (s && s.msg) toast(s.msg);
+              loadSub();
+            }
+          }).catch(function () { });
+        }, 1500);
+      })
+      .catch(function (e) { toast('出错：' + e.message); b.disabled = false; b.textContent = '扫一遍缺字幕'; });
+  };
+  $('btnSubList').onclick = function () { window.open('/#set=1', '_blank', 'noopener'); };
+
+  /* ---------------- 版本与更新 ---------------- */
+  var updTimer = null;
+  function paintUpd(s) {
+    if (!s || !s.ok) {
+      $('updRows').innerHTML = '<div class="row"><span class="k">状态</span><span class="v bad">' + esc((s && (s.msg || s.error)) || '读取失败') + '</span></div>';
+      return;
+    }
+    var p = s.progress || {};
+    if (p.phase !== 'downloading') { stopUpdPoll(); $('btnUpdGo').disabled = false; }
+    var go = $('btnUpdGo');
+    var newer = !!(s.latest && s.latest !== s.current);
+    var list = [];
+    list.push(['当前版本', s.current || '—']);
+    list.push(['最新版本', s.latest || '—', newer ? 'warn' : 'ok']);
+    if (p.phase === 'downloading') list.push(['下载进度', (p.percent || 0) + '%', 'warn']);
+    if (p.phase === 'staging') list.push(['进度', '正在解压校验…', 'warn']);
+    rows($('updRows'), list);
+
+    if (p.phase === 'downloading') {
+      go.style.display = 'none';
+      $('updHint').textContent = p.msg || '下载中，别关这个页面就行。';
+      return;
+    }
+    if (p.phase === 'error') {
+      go.style.display = ''; go.textContent = '重试下载'; go.dataset.mode = 'download';
+      $('updHint').textContent = (p.msg || '下载失败') + '，点「重试下载」再来一次。';
+      return;
+    }
+    if (s.canApply && s.latest) {
+      go.style.display = ''; go.textContent = '立即重启并更新'; go.dataset.mode = 'apply';
+      $('updHint').textContent = '已下载并校验通过，点一下重启服务生效，十几秒后这个页面自动刷新。';
+      return;
+    }
+    if (newer) {
+      go.style.display = ''; go.textContent = '下载更新'; go.dataset.mode = 'download';
+      $('updHint').textContent = (s.notes ? s.notes + '　' : '') + '包大小约 ' + Math.round((Number(s.size) || 0) / 1048576) + ' MB。';
+      return;
+    }
+    go.style.display = 'none';
+    $('updHint').textContent = (s.latest && s.latest === s.current)
+      ? '当前就是最新版，有新版本会自动提示。'
+      : ($('updHint').textContent || '还没检查过。');
+  }
+  function loadUpd() {
+    return api('/api/update/state').then(paintUpd).catch(function (e) {
+      $('updRows').innerHTML = '<div class="row"><span class="k">状态</span><span class="v bad">' + esc(e.message) + '</span></div>';
+    });
+  }
+  $('btnUpdCheck').onclick = function () {
+    var b = this; b.disabled = true; b.textContent = '检查中…';
+    api('/api/update/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) })
+      .then(function (r) {
+        if (!r || r.ok === false) toast((r && r.msg) || '检查失败');
+        else toast(r.hasUpdate ? ('发现新版本 ' + r.latest) : '已经是最新版');
+        return loadUpd();
+      })
+      .catch(function (e) { toast('检查失败：' + e.message); })
+      .then(function () { b.disabled = false; b.textContent = '检查更新'; });
+  };
+  $('btnUpdGo').onclick = function () {
+    var b = this;
+    if (b.dataset.mode === 'apply') {
+      if (!confirm('现在重启服务并更新？正在看片会被打断，可以先取消，下次再更新。')) return;
+      b.disabled = true; b.textContent = '更新中…';
+      api('/api/version').then(function (v) {
+        var before = (v && v.version) || '';
+        return api('/api/update/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+          .then(function (r) {
+            if (!r || r.ok === false) { toast((r && r.msg) || '更新失败'); b.disabled = false; return null; }
+            toast('正在重启，等它回来…');
+            var n = 0;
+            var wait = setInterval(function () {
+              n++;
+              api('/api/version').then(function (v2) {
+                if (v2 && v2.version && (v2.version !== before || n > 6)) { clearInterval(wait); location.reload(); }
+              }).catch(function () { });
+              if (n > 120) { clearInterval(wait); toast('重启时间有点久，手动刷新一下这个页面'); b.disabled = false; }
+            }, 1500);
+            return null;
+          });
+      });
+      return;
+    }
+    b.disabled = true; b.textContent = '下载中…';
+    api('/api/update/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (r) {
+        if (!r || r.ok === false) { toast((r && r.msg) || '下载没能开始'); b.disabled = false; return; }
+        clearInterval(updTimer);
+        updTimer = setInterval(loadUpd, 900);
+        loadUpd();
+      })
+      .catch(function (e) { toast('出错：' + e.message); });
+    return;
+  };
+  function stopUpdPoll() { if (updTimer) { clearInterval(updTimer); updTimer = null; } }
+
   function refresh() {
     // 先拿网卡与存储，再拿状态：状态卡要用到网卡结果，不能并行抢跑
     return Promise.all([
@@ -399,7 +614,10 @@
       }),
       api('/api/storage').then(renderStore),
       loadLogs(),
-      loadQueue()
+      loadQueue(),
+      loadStrm(),
+      loadSub(),
+      loadUpd()
     ]).then(function () {
       return api('/api/status').then(renderStatus);
     });
