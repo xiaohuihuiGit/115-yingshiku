@@ -2745,6 +2745,8 @@ function buildSubMenu() {
       }
       html += `<div class="pmitem" data-s="find115"><span class="pmico">搜</span><span class="pmmain"><b>在 115 里找同名字幕</b><em>${pSubFind.busy ? '正在搜，稍等…' : '按片名搜 .srt / .ass，选中直接挂上'}</em></span><i class="pmcheck">${pSubFind.busy ? '…' : '›'}</i></div>`;
       html += `<div class="pmitem" data-s="online"><span class="pmico">网</span><span class="pmmain"><b>${pSubAuto.state === 'running' ? '正在在线找字幕…' : (pSubAuto.state === 'done' ? '在线字幕已挂上' : '在线找中文字幕')}</b><em>${esc(pSubAuto.msg || '从字幕站按片名匹配，下好改名传回 115 同目录')}</em></span><i class="pmcheck">${pSubAuto.state === 'running' ? '…' : '›'}</i></div>`;
+      // 老番字幕站整站都没有（迪迦就是），给一条不靠外站的路：整季字幕包按集配
+      html += `<div class="pmitem" data-s="batch"><span class="pmico">包</span><span class="pmmain"><b>用整季字幕包</b><em>把这一季的 .zip 放进 data\\subtitle-inbox，我按集号配到每一集</em></span><i class="pmcheck">›</i></div>`;
       if (pSubFind.items.length) {
         html += '<div class="pmgroup">搜到的字幕（点一下直接用）</div>';
         html += pSubFind.items.map((s, i) => `<div class="pmitem" data-f="${i}"><span class="pmico">${esc(subBadge(s.name))}</span><span class="pmmain"><b>${esc(s.name)}</b><em>${s.size ? (s.size / 1048576).toFixed(1) + ' MB' : '115 文件'}</em></span><i class="pmcheck">›</i></div>`).join('');
@@ -2792,6 +2794,28 @@ async function findSubs115() {
   buildSubMenu();
 }
 // 在线找中文字幕：服务端去字幕站找、下载、改成视频同名传回 115 同目录；前端只管点一下和等
+// 整季字幕包：把一季的 .zip/.srt 丢进 data\subtitle-inbox，按集号配到 115 每一集
+async function runSubBatch() {
+  const cid = String((pCurItem && pCurItem.parentCid) || '');
+  if (!cid) return toast('拿不到这一季的目录，先点进某一集再试');
+  $('#pSubMenu').classList.remove('on');
+  toast('正在按集配字幕，别关页面…');
+  let r = null;
+  try { r = await api('POST', '/api/subtitle/batch', { folderCid: cid }, { timeoutMs: 30000 }); }
+  catch (e) { return toast('配字幕请求失败：' + ((e && e.message) || '')); }
+  if (!r || r.ok === false) return toast((r && r.msg) || '配字幕失败');
+  for (let i = 0; i < 90; i++) {
+    await new Promise((res) => setTimeout(res, 2000));
+    let s = null;
+    try { s = await api('GET', '/api/subtitle/batch', null, { noRetry: true, timeoutMs: 8000 }); } catch (e) { continue; }
+    if (!s) continue;
+    if (s.state === 'running') { if (i % 5 === 0 && s.msg) toast(s.msg); continue; }
+    if (s.state === 'error') return toast(s.msg || '配字幕失败');
+    toast(s.msg || '配好了');
+    if (pCurPc) loadSubList(pCurPc);
+    return;
+  }
+}
 async function startOnlineSub() {
   if (!pCurPc) return toast('先播一集，再找字幕');
   if (pSubAuto.state === 'running') return;
@@ -4025,6 +4049,7 @@ async function playItem(id, dir, title, opt) {
     if (v === 'file') { $('#pSubFile').click(); return; }
     if (v === 'find115') { findSubs115(); return; }
     if (v === 'online') { startOnlineSub(); return; }
+    if (v === 'batch') { runSubBatch(); return; }
     const s = pSubList[Number(v)];
     if (!s) { toast('这条字幕失效了，关掉面板重开一次'); return; }
     // 同一条再点一下＝关掉，跟腾讯视频一样
