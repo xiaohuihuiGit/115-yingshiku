@@ -1,15 +1,15 @@
 {
-  "version": "2.1.4",
+  "version": "2.1.5",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.4 手机端全屏修复：点全屏自动转横屏；横屏后标题栏在顶、进度条在底不再重叠；全屏铺满不留黑边",
-  "size": 8318282,
-  "sha256": "3514fa3e48896d7ce890a19abdeb699ae0996b5ca217170d880fadc2447e5e1d",
+  "notes": "2.1.5 在线更新修好了：下载完自动解压校验，按钮变「立即重启并更新」；本地版本比发布版新时不再误报「发现新版本」；清单优先问自家源，避开 CDN 旧缓存",
+  "size": 8319937,
+  "sha256": "8c8a3045e7dca00361b575aa3151aaeed6fc06624781cf63beccab5611cb5929",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.4/115-yingshiku-2.1.4.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.4/115-yingshiku-2.1.4.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.4/115-yingshiku-2.1.4.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.4.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.5/115-yingshiku-2.1.5.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.5/115-yingshiku-2.1.5.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.5/115-yingshiku-2.1.5.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.5.zip"
   ]
 }

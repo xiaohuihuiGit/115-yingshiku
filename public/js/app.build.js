@@ -5929,6 +5929,14 @@ applySetSec();
 // 一条路走完：检查 → 下载 → 校验就绪 → 点一下重启。用户不用管压缩包、路径、命令。
 const UPD = { timer: null, autoTried: false, mode: 'idle', latest: '' };
 
+// 2.1.10 > 2.1.9：按段比数字，本地和服务端都要同一个口径，免得两边说的不一样
+function updCmp(a, b) {
+  const sp = (v) => String(v || '0').trim().replace(/^v/i, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  const x = sp(a), y = sp(b), n = Math.max(x.length, y.length);
+  for (let i = 0; i < n; i++) { const l = x[i] || 0, r = y[i] || 0; if (l !== r) return l > r ? 1 : -1; }
+  return 0;
+}
+
 function updPaint(s) {
   const cur = $('#updCur'), st = $('#updState'), go = $('#updGo'), tip = $('#updTip');
   if (!st) return;
@@ -5956,16 +5964,20 @@ function updPaint(s) {
     if (tip) tip.textContent = '已下载并校验通过。点“立即重启并更新”，服务会重启一次，十几秒后页面自动刷新。';
     return;
   }
-  if (s && s.latest && s.latest !== s.current) {
+  // 只有「清单版本比本地高」才算有新版本；本地比清单新（自己刚升过）时不能喊“发现新版本”，
+  // 否则会显示成「当前 2.1.4 / 发现新版本 2.1.2」，点下载又什么都不做。
+  const hasUp = s && s.latest ? (typeof s.hasUpdate === 'boolean' ? s.hasUpdate : updCmp(s.latest, s.current) > 0) : false;
+  if (s && s.latest && hasUp) {
     st.textContent = '发现新版本 ' + s.latest;
     if (go) { go.style.display = ''; go.textContent = '下载更新'; go.dataset.mode = 'download'; }
-    if (tip) tip.textContent = (s.notes ? s.notes + '　' : '') + '包大小约 ' + Math.round((s.size || 0) / 1048576) + ' MB。';
+    if (tip) tip.textContent = (s.notes ? s.notes.replace(/\s*包大小约[^。；]*[。；]?/g, '') + '　' : '') +
+      '包大小约 ' + Math.round((s.size || 0) / 1048576) + ' MB。点“下载更新”，下完会出现“立即重启并更新”。';
     return;
   }
-  if (s && s.latest === s.current) {
+  if (s && s.latest) {
     st.textContent = '已是最新';
     if (go) go.style.display = 'none';
-    if (tip) tip.textContent = '当前就是最新版。有新版本时会自动提示。';
+    if (tip) tip.textContent = '当前 ' + (s.current || '—') + ' 就是最新版，发布版是 ' + s.latest + '。有新版本时会自动提示。';
     return;
   }
   if (s && s.error) {
@@ -6001,7 +6013,7 @@ async function updCheck(force) {
     return r;
   }
   UPD.latest = r.latest || '';
-  updPaint({ current: r.current, latest: r.latest, notes: r.notes, size: r.size, canApply: false, error: '' });
+  updPaint({ current: r.current, latest: r.latest, hasUpdate: !!r.hasUpdate, notes: r.notes, size: r.size, canApply: false, error: '' });
   // 检查结果只有“版本号”，装没装好要看 state（包已下载完时这里要变成“立即重启并更新”）
   updPoll().catch(() => {});
   return r;
