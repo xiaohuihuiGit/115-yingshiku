@@ -4047,6 +4047,7 @@ async function playItem(id, dir, title, opt) {
   function rotOn() {
     const w = $('#pWrap');
     if (!w) return;
+    w.classList.remove('fsfill');   // 旋转兜底自己会算尺寸，别再叠一层 fixed 全屏
     w.classList.add('fsrot-wrap');
     document.documentElement.classList.add('fsrot');
   }
@@ -4077,10 +4078,10 @@ async function playItem(id, dir, title, opt) {
       }
     } catch (e) { /* 浏览器不给全屏就走兜底 */ }
     const fsOk = !!document.fullscreenElement;
-    // 部分安卓 WebView/旧浏览器拿不到 Fullscreen API：至少让播放器铺满整个视口，
-    // 不要只占中间 1240px 或留 1rem 内边距。
-    if (!fsOk && w) w.classList.add('fsfill');
     const locked = await lockLandscape();
+    // 不等浏览器给不给全屏：只要是横的（锁成功或手机本来就横着），
+    // 播放区直接铺满整个视口，控制条浮在画面上，四边不留黑边。
+    if (w && (fsOk || locked || isLandscapeNow())) w.classList.add('fsfill');
     if (locked) {
       toast('已横屏，转回来点右下角退出');
       return;

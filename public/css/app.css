@@ -2828,3 +2828,27 @@ body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);tran
 @media (max-width:820px) and (orientation:landscape){
   .prow .pmore,.pmlabel{display:none!important}
 }
+
+/* ===== 20261212g 手机真全屏：播放区铺满视口，控制条浮在画面上 ===== */
+.pwrap.fsfill{
+  position:fixed !important; inset:0 !important;
+  width:100vw !important; height:100vh !important; height:100dvh !important;
+  max-height:none !important; margin:0 !important; border-radius:0 !important;
+  z-index:9999 !important;
+}
+.pwrap.fsfill .pstage{
+  position:absolute !important; inset:0 !important; flex:none !important;
+  border-radius:0 !important;
+}
+.pwrap.fsfill .pstage video{
+  position:absolute !important; inset:0 !important;
+  width:100% !important; height:100% !important;
+  max-width:none !important; max-height:none !important;
+}
+.pwrap.fsfill .phead,.pwrap.fsfill .pctl{ z-index:12 }
+.pwrap.fsfill .pside,.pwrap.fsfill .pbig{ z-index:11 }
+.player:fullscreen .pstage,.pwrap:fullscreen .pstage{
+  position:absolute !important; inset:0 !important; flex:none !important;
+  border-radius:0 !important;
+}
+.player:fullscreen,.player:fullscreen .pwrap{ padding:0 !important }
