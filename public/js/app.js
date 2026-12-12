@@ -2649,6 +2649,10 @@ async function loadSubList(pc) {  if (!pc) return;
 async function applySubEntry(entry, silent, forPc) {
   if (!entry) return;
   const wantPc = String(forPc || pCurPc || '');
+  const btn = $('#pSub');
+  // 点下去先给反应：手机上取字幕要几秒（115 直链常常 403，得走 driver 拉一遍），
+  // 以前这段时间界面一动不动，看着就像按钮坏了。
+  if (!silent && btn) btn.textContent = '字幕·载入中';
   try {
     const u = entry.kind === '115file'
       ? '/api/subtitle/text?pc=' + encodeURIComponent(entry.pc) + '&n=' + encodeURIComponent(entry.name || '') + '&d=' + encodeURIComponent(entry.dir || '')
@@ -2666,9 +2670,10 @@ async function applySubEntry(entry, silent, forPc) {
     setSubPref('lastName', entry.name);
     useSubCues(cues, entry.name);
     pSubOff = 0;
-    if (!silent) toast('字幕已加载：' + entry.name);
+    if (!silent) toast('字幕已开：' + entry.name);
   } catch (e) {
-    if (!silent) toast(e.message);
+    if (btn) btn.textContent = pSubOn ? '字幕·开' : '字幕';
+    if (!silent) toast('字幕没加载出来：' + e.message);
     else buildSubMenu();
   }
 }
@@ -2766,36 +2771,8 @@ function buildSubMenu() {
       + `</span><b class="pmoff">${pSubOff ? (pSubOff > 0 ? '+' : '') + pSubOff.toFixed(1) + 's' : ''}</b></div>`;
   }
   box.innerHTML = html;
-  box.querySelectorAll('div[data-s]').forEach((d) => {
-    d.onclick = (e) => {
-      e.stopPropagation();
-      const v = d.dataset.s;
-      if (v === 'off') setSubOn(false);
-      else if (v === 'file') $('#pSubFile').click();
-      else if (v === 'find115') findSubs115();
-      else if (v === 'online') startOnlineSub();
-      else applySubEntry(pSubList[Number(v)]);
-    };
-  });
-  box.querySelectorAll('div[data-f]').forEach((d) => {
-    d.onclick = (e) => {
-      e.stopPropagation();
-      const s = pSubFind.items[Number(d.dataset.f)];
-      if (!s) return;
-      box.classList.remove('on');
-      applySubEntry({ kind: '115file', pc: s.pc, name: s.name });
-    };
-  });
-  box.querySelector('[data-s="close"]').onclick = (e) => { e.stopPropagation(); box.classList.remove('on'); };
-  box.querySelectorAll('button[data-k]').forEach((b) => {
-    b.onclick = (e) => {
-      e.stopPropagation();
-      const k = b.dataset.k; const v = b.dataset.v;
-      if (k === 'off') { pSubOff = Number(v); pSubLast = '\u0000'; paintSubLine(); buildSubMenu(); return; }
-      setSubPref(k, v);
-      buildSubMenu();
-    };
-  });
+  // 点击统一在菜单容器上代理（见 initPlayer 里的 #pSubMenu 监听）：
+  // 面板每次重绘都会换掉里面的节点，挨个绑 onclick 一旦漏绑，就会出现「点了没反应」。
 }
 
 // 同目录没有字幕时，按片名去 115 里搜一份现成的：搜到直接挂，不复制、不改名。
@@ -4021,6 +3998,41 @@ async function playItem(id, dir, title, opt) {
     const on = $('#pSubMenu').classList.toggle('on');
     if (on) buildSubMenu();
   };
+  // 字幕面板只挂这一个监听：面板内容随列表/搜索/样式反复重绘，节点换了监听还在
+  const subMenuEl = $('#pSubMenu');
+  if (subMenuEl) subMenuEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const el = e.target && e.target.closest ? e.target.closest('[data-s],[data-f],[data-k]') : null;
+    if (!el || !subMenuEl.contains(el)) return;
+    const close = () => subMenuEl.classList.remove('on');
+    if (el.dataset.k) {
+      const k = el.dataset.k, v = el.dataset.v;
+      if (k === 'off') { pSubOff = Number(v); pSubLast = '\u0000'; paintSubLine(); buildSubMenu(); return; }
+      setSubPref(k, v);
+      buildSubMenu();
+      return;
+    }
+    if (el.dataset.f !== undefined) {
+      const s = pSubFind.items[Number(el.dataset.f)];
+      if (!s) return;
+      close();
+      applySubEntry({ kind: '115file', pc: s.pc, name: s.name });
+      return;
+    }
+    const v = el.dataset.s;
+    if (v === 'off') { setSubOn(false); close(); return; }
+    if (v === 'close') { close(); return; }
+    if (v === 'file') { $('#pSubFile').click(); return; }
+    if (v === 'find115') { findSubs115(); return; }
+    if (v === 'online') { startOnlineSub(); return; }
+    const s = pSubList[Number(v)];
+    if (!s) { toast('这条字幕失效了，关掉面板重开一次'); return; }
+    // 同一条再点一下＝关掉，跟腾讯视频一样
+    if (pSubOn && pSubName === s.name) { setSubOn(false); close(); toast('字幕已关'); return; }
+    // 先收面板再去取字幕：取一份要几秒，面板杵在画面中间会让人以为没反应
+    close();
+    applySubEntry(s);
+  });
   $('#pAudio').onclick = (e) => {
     e.stopPropagation();
     // 只有一条音轨时入口是藏起来的；万一被别的路径点到，也不弹空菜单

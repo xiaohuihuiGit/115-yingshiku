@@ -1,15 +1,15 @@
 {
-  "version": "2.1.14",
+  "version": "2.1.15",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.14 自动补字幕收口：广告文件名和原盘目录不再排队/不占每日名额，剧集仍不自动挂",
-  "size": 8350135,
-  "sha256": "eef95fa6ef2832d7554ca37b994b04f20b652beae14fb5a24772bb441b968a4c",
+  "notes": "2.1.15 字幕面板点选修好：点外挂字幕立即收面板并显示「字幕·载入中」，加载完出字；同一条再点一下关闭字幕；菜单改用事件代理，重绘后也不会点了没反应",
+  "size": 8351291,
+  "sha256": "edfebfdadae23380792e6d1b2e682798b7ca0b2a1c710a75a231b0144401a76c",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.14/115-yingshiku-2.1.14.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.14/115-yingshiku-2.1.14.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.14/115-yingshiku-2.1.14.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.14.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.15/115-yingshiku-2.1.15.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.15/115-yingshiku-2.1.15.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.15/115-yingshiku-2.1.15.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.15.zip"
   ]
 }
