@@ -141,6 +141,10 @@ async function main() {
   fs.writeFileSync(path.join(probe, 'pkg', 'edge', 'worker.js'), "export default { fetch() {} };\n", 'utf8');
   fs.writeFileSync(path.join(probe, 'pkg', 'lib', 'esm.js'), "import fs from 'fs';\nexport const x = 1;\n", 'utf8');
   assert.deepStrictEqual(U.__test.syntaxCheck(path.join(probe, 'pkg')), [], 'ES Module 不能被误判成语法错');
+  // 纯 JS 解包也得能用（Expand-Archive 在一些机器上会「成功但解出空的」）
+  const jsOut = path.join(TMP, 'js-unzip');
+  assert.ok(U.__test.jsUnzip(path.join(TMP, 'fixture.zip'), jsOut) >= 2, 'jsUnzip 至少要解出两个文件');
+  assert.ok(fs.existsSync(path.join(jsOut, 'server.js')), 'jsUnzip 解出来要有 server.js');
   console.log('解压识别与语法自检 PASS');
 
   // ---------- 覆盖：代码换了，data 和备份都要在 ----------

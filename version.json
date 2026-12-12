@@ -1,15 +1,15 @@
 {
-  "version": "2.1.7",
+  "version": "2.1.8",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.7 在线更新闭环收口：下载完自动解压校验（edge/worker.js 这类 ES Module 不再被误判语法错），就绪后按钮变「立即重启并更新」，点完服务自己重启、页面自动刷新；清单优先读本机自带的一份，不被 CDN 旧缓存骗",
-  "size": 8320543,
-  "sha256": "a3d1d523168bf0c5509dd55869818c20a552331d2f10ea9f3a32044e4d5bf706",
+  "notes": "2.1.8 在线更新更稳：解压先走系统 Expand-Archive，解不出来自动用内置 JS 解包（有的机器 Expand-Archive 会成功但解出空的）；ES Module 不再被误判语法错；下载完就解压校验，按钮直接变「立即重启并更新」",
+  "size": 8322291,
+  "sha256": "f7ae01a3b2235d9b271acefba4a911c951ef7aa196e959d63a4b83e8e6c63bce",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.7/115-yingshiku-2.1.7.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.7/115-yingshiku-2.1.7.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.7/115-yingshiku-2.1.7.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.7.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.8/115-yingshiku-2.1.8.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.8/115-yingshiku-2.1.8.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.8/115-yingshiku-2.1.8.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.8.zip"
   ]
 }
