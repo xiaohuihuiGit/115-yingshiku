@@ -2453,6 +2453,7 @@ let pSubFind = { busy: false, items: [], err: '', title: '' };
 let pSubAuto = { state: 'idle', msg: '', name: '' };
 // AI 识别补字幕的进度（字幕站整站都没有的老片才用，一集一两分钟）
 let pSubAsr = { state: 'idle', msg: '', done: 0, total: 0 };
+let pSubGuard = { loading: false, mine: { queued: 0, active: false, current: '' }, queued: 0, active: null, paused: false };
 let pSubLast = '\u0000';
 
 function subPref() {
@@ -2471,8 +2472,10 @@ function applySubPref() {
   layer.classList.toggle('cyan', p.color === 'cyan');
   layer.classList.toggle('mid', p.pos === 'mid');
   layer.classList.toggle('top', p.pos === 'top');
-  layer.style.setProperty('--psz', p.size === 's' ? 'clamp(12px,1.7vh,21px)'
-    : p.size === 'l' ? 'clamp(17px,3.3vh,36px)' : 'clamp(14px,2.4vh,28px)');
+  // 字号对齐腾讯视频/优酷的常见档位，并在 2026-12-12 用户反馈“仍偏小”后整体放大约 20%：
+  // 1080 高约 34 / 43 / 60px；小档不再像蚂蚁，中档接近主流客户端，大档明显更大。
+  layer.style.setProperty('--psz', p.size === 's' ? 'clamp(18px,3.12vh,36px)'
+    : p.size === 'l' ? 'clamp(26.4px,5.52vh,64.8px)' : 'clamp(21.6px,3.96vh,45.6px)');
 }
 
 function cueTime(s) {
@@ -2576,6 +2579,9 @@ function resetSubs() {
   pSubFind = { busy: false, items: [], err: '', title: '' };
   pSubAuto = { state: 'idle', msg: '', name: '' };
   pSubAsr = { state: 'idle', msg: '', done: 0, total: 0 };
+  pSubGuard = { loading: false, mine: { queued: 0, active: false, current: '' }, queued: 0, active: null, paused: false };
+  stopSubWatch();
+  if (syncSubAsr.timer) { clearInterval(syncSubAsr.timer); syncSubAsr.timer = null; }
   const layer = $('#pSubLayer');
   if (layer) { layer.classList.remove('on'); $('#pSubLine').textContent = ''; }
   $('#pSub').classList.remove('act');
@@ -2676,10 +2682,115 @@ async function loadSubList(pc) {  if (!pc) return;
     const hit = pSubList.find((x) => x && x.auto) || null;
     if (hit) applySubEntry(hit, true, reqPc);
   }
+  // 没字幕：先把这一集交给在线字幕站自动找一次；找不到再转后台识别。
+  // 这样新片/漏补的集不用等用户点面板，也不会一上来就占着语音识别队列。
+  if (!pSubList.some((x) => x && x.auto)) {
+    if (pSubWant !== false) probeSubOnline(reqPc);
+    startSubWatch(reqPc);
+    // 在线查找失败会自己 askSubGuard；如果用户关过字幕，这里不主动补
+    if (pSubWant === false) syncSubGuard();
+  } else {
+    stopSubWatch();
+    syncSubGuard();
+  }
 }
 
-async function applySubEntry(entry, silent, forPc) {
-  if (!entry) return;
+let subWatchTimer = null;
+let subWatchPc = '';
+const SUB_GUARD_ASKED = new Set();
+function curShowTitle() {
+  return String((pCurItem && (pCurItem.name || pCurItem.title)) || ($('#pTitle') ? $('#pTitle').textContent : '') || '').trim();
+}
+async function syncSubGuard() {
+  const pc = String(pCurPc || '');
+  if (!pc) return null;
+  pSubGuard.loading = true;
+  try {
+    const q = '/api/subtitle/guard?pc=' + encodeURIComponent(pc) + '&title=' + encodeURIComponent(curShowTitle());
+    const r = await api('GET', q, null, { noRetry: true, timeoutMs: 6000 });
+    if (String(pCurPc || '') !== pc) { pSubGuard.loading = false; return null; }
+    if (r && r.ok) pSubGuard = r;
+  } catch (e) { /* 守护状态拿不到不影响播放 */ }
+  pSubGuard.loading = false;
+  if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
+  return pSubGuard;
+}
+function askSubGuard(pc) {
+  const k = String(pc || '');
+  if (!k || SUB_GUARD_ASKED.has(k)) return;
+  SUB_GUARD_ASKED.add(k);
+  const title = curShowTitle();
+  api('POST', '/api/subtitle/guard/priority', { pc: k, title }, { timeoutMs: 12000 })
+    .then(() => syncSubGuard()).catch(() => { SUB_GUARD_ASKED.delete(k); });
+}
+function stopSubWatch() {
+  if (subWatchTimer) { clearInterval(subWatchTimer); subWatchTimer = null; }
+  subWatchPc = '';
+}
+function startSubWatch(pc) {
+  const k = String(pc || '');
+  if (!k) return;
+  if (subWatchTimer && subWatchPc === k) return;
+  stopSubWatch();
+  subWatchPc = k;
+  const deadline = Date.now() + 3 * 3600 * 1000;
+  subWatchTimer = setInterval(async () => {
+    if (String(pCurPc || '') !== subWatchPc || Date.now() > deadline) { stopSubWatch(); return; }
+    try {
+      const r = await api('GET', '/api/subtitle/list?pc=' + encodeURIComponent(subWatchPc), null, { noRetry: true, timeoutMs: 10000 });
+      const list = (r && r.list) || [];
+      const hit = list.find((x) => x && x.auto);
+      if (!hit) return;
+      pSubList = list;
+      if (!pSubOn && pSubWant !== false) await applySubEntry(hit, true, subWatchPc);
+      buildSubMenu();
+      toast('字幕已经补好，自动挂上了');
+      stopSubWatch();
+      syncSubGuard();
+    } catch (e) { /* 下一轮再试 */ }
+  }, 15000);
+  syncSubGuard();
+}
+
+// 播放时本集没字幕：先让后台去字幕站找一次（不阻塞播放）。
+// 找到就重拉清单自动挂；没找到再把这一部提到 AI 识别队列，面板里给出状态。
+const SUB_AUTO_ASKED = new Set();
+async function probeSubOnline(pc) {
+  const k = String(pc || '');
+  if (!k || SUB_AUTO_ASKED.has(k) || pSubWant === false) return;
+  SUB_AUTO_ASKED.add(k);
+  // 已经有在线查找在跑：同一集就等它，别的集就让识别队列先排上
+  if (pSubAuto.state === 'running') {
+    if (String(pSubAuto.pc || '') !== k) askSubGuard(k);
+    return;
+  }
+  pSubAuto = { state: 'running', msg: '本集没字幕，正在字幕站自动找一次…', name: '', pc: k };
+  buildSubMenu();
+  try {
+    const cnTitle = curShowTitle();
+    const r = await api('POST', '/api/subtitle/auto', { pc: k, title: cnTitle }, { timeoutMs: 12000 });
+    if (!r || r.ok === false) {
+      pSubAuto = { state: 'error', msg: (r && r.msg) || '字幕站没开起来，已转后台识别', name: '', pc: k };
+      if (String(pCurPc || '') === k) buildSubMenu();
+      askSubGuard(k);
+      return;
+    }
+  } catch (e) {
+    pSubAuto = { state: 'error', msg: '字幕站这会儿连不上，已转后台识别', name: '', pc: k };
+    if (String(pCurPc || '') === k) buildSubMenu();
+    askSubGuard(k);
+    return;
+  }
+  if (String(pCurPc || '') !== k) return;
+  const got = await pollSubAuto(k, true);
+  if (!got && String(pCurPc || '') === k) {
+    pSubAuto = { state: 'error', msg: '字幕站没找到本集，已转后台识别', name: '', pc: k };
+    buildSubMenu();
+    askSubGuard(k);
+  }
+}
+
+async function applySubEntry(entry, silent, forPc) {  if (!entry) return;
   const wantPc = String(forPc || pCurPc || '');
   const btn = $('#pSub');
   // 点下去先给反应：手机上取字幕要几秒（115 直链常常 403，得走 driver 拉一遍），
@@ -2760,6 +2871,11 @@ function buildSubMenu() {
   const size = p.size || 'm', color = p.color || 'w', pos = p.pos || 'b';
   // 内封字幕（尤其 PGS）网页端切不了，不放进菜单；只展示能真正加载的外挂/本地字幕。
   const allCount = pSubList.length;
+  const gm = (pSubGuard && pSubGuard.mine) || {};
+  const guardQueued = Number(gm.queued) || 0;
+  const guardActive = !!gm.active;
+  const guardBusy = guardActive || guardQueued > 0;
+  const asrRunning = pSubAsr.state === 'running';
   let html = '<div class="pmtop"><div class="pmh">字幕' + (allCount ? `<span class="pmcount">${allCount} 条</span>` : '') + '</div>'
     + '<button class="pmx" data-s="close" aria-label="关闭">×</button></div>';
   html += `<div class="pmitem ${pSubOn ? '' : 'on'}" data-s="off"><span class="pmico">关</span><span class="pmmain"><b>关闭字幕</b><em>不显示任何字幕</em></span><i class="pmcheck">${pSubOn ? '' : '✓'}</i></div>`;
@@ -2775,8 +2891,27 @@ function buildSubMenu() {
       }).join('');
     }
     if (!pSubList.length) {
+      let emptyTitle = '这一集还没有外挂字幕';
+      let emptyDesc = '后台会自动整理，补好的字幕会直接挂上，不用进来点。';
+      if (asrRunning) {
+        emptyTitle = (pSubAsr.sameEp === false) ? '这部剧正在补别的集' : '本集字幕正在生成';
+        emptyDesc = (pSubAsr.msg ? ('正在做 ' + pSubAsr.msg + '；') : '')
+          + (pSubAsr.total ? ('本剧已完成 ' + pSubAsr.done + '/' + pSubAsr.total + ' 集；') : '')
+          + (pSubAsr.sameEp === false ? '这一集补到后会自己挂上。' : '生成好会自动挂上。');
+      } else if (guardBusy) {
+        emptyTitle = guardActive ? '后台正在补这部剧的字幕' : '这部剧已经排进后台字幕队列';
+        emptyDesc = (guardQueued ? ('还有 ' + guardQueued + ' 集没补；') : '')
+          + (gm.current ? ('正在做 ' + gm.current + '；') : '')
+          + '不用守在这里，补好会自动挂上。';
+      } else if (pSubGuard && pSubGuard.scanning) {
+        emptyTitle = '后台正在整理全库字幕';
+        emptyDesc = '先把缺字幕的剧集排出来，再一集一集补；这一步不需要你操作。';
+      } else if (pSubGuard && pSubGuard.paused) {
+        emptyTitle = '字幕队列暂时停了一下';
+        emptyDesc = '识别服务刚连续失败，后台会自动重试；已经补好的集不受影响。';
+      }
       html += '<div class="pmgroup">字幕来源</div>'
-        + `<div class="pmempty"><b>${pSubAsr.state === 'running' ? '本集字幕还在生成中' : '这一集还没有外挂字幕'}</b><span>${pSubAsr.state === 'running' ? ('整季已补 ' + pSubAsr.done + (pSubAsr.total ? '/' + pSubAsr.total : '') + ' 集，补好的会按集自动挂上，不用手动挑。') : '同目录里别的集的字幕不会列进来，避免点到别集的时间轴。'}</span></div>`;
+        + `<div class="pmempty"><b>${esc(emptyTitle)}</b><span>${esc(emptyDesc)}</span></div>`;
       // 内封字幕（PGS/ASS 压在 MKV 里）浏览器切不了，但要让人知道这片子是带字幕的，不是没做。
       const emb = (typeof embeddedTracks === 'function') ? embeddedTracks('subtitle') : [];
       if (emb.length) {
@@ -2787,10 +2922,10 @@ function buildSubMenu() {
       // 老番字幕站整站都没有（迪迦就是），给一条不靠外站的路：整季字幕包按集配
       html += `<div class="pmitem" data-s="batch"><span class="pmico">包</span><span class="pmmain"><b>用整季字幕包</b><em>把这一季的 .zip 放进 data\\subtitle-inbox，我按集号配到每一集</em></span><i class="pmcheck">›</i></div>`;
       // 字幕站整站都没有的老片：让本机语音识别自己出一份中文字幕（不靠外站）
-      const asrEm = pSubAsr.state === 'running'
-        ? ('正在识别' + (pSubAsr.total ? '（' + pSubAsr.done + '/' + pSubAsr.total + '）' : '') + (pSubAsr.msg ? ' · ' + pSubAsr.msg : ''))
-        : (pSubAsr.state === 'done' ? '这一季已经补完，回到列表看字幕' : '字幕站没有的片，用语音识别自己出中文，后台跑，一集一两分钟');
-      html += `<div class="pmitem" data-s="asr"><span class="pmico">AI</span><span class="pmmain"><b>${pSubAsr.state === 'running' ? '正在识别生成字幕…' : 'AI 识别生成字幕'}</b><em>${esc(asrEm)}</em></span><i class="pmcheck">${pSubAsr.state === 'running' ? '…' : '›'}</i></div>`;
+      const asrEm = asrRunning
+        ? ((pSubAsr.sameEp === false) ? ('后台正在补 ' + (pSubAsr.msg || '别的集') + '，这一集补到会自动挂') : ('正在识别' + (pSubAsr.total ? '（' + pSubAsr.done + '/' + pSubAsr.total + '）' : '') + (pSubAsr.msg ? ' · ' + pSubAsr.msg : '')))
+        : (guardBusy ? ('后台已排队' + (guardQueued ? (' ' + guardQueued + ' 集') : '') + '，不用再手动起') : '字幕站没有的片，用语音识别自己出中文，后台跑，一集几分钟');
+      html += `<div class="pmitem" data-s="asr"><span class="pmico">AI</span><span class="pmmain"><b>${asrRunning ? '正在识别生成字幕…' : (guardBusy ? '后台自动补字幕已开启' : 'AI 识别生成字幕')}</b><em>${esc(asrEm)}</em></span><i class="pmcheck">${asrRunning ? '…' : '›'}</i></div>`;
       if (pSubFind.items.length) {
         html += '<div class="pmgroup">搜到的字幕（点一下直接用）</div>';
         html += pSubFind.items.map((s, i) => `<div class="pmitem" data-f="${i}"><span class="pmico">${esc(subBadge(s.name))}</span><span class="pmmain"><b>${esc(s.name)}</b><em>${s.size ? (s.size / 1048576).toFixed(1) + ' MB' : '115 文件'}</em></span><i class="pmcheck">›</i></div>`).join('');
@@ -2811,7 +2946,7 @@ function buildSubMenu() {
     html += '<div class="pmrow"><span>颜色</span><span class="pmseg">'
       + [['w', '白'], ['yellow', '黄'], ['cyan', '青']].map(([v, n]) => `<button data-k="color" data-v="${v}" class="${color === v ? 'on' : ''}">${n}</button>`).join('') + '</span></div>';
     html += '<div class="pmrow"><span>位置</span><span class="pmseg">'
-      + [['b', '下'], ['mid', '中'], ['top', '上']].map(([v, n]) => `<button data-k="pos" data-v="${v}" class="${pos === v ? 'on' : ''}">${n}</button>`).join('') + '</span></div>';
+      + [['top', '上'], ['mid', '中'], ['b', '下']].map(([v, n]) => `<button data-k="pos" data-v="${v}" class="${pos === v ? 'on' : ''}">${n}</button>`).join('') + '</span></div>';
     html += '<div class="pmrow"><span>同步</span><span class="pmseg">'
       + '<button data-k="off" data-v="-0.5">-0.5s</button><button data-k="off" data-v="0">归零</button><button data-k="off" data-v="0.5">+0.5s</button>'
       + `</span><b class="pmoff">${pSubOff ? (pSubOff > 0 ? '+' : '') + pSubOff.toFixed(1) + 's' : ''}</b></div>`;
@@ -2863,37 +2998,67 @@ async function runSubBatch() {
 // AI 识别补字幕：字幕站整站都没有的老片（迪迦就是），让本机语音识别自己出中文字幕
 // 打开面板时对一眼后台状态：识别是长任务，用户可能中途关页面再回来
 async function syncSubAsr() {
+  const g = await syncSubGuard();
   let st = null;
   try { st = await api('GET', '/api/subtitle/asr', null, { noRetry: true, timeoutMs: 6000 }); } catch (e) { return; }
   if (!st) return;
-  const running = !!st.running;
+  const curFolder = String((g && g.mine && g.mine.folderCid) || '');
+  const title = curShowTitle();
+  const sameFolder = !!(st.running && curFolder && String(st.folderCid || '') === curFolder);
+  // 老状态没写 folderCid 时，用 115 路径里的剧名兜底，绝不能再把别的剧进度贴到这一部上
+  const sameTitle = !!(st.running && title && st.remoteDir && String(st.remoteDir).includes(title));
+  const running = !!(st.running && (sameFolder || sameTitle));
   const done = Number(st.done) || 0;
+  const epName = String((currentEpMeta() || {}).epName || '');
+  const stCurrent = String(st.current || '').replace(/\.(mkv|mp4|ts)$/i, '');
+  const sameEp = !!(stCurrent && epName && (stCurrent.includes(epName.replace(/\.(mkv|mp4|ts|avi|mov|wmv)$/i, '')) || epName.includes(stCurrent)))
+    || (!stCurrent && sameFolder);
   if (running) {
-    pSubAsr = { state: 'running', msg: (st.current || '').replace(/\.(mkv|mp4|ts)$/i, ''), done, total: Number(st.total) || 0 };
+    pSubAsr = { state: 'running', msg: stCurrent, done, total: Number(st.total) || 0, sameEp };
     if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
     if (!syncSubAsr.timer) syncSubAsr.timer = setInterval(() => {
       if (!pSubAsr || pSubAsr.state !== 'running') { clearInterval(syncSubAsr.timer); syncSubAsr.timer = null; return; }
       syncSubAsrOnce();
     }, 8000);
-  } else if (done && pSubAsr.state !== 'done') {
-    pSubAsr = { state: 'done', msg: '', done, total: Number(st.total) || 0 };
+  } else if (pSubAsr.state === 'running') {
+    // 后台跑的是别的剧：当前这部保持「未生成」，别显示 20/37 这种串台数字
+    pSubAsr = { state: 'idle', msg: '', done: 0, total: 0 };
+    if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
   }
 }
 async function syncSubAsrOnce() {
   let st = null;
   try { st = await api('GET', '/api/subtitle/asr', null, { noRetry: true, timeoutMs: 6000 }); } catch (e) { return; }
   if (!st) return;
+  const curFolder = String((pSubGuard && pSubGuard.mine && pSubGuard.mine.folderCid) || '');
+  const title = curShowTitle();
+  const same = !!(st.running && ((curFolder && String(st.folderCid || '') === curFolder) || (title && st.remoteDir && String(st.remoteDir).includes(title))));
+  if (!same) {
+    pSubAsr = { state: 'idle', msg: '', done: 0, total: 0 };
+    if (syncSubAsr.timer) { clearInterval(syncSubAsr.timer); syncSubAsr.timer = null; }
+    if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
+    return;
+  }
   pSubAsr = {
     state: st.running ? 'running' : (st.state === 'error' ? 'error' : 'done'),
     msg: st.running ? (st.current || '').replace(/\.(mkv|mp4|ts)$/i, '') : '',
     done: Number(st.done) || 0,
     total: Number(st.total) || 0,
+    sameEp: (() => {
+      const ep = String((currentEpMeta() || {}).epName || '');
+      const cur = String(st.current || '').replace(/\.(mkv|mp4|ts)$/i, '');
+      return !!(cur && ep && (cur.includes(ep.replace(/\.(mkv|mp4|ts|avi|mov|wmv)$/i, '')) || ep.includes(cur))) || (!cur && !!(pSubGuard && pSubGuard.mine && pSubGuard.mine.active));
+    })(),
   };
   if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
 }
 async function runSubAsr() {
   const cid = String((pCurItem && pCurItem.parentCid) || '');
   if (!cid && !pCurPc) return toast('先点进某一集再试');
+  if (pSubGuard && pSubGuard.mine && (pSubGuard.mine.active || Number(pSubGuard.mine.queued) > 0)) {
+    askSubGuard(pCurPc);
+    return toast('后台已经在补这部剧，补好会自动挂上，不用再手动起');
+  }
   if (pSubAsr.state === 'running') return toast('已经在识别了，等这一季跑完');
   pSubAsr = { state: 'running', msg: '正在起识别任务…', done: 0, total: 0 };
   buildSubMenu();
@@ -2939,46 +3104,57 @@ async function pollSubAsr(cid) {
 }
 async function startOnlineSub() {  if (!pCurPc) return toast('先播一集，再找字幕');
   if (pSubAuto.state === 'running') return;
-  pSubAuto = { state: 'running', msg: '已开始，正在字幕站按片名找…', name: '' };
+  pSubAuto = { state: 'running', msg: '已开始，正在字幕站按片名找…', name: '', pc: String(pCurPc || '') };
   buildSubMenu();
   try {
     const cnTitle = String((pCurItem && pCurItem.name) || ($('#pTitle') ? $('#pTitle').textContent : '') || '').trim();
     const r = await api('POST', '/api/subtitle/auto', { pc: pCurPc, title: cnTitle });
     if (r && r.ok === false) {
-      pSubAuto = { state: 'error', msg: r.msg || '开不起来', name: '' };
+      pSubAuto = { state: 'error', msg: r.msg || '开不起来', name: '', pc: String(pCurPc || '') };
       buildSubMenu();
       return toast(r.msg || '开不起来');
     }
   } catch (e) {
-    pSubAuto = { state: 'error', msg: (e && e.message) || '请求失败', name: '' };
+    pSubAuto = { state: 'error', msg: (e && e.message) || '请求失败', name: '', pc: String(pCurPc || '') };
     buildSubMenu();
     return;
   }
-  pollSubAuto(pSubAuto.pc || pCurPc);
+  pollSubAuto(pCurPc, false);
 }
-async function pollSubAuto(pc) {
+async function pollSubAuto(pc, quiet) {
   const want = String(pc || '');
   const t0 = Date.now();
   while (Date.now() - t0 < 240000) {
     await new Promise((r) => setTimeout(r, 2500));
+    if (want && String(pCurPc || '') !== want) return false;
     let st = null;
     try { st = await api('GET', '/api/subtitle/auto'); } catch (e) { st = null; }
     if (!st) continue;
-    pSubAuto = { state: st.state || 'idle', msg: st.msg || '', name: st.name || '' };
+    // 服务端同一时间只跑一部；不是这一集的进度不要盖到当前面板上
+    if (st.pc && want && String(st.pc) !== want) continue;
+    pSubAuto = { state: st.state || 'idle', msg: st.msg || '', name: st.name || '', pc: want };
     if ($('#pSubMenu') && $('#pSubMenu').classList.contains('on')) buildSubMenu();
     if (st.state === 'done') {
-      toast('字幕已挂上：' + (st.name || ''));
+      if (!quiet) toast('字幕已挂上：' + (st.name || ''));
       // 传回 115 后重新拉一次列表，同名的会被自动匹配，然后直接把这条挂上
       if (want && String(pCurPc) === want) {
-        loadSubList(want).then(() => {
-          const hit = pSubList.find((x) => x.auto);
-          if (hit && String(pCurPc) === want) applySubEntry(hit, false, want);
-        }).catch(() => {});
+        await loadSubList(want);
+        const hit = pSubList.find((x) => x.auto);
+        if (hit && String(pCurPc) === want) {
+          if (!pSubOn && pSubWant !== false) await applySubEntry(hit, !!quiet, want);
+          if (quiet) toast('字幕站找到本集字幕，已自动挂上');
+          return true;
+        }
+        return false;
       }
-      return;
+      return false;
     }
-    if (st.state === 'error') { toast(st.msg || '找字幕失败'); return; }
+    if (st.state === 'error') {
+      if (!quiet) toast(st.msg || '找字幕失败');
+      return false;
+    }
   }
+  return false;
 }
 
 const AUDIO_LANG = {
@@ -6421,12 +6597,14 @@ function paintSubq(s) {
   });
   const el = $('#subqState'), tip = $('#subqTip');
   if (el) {
+    const gq = Number(s.guardQueued) || 0;
     el.textContent = !on
       ? '已关，不自动找'
       : (s.running ? '正在跑：还剩 ' + s.queue + ' 部' : (s.queue ? '排队 ' + s.queue + ' 部' : '空闲')) +
-        ' · 今日 ' + s.used + '/' + s.dailyLimit + ' · 成功 ' + s.okCount + ' 失败 ' + s.failCount;
+        ' · 今日 ' + s.used + '/' + s.dailyLimit + ' · 成功 ' + s.okCount + ' 失败 ' + s.failCount +
+        (gq ? ' · 剧集待补 ' + gq + ' 集' : '');
   }
-  if (tip && s.last) tip.textContent = s.last;
+  if (tip && (s.guardLast || s.last)) tip.textContent = s.guardPaused ? ('字幕识别暂停中：' + (s.guardLast || '连续失败')) : (s.guardLast || s.last);
 }
 let SUBQ_BUSY = false;
 async function refreshSubq() {
@@ -12588,14 +12766,24 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
 })();
 
 
-/* 控制条真实高度交给 CSS：字幕靠它让位，换字号/换机型都不会压上去 */
+/* 控制条真实高度交给 CSS：字幕永远贴在进度条上方。
+   电脑端控制条是盖在画面上，留出整条高度；手机端控制条在画面下面，
+   字幕只需离画面底 8px，不能把整条高度再算一遍。 */
 (function pctlHeightVar() {
   const bar = document.getElementById('pCtl');
   const wrap = document.getElementById('pWrap');
-  if (!bar || !wrap) return;
+  const stage = document.getElementById('pStage');
+  if (!bar || !wrap || !stage) return;
   const set = () => {
-    const h = Math.round(bar.getBoundingClientRect().height || 0);
+    const h = Math.round(bar.offsetHeight || 0);
     if (h > 0) wrap.style.setProperty('--pctlh', h + 'px');
+    const sr = stage.getBoundingClientRect();
+    const br = bar.getBoundingClientRect();
+    const overlay = br.top < sr.bottom - 2;
+    // 字幕再往下压一个字号：文字底边几乎贴住控制条顶边。
+    // 控制条本身有上内边距，层底可以压进去 8px，字不会压到按钮。
+    const gap = overlay ? Math.max(2, h - 8) : 2;
+    wrap.style.setProperty('--psubgap', gap + 'px');
   };
   set();
   try { new ResizeObserver(set).observe(bar); } catch (e) { /* 老浏览器退化成只算一次 */ }

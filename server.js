@@ -82,6 +82,7 @@ const PROG = require('./lib/progress');
 const PATHS = require('./lib/paths');
 const DISC = require('./lib/discovery');
 const SUBQ = require('./lib/subtitle-auto');
+const SUBGUARD = require('./lib/subtitle-guard');
 const DLNA = require('./lib/dlna');
 
 const PORT = Number(process.env.PORT || 7788);
@@ -3424,6 +3425,8 @@ async function readLive() {
     LIVE.cache = out; LIVE.at = Date.now(); LIVE.dirty = false;
     // 新入库 / 每日推荐加进来的片：自动排队找中文字幕（开关关着就只记录不跑）
     try { SUBQ.noteLibrary(out.items, prevItems); } catch (e) { console.log('[自动字幕] 排队失败：' + e.message); }
+    // 剧集/动画：后台按集补字幕，用户点开时直接有现成的，不再等点按钮才搜
+    try { SUBGUARD.noteLibrary(out.items); } catch (e) { console.log('[字幕守护] 排队失败：' + e.message); }
     if (!failedDirs.length) {
       saveLive(out);
       const pruned = pruneStaleRecords(out);

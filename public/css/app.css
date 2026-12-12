@@ -2156,18 +2156,25 @@ html[data-theme="light"] header.stuck::before{box-shadow:0 14px 30px -22px rgba(
 .pmsg{transform:translate(-50%,2.55rem)}
 
 /* 2) 字幕高度固定，控制条显示/隐藏都不许跳动。
-   横屏/电脑按图一的 30%：中文在画面 64% 左右、英文在 69% 左右，底部留白约三成。
-   竖屏太矮会顶到画面中间，单独用 21%。 */
-.psub{bottom:30%}
-.pwrap .psub.mid{bottom:44%}
-.pwrap .psub.top{bottom:70%}
-.pwrap:not(.idle) .psub{bottom:30%}
-.pwrap:not(.idle) .psub.mid{bottom:44%}
-.pwrap:not(.idle) .psub.top{bottom:70%}
+   直接读取控制条真实位置 --psubgap，字幕永远贴在进度条上方，
+   电脑、手机横屏、竖屏共用同一套，不再按屏幕比例猜。 */
+.psub{bottom:var(--psubgap,88px)}
+/* 「中」不是画面正中心（那会压住人脸）：放在画面下半部偏上的常规中档，腾讯/优酷也这么放。 */
+.psub.mid{top:auto;bottom:28%;transform:none}
+.pwrap .psub.mid{top:auto;bottom:28%;transform:none}
+.pwrap .psub.top{bottom:66%}
+.pwrap:not(.idle) .psub{bottom:var(--psubgap,88px)}
+.pwrap:not(.idle) .psub.mid{top:auto;bottom:28%;transform:none}
+.pwrap:not(.idle) .psub.top{bottom:66%}
 @media (max-aspect-ratio:3/4){
-  .psub,.pwrap:not(.idle) .psub{bottom:21%}
-  .pwrap .psub.mid,.pwrap:not(.idle) .psub.mid{bottom:42%}
-  .pwrap .psub.top,.pwrap:not(.idle) .psub.top{bottom:66%}
+  .psub,.pwrap:not(.idle) .psub{bottom:var(--psubgap,88px)}
+  .pwrap .psub.mid,.pwrap:not(.idle) .psub.mid{top:auto;bottom:24%;transform:none}
+  .pwrap .psub.top,.pwrap:not(.idle) .psub.top{bottom:62%}
+}
+/* 手机横屏：画面只有 350px 高、控制条还排在画面外，若仍按 32% 会正好落在屏幕中线；
+   这里把中档压到画面下三分之一的同一视觉高度，和电脑端对齐。 */
+@media (orientation:landscape) and (max-height:600px){
+  .pwrap .psub.mid,.pwrap:not(.idle) .psub.mid{top:auto;bottom:14%;transform:none}
 }
 
 /* 3) 「正在自动加速」浮层：放宽一点、文案不再挤成两截，左右切集大圆钮让位 */
