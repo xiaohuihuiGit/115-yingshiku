@@ -2187,7 +2187,16 @@ function startPlayback(pc, forceMode, auto) {
   pCurPc = pc;
   if (pcChanged) { pSrcPc = ''; pAudioPick = 0; }
   // 换集/换片时字幕要重新匹配，不能把上一部的外挂字幕留在画面上
-  if (pcChanged) { resetSubs(); loadSubList(pc); }
+  // 不能只看 pCurPc 有没有变：有些入口（卡片直接起播）会先把 pCurPc 赋好再调进来，
+  // 那样 pcChanged 永远是 false，字幕清单根本不会加载，用户就以为「这片没字幕」。
+  if (pcChanged || pSubPc !== String(pc)) {
+    // 同一部剧换集：尊重上次「关闭字幕」；换了另一部片/另一部剧：重新默认要字幕
+    // 用标题去掉「· 第N集」当作用户眼里的“同一部”，不依赖别处传进来的 dir 是否可靠
+    const ttl = String(($('#pTitle') ? $('#pTitle').textContent : '') || (pCurItem && pCurItem.name) || '');
+    const scope = ttl.replace(/\s*[·•・]\s*第\s*\d+\s*[集话期].*$/, '').trim() || pc;
+    if (pSubScope !== scope) { pSubWant = true; pSubScope = scope; }
+    resetSubs(); loadSubList(pc);
+  }
   loadTracks(pc);
   pMode = forceMode || preferredMode();
   // 普通卡片起播不会走 loadByPc；这里补源片规格/115 多音轨清单
@@ -2435,6 +2444,9 @@ function startSlowUI() {
 // 115 的转码流不会把字幕带过来（它的在线字幕库没有开放接口），所以这里做三条来源：
 // 115 上给这部片挂的字幕、同一个文件夹里的 .srt/.ass（按片名自动匹配）、本地字幕文件。
 let pSubList = [], pSubCues = [], pSubOn = false, pSubName = '', pSubOff = 0, pSubLoading = false, pSubSeq = 0;
+// 用户是不是还想要字幕：手动点过「关闭字幕」就变 false，之后按集自动挂也不再弹出来
+// 但只管当前这部；换别的片/别的剧，重新默认「要字幕」，免得关过一次以后全站都没字幕
+let pSubWant = true, pSubScope = '', pSubPc = '';
 // 同目录没字幕时的兜底：在 115 里按片名搜一份现成的（不复制文件，直接挂上）
 let pSubFind = { busy: false, items: [], err: '', title: '' };
 // 在线找中文字幕的进度（服务端后台跑：下 zip → 改同名 → 传回 115 同目录）
@@ -2643,6 +2655,7 @@ async function loadTracks(pc) {
 
 async function loadSubList(pc) {  if (!pc) return;
   const reqPc = String(pc);
+  pSubPc = reqPc;
   const seq = ++pSubSeq;
   pSubLoading = true;
   pSubList = [];          // 先清旧集字幕，避免切集瞬间还能点到上一集的字幕
@@ -2657,11 +2670,11 @@ async function loadSubList(pc) {  if (!pc) return;
   pSubList = got;
   pSubLoading = false;
   buildSubMenu();
-  // 同一部片选过的字幕，下次打开自动接上（只用自动匹配到的那条，免得串到别的片）
-  const want = subPref().lastName;
-  if (!pSubOn && want) {
-    const hit = pSubList.find((x) => x.name === want);
-    if (hit && hit.auto) applySubEntry(hit, true, reqPc);
+  // 按集自动挂：只要是按集匹配上的（auto），进播放器就自己挂好，不用用户去面板里挑。
+  // 用户手动关过字幕（pSubWant=false）就尊重他，别下一集又自己弹出来。
+  if (!pSubOn && pSubWant !== false) {
+    const hit = pSubList.find((x) => x && x.auto) || null;
+    if (hit) applySubEntry(hit, true, reqPc);
   }
 }
 
@@ -2670,13 +2683,20 @@ async function applySubEntry(entry, silent, forPc) {
   const wantPc = String(forPc || pCurPc || '');
   const btn = $('#pSub');
   // 点下去先给反应：手机上取字幕要几秒（115 直链常常 403，得走 driver 拉一遍），
-  // 以前这段时间界面一动不动，看着就像按钮坏了。
-  if (!silent && btn) btn.textContent = '字幕·载入中';
+  // 以前这段时间界面一动不动，看着就像按钮坏了。自动挂也走同一行提示，慢的时候看得见在动。
+  if (btn) btn.textContent = '字幕·载入中';
   try {
-    const u = entry.kind === '115file'
-      ? '/api/subtitle/text?pc=' + encodeURIComponent(entry.pc) + '&n=' + encodeURIComponent(entry.name || '') + '&d=' + encodeURIComponent(entry.dir || '')
-      : '/api/subtitle/text?u=' + encodeURIComponent(entry.url);
-    const txt = await (await fetch(u, { credentials: 'include' })).text();
+    let txt = '';
+    if (entry.text) {
+      // 清单接口已经把这一集的字幕正文带回来了：直接用，不再发请求跟视频分片抢连接
+      txt = String(entry.text);
+    } else {
+      const u = entry.kind === '115file'
+        ? '/api/subtitle/text?pc=' + encodeURIComponent(entry.pc) + '&n=' + encodeURIComponent(entry.name || '') + '&d=' + encodeURIComponent(entry.dir || '')
+        : '/api/subtitle/text?u=' + encodeURIComponent(entry.url);
+      // 25 秒兜底：115 偶尔把字幕文件挂到很慢的节点，不能一直「载入中」转着
+      txt = await (await fetch(u, { credentials: 'include', signal: AbortSignal.timeout(25000) })).text();
+    }
     // 取字幕期间切了集：不要把这集的字幕贴到下一集上
     if (wantPc && String(pCurPc) !== wantPc) return;
     if (/^\s*\{/.test(txt)) {
@@ -4204,7 +4224,7 @@ async function playItem(id, dir, title, opt) {
       return;
     }
     const v = el.dataset.s;
-    if (v === 'off') { setSubOn(false); close(); return; }
+    if (v === 'off') { pSubWant = false; setSubOn(false); close(); return; }
     if (v === 'close') { close(); return; }
     if (v === 'file') { $('#pSubFile').click(); return; }
     if (v === 'find115') { findSubs115(); return; }
@@ -4214,9 +4234,10 @@ async function playItem(id, dir, title, opt) {
     const s = pSubList[Number(v)];
     if (!s) { toast('这条字幕失效了，关掉面板重开一次'); return; }
     // 同一条再点一下＝关掉，跟腾讯视频一样
-    if (pSubOn && pSubName === s.name) { setSubOn(false); close(); toast('字幕已关'); return; }
+    if (pSubOn && pSubName === s.name) { pSubWant = false; setSubOn(false); close(); toast('字幕已关'); return; }
     // 先收面板再去取字幕：取一份要几秒，面板杵在画面中间会让人以为没反应
     close();
+    pSubWant = true;
     applySubEntry(s);
   });
   $('#pAudio').onclick = (e) => {
