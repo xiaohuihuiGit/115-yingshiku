@@ -1,15 +1,15 @@
 {
-  "version": "2.1.5",
+  "version": "2.1.6",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-12",
-  "notes": "2.1.5 在线更新修好了：下载完自动解压校验，按钮变「立即重启并更新」；本地版本比发布版新时不再误报「发现新版本」；清单优先问自家源，避开 CDN 旧缓存",
-  "size": 8319937,
-  "sha256": "8c8a3045e7dca00361b575aa3151aaeed6fc06624781cf63beccab5611cb5929",
+  "notes": "2.1.6 在线更新跑通：下载→自动解压校验→点「立即重启并更新」服务自己重启，页面自动刷新；清单优先读本机自带的一份，不再被 CDN 旧缓存骗",
+  "size": 8320289,
+  "sha256": "b6a337f3e99b2d779625bff2edb3aeb5cf0ad13562331e47b1f476ea24054f01",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.5/115-yingshiku-2.1.5.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.5/115-yingshiku-2.1.5.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.5/115-yingshiku-2.1.5.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.5.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.6/115-yingshiku-2.1.6.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.6/115-yingshiku-2.1.6.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.6/115-yingshiku-2.1.6.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.6.zip"
   ]
 }

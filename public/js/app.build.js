@@ -5977,7 +5977,7 @@ function updPaint(s) {
   if (s && s.latest) {
     st.textContent = '已是最新';
     if (go) go.style.display = 'none';
-    if (tip) tip.textContent = '当前 ' + (s.current || '—') + ' 就是最新版，发布版是 ' + s.latest + '。有新版本时会自动提示。';
+    if (tip) tip.textContent = '当前 ' + (s.current || '—') + ' 就是最新版。出了新版本这里会直接给出“下载更新”。';
     return;
   }
   if (s && s.error) {
