@@ -6884,6 +6884,26 @@ applySetSec();
 // 一条路走完：检查 → 下载 → 校验就绪 → 点一下重启。用户不用管压缩包、路径、命令。
 const UPD = { timer: null, autoTried: false, mode: 'idle', latest: '' };
 
+// 更新完成后 /api/update/state 会一直带着 applied。以前每次打开页面看到 applied 就 reload，
+// 结果更新完的页面自己把自己刷成了死循环。这里按版本记一次：同一个版本只允许自动刷一次。
+function updAppliedSeen(version) {
+  const v = String(version || '');
+  if (!v) return true;                       // 没版本号就不刷，宁可让用户手动刷新
+  const key = 'hub115:upd-applied:' + v;
+  try {
+    if (localStorage.getItem(key) === '1') return true;
+    localStorage.setItem(key, '1');
+    return false;
+  } catch (e) {
+    // 隐私模式/存储被禁时用 window.name 兜底；连这个也写不了就干脆不刷，绝不死循环
+    try {
+      if (String(window.name || '').indexOf(key) >= 0) return true;
+      window.name = (window.name ? window.name + '|' : '') + key;
+      return false;
+    } catch (e2) { return true; }
+  }
+}
+
 // 2.1.10 > 2.1.9：按段比数字，本地和服务端都要同一个口径，免得两边说的不一样
 function updCmp(a, b) {
   const sp = (v) => String(v || '0').trim().replace(/^v/i, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
@@ -6951,7 +6971,11 @@ async function updPoll() {
   const r = await api('GET', '/api/update/state', null, { noRetry: true, timeoutMs: 20000 });
   if (r && r.ok) {
     updPaint(r);
-    if (r.applied) { location.reload(); return; }
+    if (r.applied && !updAppliedSeen(r.applied.version)) {
+      // applied 是历史记录，不是“每次打开都要再刷一次”的信号
+      location.reload();
+      return;
+    }
     if (r.canApply) updStopPoll();            // 已经就绪，别再刷了
     if (r.progress && r.progress.phase === 'error') updStopPoll();
   }
@@ -7005,8 +7029,18 @@ async function updApply() {
     n++;
     try {
       const v = await api('GET', '/api/version', null, { noRetry: true, timeoutMs: 4000 });
-      if (v && v.ok && v.version && before && v.version !== before) { clearInterval(wait); location.reload(); return; }
-      if (v && v.ok && v.version && !before && n > 4) { clearInterval(wait); location.reload(); return; }
+      if (v && v.ok && v.version && before && v.version !== before) {
+        clearInterval(wait);
+        updAppliedSeen(v.version);   // 先记账再刷新，新页面不会再因为 applied 刷第二次
+        location.reload();
+        return;
+      }
+      if (v && v.ok && v.version && !before && n > 4) {
+        clearInterval(wait);
+        updAppliedSeen(v.version);
+        location.reload();
+        return;
+      }
     } catch (e) { /* 重启中连不上是正常的 */ }
     if (n > 100) { clearInterval(wait); if (st) st.textContent = '已更新，请手动刷新页面'; }
   }, 1500);

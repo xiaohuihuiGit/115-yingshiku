@@ -1,15 +1,15 @@
 {
-  "version": "3.0.3",
+  "version": "3.0.4",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-14",
-  "notes": "3.0.3：修服务从 Git Bash 拉起时 GNU tar 把 F: 盘符当远程主机、导致 115 云备份每天失败；改用 Windows 自带 tar，并在上传前校验 ZIP 文件头。只动云备份，不换数据目录。",
-  "size": 8566439,
-  "sha256": "6250c6efb9c5465c39daff0b7ab6d8caa9237199982d9568301333b55606d076",
+  "notes": "3.0.4：修在线更新装完后页面无限刷新；电视台播放器新增换台按钮，可直接选频道不用退出；更新后同步本机版本清单，手机端顶栏与换台面板重排。只覆盖程序文件，data 全部保留。",
+  "size": 8570820,
+  "sha256": "aa4c313a9d049387f9e0b5b63dc742acf4665df03d9f382e524648648b74c35a",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.3/115-yingshiku-3.0.3.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.3/115-yingshiku-3.0.3.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.3/115-yingshiku-3.0.3.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.3.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.4/115-yingshiku-3.0.4.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.4/115-yingshiku-3.0.4.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.4/115-yingshiku-3.0.4.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.4.zip"
   ]
 }
