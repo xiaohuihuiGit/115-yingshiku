@@ -1,15 +1,15 @@
 {
-  "version": "3.0.2",
+  "version": "3.0.3",
   "channel": "stable",
   "minVersion": "",
-  "releasedAt": "2026-12-13",
-  "notes": "3.0.2：播放稳定性与 UI 收口。修 115 目录接口限流导致文件夹影片无法起播：新增按片名搜索 115、父目录 cid 精确匹配和 pickcode 缓存兜底，目录读取 8 秒硬截止；同文件夹多版本自动换源，没有转码流时原画 Range 兜底。同步修播放器加载按钮、1080P 标签、手机详情海报/全网找/找片空态/我的入口，以及资源站 502 登录提示。18 部抽样 18/18 可播，27 项测试和 healthcheck 17 项通过。",
-  "size": 8564214,
-  "sha256": "cd80d3a0b5854e02e9ff1900b3220c2c234e1790c9e59526b8528ee72520340b",
+  "releasedAt": "2026-12-14",
+  "notes": "3.0.3：修服务从 Git Bash 拉起时 GNU tar 把 F: 盘符当远程主机、导致 115 云备份每天失败；改用 Windows 自带 tar，并在上传前校验 ZIP 文件头。只动云备份，不换数据目录。",
+  "size": 8566439,
+  "sha256": "6250c6efb9c5465c39daff0b7ab6d8caa9237199982d9568301333b55606d076",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.2/115-yingshiku-3.0.2.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.2/115-yingshiku-3.0.2.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.2/115-yingshiku-3.0.2.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.2.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.3/115-yingshiku-3.0.3.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.3/115-yingshiku-3.0.3.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.3/115-yingshiku-3.0.3.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.3.zip"
   ]
 }
