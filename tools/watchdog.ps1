@@ -4,7 +4,8 @@
 $root = Split-Path -Parent $PSScriptRoot
 $logs = Join-Path $root 'data\logs'
 $wlog = Join-Path $logs 'watchdog.log'
-$node = 'node'
+$node = Join-Path $PSScriptRoot 'node.exe'
+if (-not (Test-Path -LiteralPath $node)) { $node = 'node' }
 $notifier = Join-Path $root 'tools\notify-mail.js'
 
 $createdNew = $false

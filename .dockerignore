@@ -1,0 +1,12 @@
+data/
+backups/
+node_modules/
+tools/node.exe
+tools/ffmpeg.exe
+tools/cloudflared.exe
+tools/pyenv/
+tools/115driver/115driver.exe
+*.bak
+*.bak-*
+*.log
+管理面板/

@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>115 影视库 3.0 预览</title>
+<style>
+  :root{
+    --bg:#080b11; --card:#111721; --card2:#0d131c; --line:rgba(255,255,255,.08);
+    --text:#eef3fb; --sub:#9aa7b8; --dim:#6e7b8c;
+    --blue:#4c8dff; --green:#32d583; --amber:#f5b544; --red:#ff6b6b; --violet:#9b8cff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%;background:radial-gradient(1200px 700px at 20% -10%,#17233a 0%,transparent 60%),radial-gradient(900px 600px at 100% 0%,#14261f 0%,transparent 55%),var(--bg);color:var(--text);font-family:"Microsoft YaHei","PingFang SC",system-ui,-apple-system,"Segoe UI",sans-serif}
+  body{padding:22px;max-width:1440px;margin:0 auto}
+  a{color:var(--blue);text-decoration:none}
+  button{font:inherit;cursor:pointer}
+  .top{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+  .brand{display:flex;gap:14px;align-items:center;min-width:260px}
+  .badge{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(145deg,#2f6bff,#7f5cff);font-weight:800;font-size:15px;box-shadow:0 12px 30px rgba(47,107,255,.32)}
+  h1{font-size:22px;margin:0 0 5px;letter-spacing:.2px}
+  .sub{margin:0;color:var(--sub);font-size:13px}
+  .actions{margin-left:auto;display:flex;gap:9px;flex-wrap:wrap}
+  .btn{border:1px solid var(--line);background:rgba(255,255,255,.045);color:var(--text);padding:9px 14px;border-radius:11px;font-size:13px;transition:.18s}
+  .btn:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.16)}
+  .btn.primary{background:linear-gradient(145deg,#2f6bff,#5b8dff);border-color:transparent;box-shadow:0 10px 24px rgba(47,107,255,.25)}
+  .btn:disabled{opacity:.5;cursor:wait}
+  .summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 16px}
+  .sum{border:1px solid var(--line);border-radius:14px;background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));padding:12px 14px}
+  .sum b{display:block;font-size:21px;letter-spacing:.2px}
+  .sum span{color:var(--sub);font-size:12px}
+  .grid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;align-items:start}
+  .card{border:1px solid var(--line);border-radius:18px;background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.012));padding:16px;box-shadow:0 18px 50px rgba(0,0,0,.18)}
+  .card h2{font-size:15px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+  .card h2 em{font-style:normal;font-size:11px;color:var(--dim);font-weight:400;margin-left:auto}
+  .card .desc{color:var(--sub);font-size:12px;line-height:1.6;margin:0 0 12px}
+  .span2{grid-column:1 / -1}
+  .rows{display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;gap:10px;align-items:flex-start;border-top:1px dashed var(--line);padding-top:9px}
+  .row:first-child{border-top:0;padding-top:0}
+  .k{width:92px;flex:0 0 92px;color:var(--sub);font-size:12px;padding-top:2px}
+  .v{flex:1;min-width:0;font-size:13px;line-height:1.55;word-break:break-all}
+  .v code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;color:#cfe0ff}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px;background:var(--dim)}
+  .ok{background:var(--green);box-shadow:0 0 10px rgba(50,213,131,.55)}
+  .warn{background:var(--amber);box-shadow:0 0 10px rgba(245,181,68,.45)}
+  .bad{background:var(--red);box-shadow:0 0 10px rgba(255,107,107,.45)}
+  .off{background:var(--dim)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .chip{border:1px solid var(--line);border-radius:999px;padding:3px 8px;font-size:11px;color:var(--sub);background:rgba(255,255,255,.03)}
+  .chip.on{color:#d9ffe9;border-color:rgba(50,213,131,.35);background:rgba(50,213,131,.1)}
+  .tip{border-left:2px solid var(--amber);padding:2px 0 2px 9px;color:#ffd89a;font-size:12px;line-height:1.6;margin-top:7px}
+  .big{display:flex;align-items:flex-end;gap:9px;margin:2px 0 8px}
+  .big b{font-size:34px;line-height:1;letter-spacing:-.5px}
+  .big span{color:var(--sub);font-size:12px;padding-bottom:3px}
+  .bar{height:8px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin:0 0 11px}
+  .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#2f6bff,#32d583);transition:width .5s}
+  .mini{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+  .mini div{border:1px solid var(--line);border-radius:11px;padding:8px 10px;background:rgba(255,255,255,.025)}
+  .mini b{display:block;font-size:15px}
+  .mini span{font-size:11px;color:var(--sub)}
+  table{width:100%;border-collapse:collapse;font-size:12px;table-layout:auto}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--dim);font-weight:500}
+  td{color:var(--sub);word-break:break-word;overflow-wrap:anywhere}
+  th:nth-child(1),td:nth-child(1){width:112px}
+  #backupRows td:first-child{white-space:nowrap}
+  th:nth-child(3),td:nth-child(3){width:120px;text-align:right}
+  th:nth-child(2),td:nth-child(2){word-break:break-all}
+  .miss{max-height:190px;overflow:auto;margin-top:8px}
+  .miss .m{border-top:1px dashed var(--line);padding:7px 0;font-size:12px;color:var(--sub)}
+  .miss .m b{color:var(--text);font-weight:500;display:block;font-size:12px}
+  .health{display:flex;flex-direction:column;gap:8px}
+  .hitem{display:flex;gap:10px;align-items:flex-start;border-top:1px dashed var(--line);padding-top:9px}
+  .hitem:first-child{border-top:0;padding-top:0}
+  .hmain{flex:1;min-width:0}
+  .hmain b{font-size:13px;display:block;margin-bottom:2px}
+  .hmain span{font-size:12px;color:var(--sub);line-height:1.5;display:block}
+  .hval{font-size:12px;color:var(--text);text-align:right;max-width:230px;line-height:1.45}
+  .pills{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:4px 9px;font-size:11px;color:var(--sub)}
+  .settings .row .v{font-size:12px}
+  .foot{color:var(--dim);font-size:11px;line-height:1.7;margin:16px 2px 0}
+  .err{border:1px solid rgba(255,107,107,.35);background:rgba(255,107,107,.08);color:#ffc9c9;border-radius:12px;padding:12px 14px;font-size:13px;margin-bottom:12px;display:none}
+  /* 3.0 功能页签 */
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px;border-bottom:1px solid var(--line);padding-bottom:10px}
+  .tab{border:1px solid transparent;background:transparent;color:var(--sub);padding:8px 13px;border-radius:10px;font-size:13px}
+  .tab:hover{color:var(--text);background:rgba(255,255,255,.04)}
+  .tab.on{color:#fff;background:linear-gradient(145deg,rgba(47,107,255,.28),rgba(127,92,255,.18));border-color:rgba(76,141,255,.35)}
+  .tabpane[hidden]{display:none}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+  .inp{flex:1;min-width:220px;background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:11px;color:var(--text);padding:10px 12px;font:inherit;font-size:13px;outline:none}
+  .inp:focus{border-color:rgba(76,141,255,.55);box-shadow:0 0 0 3px rgba(76,141,255,.12)}
+  .plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+  .pitem{border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.028);padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .pitem h3{font-size:13px;margin:0;line-height:1.45;word-break:break-all}
+  .pitem .meta{color:var(--sub);font-size:11px;line-height:1.5}
+  .pitem .ops{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
+  .pitem .ops .btn{padding:6px 9px;font-size:11px;border-radius:8px}
+  .pitem.private{border-color:rgba(155,140,255,.35);background:linear-gradient(180deg,rgba(155,140,255,.09),rgba(255,255,255,.015))}
+  .tagline{display:flex;gap:5px;flex-wrap:wrap}
+  .tag{font-size:10px;border:1px solid rgba(155,140,255,.4);color:#d9d3ff;background:rgba(155,140,255,.12);border-radius:999px;padding:2px 7px}
+  .tag.green{border-color:rgba(50,213,131,.35);color:#c9ffe4;background:rgba(50,213,131,.1)}
+  .tag.amber{border-color:rgba(245,181,68,.35);color:#ffe6b8;background:rgba(245,181,68,.1)}
+  .empty{border:1px dashed var(--line);border-radius:14px;padding:22px;text-align:center;color:var(--dim);font-size:12px}
+  .ai-empty{display:flex;flex-direction:column;align-items:center;gap:7px;padding:20px 18px}
+  .ai-empty b{color:var(--text);font-size:13px;font-weight:600}
+  .ai-empty span{color:var(--sub);font-size:12px;line-height:1.7}
+  .ai-empty em{color:var(--dim);font-size:11px;font-style:normal}
+  .sharebox{display:flex;flex-wrap:wrap;gap:6px}
+  .sharebox label{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:11px;color:var(--sub);cursor:pointer}
+  .sharebox input{accent-color:var(--blue)}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:900px){
+    body{padding:14px}
+    .grid{grid-template-columns:1fr}
+    .summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .span2{grid-column:auto}
+    .actions{margin-left:0;width:100%}
+    .hval{max-width:150px}
+    .split{grid-template-columns:1fr}
+  }
+  @media (max-width:480px){
+    h1{font-size:19px}
+    .badge{width:46px;height:46px;border-radius:14px}
+    .k{width:76px;flex-basis:76px}
+    .summary{gap:8px}
+    .sum b{font-size:18px}
+  }
+  /* 手机/平板不展示 TV 模式入口，TV 只给电脑大屏用 */
+  @media (max-width:900px), (pointer:coarse) and (max-width:1100px){
+    .tv-entry{display:none !important}
+  }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="brand">
+      <div class="badge">3.0</div>
+      <div>
+        <h1>115 影视库 3.0 预览</h1>
+        <p class="sub">远程访问医生 · 字幕全库 · 系统体检</p>
+      </div>
+    </div>
+    <div class="actions">
+      <a class="btn tv-entry" href="/tv.html" target="_blank">TV 模式</a>
+      <button class="btn" id="btnCheck">重新体检</button>
+      <button class="btn" id="btnIndex">重建字幕索引</button>
+      <button class="btn primary" id="btnCache">按上限清理缓存</button>
+      <a class="btn" href="/">回主界面</a>
+    </div>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-pane="overview">总览</button>
+    <button class="tab" data-pane="private">私人片库</button>
+    <button class="tab" data-pane="ai">AI 找片</button>
+    <button class="tab" data-pane="rec">为你推荐</button>
+    <button class="tab" data-pane="people">用户与备份</button>
+  </div>
+
+  <div class="err" id="err"></div>
+  <div class="tabpane" id="pane-overview">
+  <div class="summary" id="summary"></div>
+
+  <div class="grid">
+    <section class="card" id="remoteCard">
+      <h2><span class="dot ok"></span>远程访问医生 <em>手机连不上时先看这里</em></h2>
+      <p class="desc">把本机、局域网、Tailscale、公网隧道四条路分开列清楚；哪个断了，直接写原因。</p>
+      <div class="rows" id="remoteRows"></div>
+    </section>
+
+    <section class="card" id="subCard">
+      <h2><span class="dot ok"></span>字幕全库 <em>先整理，播放直接用</em></h2>
+      <p class="desc">只统计外挂/本地字幕（同目录 .srt/.ass、字幕目录、AI 成品）；内封 PGS/文本字幕在播放器里单独说明，不混进这个百分比。</p>
+      <div class="big"><b id="subPct">—</b><span>外挂字幕覆盖率</span></div>
+      <div class="bar"><i id="subBar" style="width:0%"></i></div>
+      <div class="mini">
+        <div><b id="subDone">—</b><span>已补 / 已有外挂字幕</span></div>
+        <div><b id="subMiss">—</b><span>缺外挂字幕</span></div>
+        <div><b id="subQueue">—</b><span>后台排队</span></div>
+        <div><b id="subAsr">—</b><span>AI 识别</span></div>
+      </div>
+      <div class="tip" id="subNote" style="display:none"></div>
+      <div id="subRoots"></div>
+    </section>
+
+    <section class="card span2" id="healthCard">
+      <h2><span class="dot ok"></span>系统体检 <em>只读检查，不重启服务</em></h2>
+      <p class="desc">服务、密码、网络、字幕、缓存、磁盘、内存、配置、字幕目录逐项过一遍；能安全自愈的只做缓存清理和索引重建。</p>
+      <div class="pills" id="healthPills"></div>
+      <div class="health" id="healthRows"></div>
+    </section>
+
+    <section class="card span2 settings" id="settingsCard">
+      <h2><span class="dot ok"></span>3.0 新增设置 <em>已接进设置页的「存储与缓存」</em></h2>
+      <p class="desc">字幕目录、字幕缓存、SRT 文件缓存、AI 识别临时缓存是这次新加的；原来的海报、日志上限和自动清理都保留。</p>
+      <div class="rows" id="settingsRows"></div>
+      <div class="tip" id="scopeTip">本轮是本地预览：没有提交 GitHub、没有重启 7788；预览模式不启动字幕守护、自动找字幕或 AI 识别，避免动线上 115 数据。验收通过后再按你的指令并入。</div>
+    </section>
+  </div>
+  </div><!-- /pane-overview -->
+
+  <div class="tabpane" id="pane-private" hidden>
+    <div class="split">
+      <section class="card">
+        <h2><span class="dot off"></span>私人片库 <em>只有超级管理员能管</em></h2>
+        <p class="desc">从影视库里挑一部设成私人。设了以后，公共影视库、搜索、日报、继续观看里都不会出现；只给 owner 自己看，或者勾选账号定向共享。普通 admin 没有这个权限。</p>
+        <div class="toolbar">
+          <input class="inp" id="privSearch" placeholder="搜片名，挑一部设成私人">
+          <button class="btn" id="privSearchBtn">搜索</button>
+        </div>
+        <div class="plist" id="privCandidates"><div class="empty">输入片名，从影视库里挑</div></div>
+      </section>
+      <section class="card">
+        <h2><span class="dot off"></span>已经设为私人 <em id="privStat">—</em></h2>
+        <p class="desc">取消私人后会回到公共影视库；重建保护清单用于文件夹子文件没读全时补 pc，防止知道地址绕过。</p>
+        <div class="tip" id="privNote" style="display:none"></div>
+        <div class="plist" id="privList"><div class="empty">正在读取…</div></div>
+      </section>
+    </div>
+    <section class="card" style="margin-top:14px">
+      <h2><span class="dot off"></span>共享规则 <em>只共享给选中账号</em></h2>
+      <p class="desc">共享只影响「能不能在列表、搜索、播放里看到」；不会把片子复制到别人账号，也不会改变 115 上的文件。普通成员和 admin 只要没被勾选，一律看不到。</p>
+      <div class="tip">owner 在公共影视库里也默认看不到私人条目，要在这里或「私人片库」筛选里看；这样家人拿 owner 手机看时不会误点。</div>
+    </section>
+  </div>
+
+  <div class="tabpane" id="pane-ai" hidden>
+    <section class="card">
+      <h2><span class="dot off"></span>AI 找片 <em>离线理解，不把记录传云端</em></h2>
+      <p class="desc">直接说人话：适合全家看的科幻片、周星驰的喜剧、2024 年以后的高分悬疑、下饭的动画。优先在本地影视库里找；库里没有再去网上找磁力。</p>
+      <div class="toolbar">
+        <input class="inp" id="aiQ" placeholder="比如：适合全家看的科幻片">
+        <button class="btn primary" id="aiGo">在库里找</button>
+        <button class="btn" id="aiWeb">也去网上找</button>
+      </div>
+      <div id="aiNote" class="tip" style="display:none"></div>
+      <div class="plist" id="aiList"><div class="empty ai-empty"><b>说一句你想看什么</b><span>比如「适合全家看的科幻片」「周星驰的喜剧」「2024 年后的高分悬疑」</span><em>优先在本地影视库里找，库里没有再去网上找。</em></div></div>
+    </section>
+  </div>
+
+  <div class="tabpane" id="pane-rec" hidden>
+    <section class="card">
+      <h2><span class="dot off"></span>为你推荐 <em>按当前账号的观看口味</em></h2>
+      <p class="desc">只拿当前账号自己的观看记录做排序；看过的往后放，没看过的优先。私人片库只对 owner 和被共享账号参与推荐。</p>
+      <div class="toolbar"><button class="btn primary" id="recGo">重新算一遍</button><span class="chip" id="recMeta"></span></div>
+      <div class="plist" id="recList"><div class="empty">点一下重新算</div></div>
+    </section>
+  </div>
+
+  <div class="tabpane" id="pane-people" hidden>
+    <div class="split">
+      <section class="card">
+        <h2><span class="dot off"></span>多用户 <em>owner / admin / member</em></h2>
+        <p class="desc">owner 是 owner.json 里那个人；admin 能管普通设置，但看不到 owner 没共享的私人片；member 只能看公共库和自己的记录。</p>
+        <div id="userRows"><div class="empty">正在读取…</div></div>
+      </section>
+      <section class="card">
+        <h2><span class="dot off"></span>备份与恢复 <em>快照自动带私人片库</em></h2>
+        <p class="desc">整包快照包含台账、收藏、追更、每日推荐、观看记录、私人片库；账号密码和 115 登录态不跟着回滚。恢复前会自动留一份当前安全快照。</p>
+        <div class="toolbar"><button class="btn primary" id="backupGo">立即创建快照</button><span class="chip" id="backupMeta"></span></div>
+        <div class="tip" id="backupNote" style="display:none"></div>
+        <div id="backupRows"><div class="empty">正在读取…</div></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="foot" id="foot">正在读取…</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmt = (b) => {
+    b = Number(b) || 0;
+    if (b < 1024) return b + ' B';
+    if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+    if (b < 1073741824) return (b / 1048576).toFixed(1) + ' MB';
+    return (b / 1073741824).toFixed(2) + ' GB';
+  };
+  const dot = (s) => '<span class="dot ' + esc(s || 'off') + '"></span>';
+  const stateText = { ok: '正常', warn: '注意', bad: '异常', off: '未开' };
+  let last = null;
+
+  async function get(url, opt) {
+    const r = await fetch(url, Object.assign({ credentials: 'include', headers: { 'Accept': 'application/json' } }, opt || {}));
+    const txt = await r.text();
+    let j = null;
+    try { j = JSON.parse(txt); } catch (e) { throw new Error('接口返回的不是 JSON（HTTP ' + r.status + '）'); }
+    if (!r.ok) throw new Error((j && j.msg) || ('HTTP ' + r.status));
+    if (j && j.ok === false) throw new Error(j.msg || '接口返回失败');
+    return j;
+  }
+
+  function showErr(msg) {
+    const e = $('err');
+    e.textContent = msg || '';
+    e.style.display = msg ? 'block' : 'none';
+  }
+
+  function paintSummary(d) {
+    const h = d.health && d.health.summary || {};
+    const s = d.storage || {};
+    const sub = d.subtitle || {};
+    const capMB = Number((d.settings && d.settings.cacheCapMB) || 1024);
+    const subWarn = !sub || sub.percent == null || sub.missing;
+    $('summary').innerHTML = [
+      ['远程入口', (remoteTunnelText(d)), (d.remote && d.remote.tunnel && d.remote.tunnel.alive ? 'ok' : 'warn')],
+      ['字幕覆盖', (sub.percent == null ? '未扫全库' : sub.percent + '%'), subWarn ? 'warn' : 'ok'],
+      ['体检', (h.bad ? h.bad + ' 项异常' : (h.warn ? h.warn + ' 项注意' : '全部正常')), h.bad ? 'bad' : (h.warn ? 'warn' : 'ok')],
+      ['本机缓存', fmt(s.cacheBytes), ((s.cacheBytes || 0) > capMB * 1048576 ? 'warn' : 'ok')],
+    ].map(([k, v, st]) => `<div class="sum"><b>${dot(st)}${esc(v)}</b><span>${esc(k)}</span></div>`).join('');
+  }
+  function remoteTunnelText(d) {
+    const t = d.remote && d.remote.tunnel;
+    if (!t) return '未检测';
+    if (t.alive) return '隧道在线';
+    return t.url ? '隧道断了' : '仅内网/Tailscale';
+  }
+
+  function paintRemote(d) {
+    const r = d.remote || {};
+    const rows = [];
+    rows.push(`<div class="row"><div class="k">本机</div><div class="v">${dot('ok')}<a href="${esc(r.local)}" target="_blank">${esc(r.local)}</a><div class="chip">这台电脑直接开，不用密码</div></div></div>`);
+    if ((r.lan || []).length) {
+      rows.push(`<div class="row"><div class="k">局域网</div><div class="v">${r.lan.map((x) => `${dot('ok')}<a href="${esc(x.url)}" target="_blank">${esc(x.url)}</a> <span class="chip">${esc(x.iface)}</span>`).join('<br>')}<div class="chip">手机连同一个 Wi-Fi 用这个</div></div></div>`);
+    } else {
+      rows.push(`<div class="row"><div class="k">局域网</div><div class="v">${dot('warn')}没有局域网 IPv4</div></div>`);
+    }
+    if (r.tailscale) {
+      const peers = r.tailscale.peers || [];
+      const online = peers.filter((p) => p.online).length;
+      const self = (r.tailscale.self || [])[0] || '';
+      const port = r.port || 7788;
+      rows.push(`<div class="row"><div class="k">Tailscale</div><div class="v">${dot(online ? 'ok' : 'warn')}${self ? `<code>${esc(self)}:${port}</code>` : '已登录'}<div class="chips"><span class="chip ${online ? 'on' : ''}">${online}/${peers.length} 台在线</span>${peers.map((p) => `<span class="chip ${p.online ? 'on' : ''}">${esc(p.name || p.ip)} · ${p.online ? '在线' : '离线'}</span>`).join('')}</div><div class="chip">手机用移动数据时走这个，前提是 Tailscale 开着</div></div></div>`);
+    } else {
+      rows.push(`<div class="row"><div class="k">Tailscale</div><div class="v">${dot('warn')}没读到状态：没装、没登录或 CLI 不在默认路径</div></div>`);
+    }
+    const tunChip = r.tunnel && r.tunnel.alive ? 'cloudflared 进程在线' : (r.tunnel && r.tunnel.url ? '域名在，进程没连上' : '只影响移动数据访问');
+    rows.push(`<div class="row"><div class="k">公网隧道</div><div class="v">${dot(r.tunnel && r.tunnel.alive ? 'ok' : (r.tunnel && r.tunnel.url ? 'bad' : 'off'))}${r.tunnel && r.tunnel.url ? `<a href="${esc(r.tunnel.url)}" target="_blank">${esc(r.tunnel.url)}</a>` : '没配固定域名'}<div class="chip">${tunChip}</div>${r.preview && r.tunnel && r.tunnel.url ? `<div class="chip">这个域名仍指向线上 7788，不是预览 ${r.port}；预览请用局域网或 Tailscale 地址</div>` : ''}</div></div>`);
+    rows.push(`<div class="row"><div class="k">访问密码</div><div class="v">${dot(r.access && r.access.passSet ? 'ok' : 'warn')}${r.access && r.access.passSet ? '已开启' : '未开启'}<div class="chip">${r.access && r.access.passSet ? '非本机访问需要密码' : '建议在设置页打开'}</div></div></div>`);
+    if ((r.tips || []).length) rows.push(`<div class="row"><div class="k">诊断</div><div class="v">${r.tips.map((t) => `<div class="tip">${esc(t)}</div>`).join('')}</div></div>`);
+    $('remoteRows').innerHTML = rows.join('');
+  }
+
+  function paintSub(d) {
+    const s = d.subtitle || {};
+    const st = d.storage || {};
+    $('subPct').textContent = (s.percent == null ? '未扫全库' : s.percent + '%');
+    $('subBar').style.width = Math.max(0, Math.min(100, Number(s.percent) || 0)) + '%';
+    $('subDone').textContent = s.done == null ? '—' : s.done;
+    $('subMiss').textContent = s.missing == null ? '—' : (s.capped ? s.missing + '+' : s.missing);
+    $('subQueue').textContent = s.guard ? s.guard.queued : '—';
+    $('subAsr').textContent = s.asr ? (s.asr.running ? '跑着' : (s.asr.done || 0) + ' 集') : '—';
+    const note = $('subNote');
+    const bits = [];
+    if (s.capped) bits.push('缺集清单已经到单次 300 集上限，后面还有没列完的；这个百分比先不算全库。');
+    else if (!s.scanned) bits.push('全库缺外挂字幕清单还没扫完，这个百分比先不算数；后台队列 ' + ((s.guard && s.guard.queued) || 0) + ' 集。');
+    else if (s.missing) bits.push('还有 ' + s.missing + ' 集缺外挂字幕，后台会按队列补。');
+    if (s.guard && s.guard.paused) bits.push('队列现在暂停中，后台会自动重试；已经补好的集不受影响。');
+    note.textContent = bits.join(' ');
+    if (s.guard && s.guard.paused) note.innerHTML = `${esc(bits.join(' '))}<button class="btn" data-act="subtitle-resume" style="margin-top:8px">恢复字幕队列</button>`;
+    note.style.display = (bits.length || (s.guard && s.guard.paused)) ? 'block' : 'none';
+    const roots = s.localRoots || [];
+    $('subRoots').innerHTML = `<table><thead><tr><th>来源</th><th>目录</th><th>文件</th></tr></thead><tbody>${roots.map((x) => `<tr><td>${dot(x.exists ? 'ok' : 'warn')}${esc(x.label)}</td><td title="${esc(x.dir)}">${esc(x.display || x.dir)}</td><td>${x.files || 0} 个 · ${fmt(x.bytes)}</td></tr>`).join('')}</tbody></table>`;
+    const miss = (s.missingItems || []).slice(0, 12);
+    if (miss.length) {
+      $('subRoots').innerHTML += `<div class="miss"><div class="chip">缺字幕前 12 条</div>${miss.map((x) => `<div class="m"><b>${esc(x.title || x.name || '')}</b>${esc(x.name || '')}</div>`).join('')}</div>`;
+    }
+  }
+
+  function paintHealth(d) {
+    const h = d.health || {};
+    const sum = h.summary || {};
+    $('healthPills').innerHTML = [['ok', '正常'], ['warn', '注意'], ['bad', '异常'], ['off', '未开']].map(([k, n]) => `<span class="pill">${dot(k)}${n} ${sum[k] || 0}</span>`).join('');
+    $('healthRows').innerHTML = (h.items || []).map((x) => {
+      const action = x.action === '按上限清理' ? '<button class="btn" data-act="cache">按上限清理</button>' : (x.action ? `<span class="chip">${esc(x.action)}</span>` : '');
+      return `<div class="hitem">${dot(x.state)}<div class="hmain"><b>${esc(x.label)}</b><span>${esc(x.detail || '')}</span></div><div class="hval">${esc(x.value || '')}<div>${action}</div></div></div>`;
+    }).join('');
+  }
+
+  function paintSettings(d) {
+    const s = d.settings || {};
+    const st = d.storage || {};
+    const rows = [
+      ['字幕目录', s.subtitleDirDisplay || s.subtitleDir || '—', `${st.subtitleDirFiles || 0} 个文件 · ${fmt(st.subtitleDirBytes)}`],
+      ['字幕缓存上限', (s.subtitleCacheCapMB || 0) + ' MB', `当前 ${fmt(st.subtitleBytes)}`],
+      ['SRT 文件缓存上限', (s.srtCacheCapMB || 0) + ' MB', `当前 ${fmt(st.srtBytes)}`],
+      ['AI 识别临时缓存', (s.asrCapMB || 0) + ' MB', `当前 ${fmt(st.asrTempBytes)}`],
+      ['本机缓存总上限', (s.cacheCapMB || 0) + ' MB', `当前 data/cache ${fmt(st.cacheBytes)}`],
+      ['自动清理', s.autoTrim ? '开' : '关', '超过上限清最旧缓存'],
+    ];
+    $('settingsRows').innerHTML = rows.map(([k, v, x]) => `<div class="row"><div class="k">${esc(k)}</div><div class="v">${esc(v)}<div class="chip">${esc(x)}</div></div></div>`).join('');
+  }
+
+  function paint(d) {
+    last = d;
+    showErr('');
+    paintSummary(d);
+    paintRemote(d);
+    paintSub(d);
+    paintHealth(d);
+    paintSettings(d);
+    $('foot').textContent = `3.0 预览 v${d.version || ''} · Node ${d.node || ''} · 已运行 ${Math.floor((d.uptime || 0) / 60)} 分钟 · 体检时间 ${new Date(d.at || Date.now()).toLocaleString('zh-CN')} · 本页只读，清理、重建索引和恢复队列需要你点按钮`;
+  }
+
+  async function load() {
+    showErr('');
+    try { paint(await get('/api/v3/overview')); }
+    catch (e) { showErr('读不到 3.0 预览数据：' + e.message + '（如果是密码页，先回主界面登录）'); }
+  }
+
+  async function post(action) {
+    showErr('');
+    try {
+      const r = await get('/api/v3/selfcheck', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ action }) });
+      if (action === 'check') { paint(r); return; }
+      await load();
+      alert(r.msg || '完成');
+    } catch (e) { showErr((e && e.message) || '操作失败'); }
+  }
+
+  $('btnCheck').onclick = () => post('check');
+  $('btnCache').onclick = () => { if (confirm('按设置里的上限清理最旧缓存？不会动台账、收藏和 115 上的片子。')) post('cache'); };
+  $('btnIndex').onclick = () => post('subtitle-index');
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!b) return;
+    if (b.dataset.act === 'cache') { if (confirm('按设置里的上限清理最旧缓存？')) post('cache'); }
+    if (b.dataset.act === 'subtitle-resume') { if (confirm('恢复字幕队列？只清暂停标记，不重启服务。')) post('subtitle-resume'); }
+  });
+  load();
+})();
+
+/* ---------------- 3.0 新功能：私人片库 / AI 找片 / 推荐 / 多用户 / 备份 ---------------- */
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmt = (b) => {
+    b = Number(b) || 0;
+    if (b < 1024) return b + ' B';
+    if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+    if (b < 1073741824) return (b / 1048576).toFixed(1) + ' MB';
+    return (b / 1073741824).toFixed(2) + ' GB';
+  };
+  let LIB = null;
+  let USERS = [];
+  let PRIV = false;
+
+  async function api(url, opt) {
+    const r = await fetch(url, Object.assign({ credentials: 'include', headers: { 'Accept': 'application/json' } }, opt || {}));
+    const txt = await r.text();
+    let j = null;
+    try { j = JSON.parse(txt); } catch (e) { throw new Error('接口返回的不是 JSON（HTTP ' + r.status + '）'); }
+    if (!r.ok) throw new Error((j && j.msg) || ('HTTP ' + r.status));
+    if (j && j.ok === false) throw new Error(j.msg || '接口返回失败');
+    return j;
+  }
+  const post = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  function note(id, msg, bad) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = msg || '';
+    el.style.display = msg ? 'block' : 'none';
+    el.style.borderLeftColor = bad ? 'var(--red)' : 'var(--amber)';
+    el.style.color = bad ? '#ffc9c9' : '#ffd89a';
+  }
+
+  // 页签
+  document.querySelectorAll('#tabs .tab').forEach((b) => {
+    b.onclick = () => {
+      document.querySelectorAll('#tabs .tab').forEach((x) => x.classList.toggle('on', x === b));
+      document.querySelectorAll('.tabpane').forEach((p) => { p.hidden = p.id !== 'pane-' + b.dataset.pane; });
+      if (b.dataset.pane === 'private') loadPrivate();
+      if (b.dataset.pane === 'people') loadPeople();
+      if (b.dataset.pane === 'rec') loadRec();
+    };
+  });
+  function goHash() {
+    const k = String(location.hash || '').replace(/^#/, '');
+    const b = k && document.querySelector(`#tabs .tab[data-pane="${k}"]`);
+    if (b && !b.hidden) b.click();
+  }
+  async function loadPriv() {
+    try {
+      const p = await api('/api/progress');
+      PRIV = !!p.priv;
+    } catch (e) { PRIV = false; }
+    document.querySelectorAll('#tabs .tab[data-pane="private"],#tabs .tab[data-pane="people"]')
+      .forEach((b) => { b.hidden = !PRIV; });
+  }
+  window.addEventListener('hashchange', goHash);
+  setTimeout(async () => { await loadPriv(); goHash(); }, 0);
+
+  async function loadLib() {
+    if (LIB) return LIB;
+    const r = await api('/api/library/live');
+    LIB = (r.items || []).filter((x) => x && x.name && !/\.(srt|ass|nfo|jpg|png)$/i.test(x.name));
+    return LIB;
+  }
+
+  function itemCard(x, ops, extra, bottom) {
+    const tags = [];
+    if (x.private) tags.push('<span class="tag">私人</span>');
+    if (x.privateShared) tags.push('<span class="tag green">已共享</span>');
+    if (x.isDir) tags.push('<span class="tag amber">文件夹</span>');
+    return `<div class="pitem ${x.private ? 'private' : ''}" data-id="${esc(x.id)}">
+      <h3>${esc(x.name)}</h3>
+      <div class="meta">${esc(x.dir || '影视库')}${x.year ? ' · ' + esc(x.year) : ''}${x.rate ? ' · 豆瓣 ' + esc(x.rate) : ''}</div>
+      <div class="tagline">${tags.join('')}${extra || ''}</div>
+      ${bottom || ''}
+      <div class="ops">${ops || ''}</div>
+    </div>`;
+  }
+
+  // ---------- 私人片库 ----------
+  async function loadPrivate() {
+    try {
+      const d = await api('/api/v3/private/list');
+      USERS = d.users || [];
+      $('privStat').textContent = `${d.count || 0} 条 · 共享 ${d.sharedCount || 0} 条 · 保护 ${d.protectedPcs || 0} 个文件`;
+      const list = d.items || [];
+      $('privList').innerHTML = list.length ? list.map((x) => {
+        const shares = USERS.map((u) => `<label><input type="checkbox" data-uid="${esc(u.id)}" ${((x.shareTo || []).map(String).includes(String(u.id))) ? 'checked' : ''}>${esc(u.name)}${u.role === 'admin' ? '（管理员）' : ''}</label>`).join('');
+        return itemCard(x,
+          `<button class="btn" data-priv-share="${esc(x.id)}">保存共享</button>
+           <button class="btn" data-priv-rebuild="${esc(x.id)}">重建保护清单</button>
+           <button class="btn" data-priv-del="${esc(x.id)}">取消私人</button>`,
+          (x.crawlError ? `<span class="tag amber" title="${esc(x.crawlError)}">子文件未读全</span>` : ''),
+          `<div class="sharebox">${shares || '<span class="meta">还没有其他可用账号</span>'}</div>`
+        );
+      }).join('') : '<div class="empty">还没有私人片。左边搜一部，设成私人试试。</div>';
+    } catch (e) {
+      $('privStat').textContent = '不可用';
+      $('privList').innerHTML = `<div class="empty">${esc(e.message)}<br>普通管理员和成员没有私人片库权限。</div>`;
+    }
+    return searchPrivate(false);
+  }
+
+  async function searchPrivate(show) {
+    const q = String($('privSearch').value || '').trim().toLowerCase();
+    if (!show && !q) { $('privCandidates').innerHTML = '<div class="empty">输入片名，从影视库里挑</div>'; return; }
+    try {
+      const lib = await loadLib();
+      const rows = lib.filter((x) => !x.private && (!q || String(x.name).toLowerCase().includes(q))).slice(0, 30);
+      $('privCandidates').innerHTML = rows.length ? rows.map((x) => itemCard(x,
+        `<button class="btn primary" data-priv-add="${esc(x.id)}">设为私人</button>`,
+        `<span class="tag amber">公共库</span>`
+      )).join('') : '<div class="empty">没搜到，换个片名试试</div>';
+    } catch (e) {
+      $('privCandidates').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    }
+  }
+
+  $('privSearchBtn').onclick = () => searchPrivate(true);
+  $('privSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchPrivate(true); });
+
+  document.addEventListener('click', async (e) => {
+    const t = e.target && e.target.closest ? e.target.closest('[data-priv-add],[data-priv-del],[data-priv-rebuild],[data-priv-share]') : null;
+    if (!t) return;
+    const d = t.dataset;
+    try {
+      if (d.privAdd) {
+        t.disabled = true; t.textContent = '正在读文件夹…';
+        const r = await post('/api/v3/private/add', { id: d.privAdd });
+        note('privNote', r.msg);
+        await loadPrivate();
+        return;
+      }
+      if (d.privDel) {
+        if (!confirm('取消私人后，这条会重新出现在家人的公共影视库里。确定？')) return;
+        const r = await post('/api/v3/private/remove', { id: d.privDel });
+        note('privNote', r.msg);
+        await loadPrivate();
+        return;
+      }
+      if (d.privRebuild) {
+        t.disabled = true; t.textContent = '重建中…';
+        const r = await post('/api/v3/private/rebuild', { id: d.privRebuild });
+        note('privNote', r.msg, !!r.item && !!r.item.crawlError);
+        await loadPrivate();
+        return;
+      }
+      if (d.privShare) {
+        const card = t.closest('.pitem');
+        const uids = [...card.querySelectorAll('input[data-uid]:checked')].map((x) => x.dataset.uid);
+        const r = await post('/api/v3/private/share', { id: d.privShare, uids });
+        note('privNote', r.msg);
+        await loadPrivate();
+      }
+    } catch (err) {
+      note('privNote', err.message, true);
+      t.disabled = false;
+    }
+  });
+
+  // ---------- AI 找片 ----------
+  async function runAI(web) {
+    const q = String($('aiQ').value || '').trim();
+    if (!q) { note('aiNote', '先说你今天想看什么', true); return; }
+    $('aiList').innerHTML = '<div class="empty">正在理解你的说法…</div>';
+    note('aiNote', '');
+    try {
+      const d = await post('/api/v3/ai-find', { q, web: !!web });
+      const tags = [];
+      if (d.intent) {
+        if (d.intent.types.length) tags.push('类型：' + d.intent.types.join('、'));
+        if (d.intent.regions.length) tags.push('地区：' + d.intent.regions.join('、'));
+        if (d.intent.moods.length) tags.push('感觉：' + d.intent.moods.join('、'));
+        if (d.intent.ratingMin) tags.push(d.intent.ratingMin + ' 分以上');
+        if (d.intent.yearMin) tags.push(d.intent.yearMin + ' 年以后');
+      }
+      note('aiNote', (d.msg || '') + (tags.length ? '（我理解成：' + tags.join(' · ') + '）' : ''));
+      const html = [];
+      for (const x of (d.items || [])) {
+        html.push(itemCard(x,
+          `<a class="btn" href="/?q=${encodeURIComponent(x.name)}" target="_blank">去主界面看</a>`,
+          `<span class="tag green">${esc(x.reason || '')}</span>`));
+      }
+      for (const x of (d.web || [])) {
+        html.push(`<div class="pitem"><h3>${esc(x.title || '')}</h3><div class="meta">${esc(x.quality || '')} ${esc(x.sizeText || '')}</div><div class="ops">${x.magnet ? `<a class="btn" href="${esc(x.magnet)}">复制/打开磁力</a>` : ''}<span class="tag amber">网上资源</span></div></div>`);
+      }
+      $('aiList').innerHTML = html.length ? html.join('') : '<div class="empty">库里没有特别贴的。试试“也去网上找”，或者换个说法。</div>';
+    } catch (e) {
+      $('aiList').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+      note('aiNote', e.message, true);
+    }
+  }
+  $('aiGo').onclick = () => runAI(false);
+  $('aiWeb').onclick = () => runAI(true);
+  $('aiQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') runAI(false); });
+
+  // ---------- 为你推荐 ----------
+  async function loadRec() {
+    $('recList').innerHTML = '<div class="empty">正在按你的口味算…</div>';
+    try {
+      const d = await api('/api/v3/recommend');
+      $('recMeta').textContent = (d.name ? d.name + ' · ' : '') + '看过 ' + (d.watchedCount || 0) + ' 部';
+      $('recList').innerHTML = (d.items || []).length ? d.items.map((x) => itemCard(x,
+        `<a class="btn" href="/?q=${encodeURIComponent(x.name)}" target="_blank">去主界面看</a>`,
+        `<span class="tag green">${esc(x.reason || '')}</span>${x.watched ? '<span class="tag amber">看过</span>' : ''}`
+      )).join('') : '<div class="empty">库里还没有能推荐的条目</div>';
+    } catch (e) {
+      $('recList').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    }
+  }
+  $('recGo').onclick = loadRec;
+
+  // ---------- 多用户 / 备份 ----------
+  async function loadPeople() {
+    try {
+      const u = await api('/api/v3/users');
+      $('userRows').innerHTML = `<table><thead><tr><th>账号</th><th>角色</th><th>看过</th></tr></thead><tbody>${(u.users || []).map((x) => `<tr><td><b>${esc(x.name)}</b>${x.owner ? ' <span class="tag green">owner</span>' : ''}<div class="meta">${esc(x.phone || '')}</div></td><td>${esc(x.role)}</td><td>${x.watched || 0} 部${(x.dirs || []).length ? '<div class="meta">' + esc(x.dirs.join(' / ')) + '</div>' : ''}</td></tr>`).join('')}</tbody></table><div class="tip">${esc(u.note || '')}</div>`;
+    } catch (e) {
+      $('userRows').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    }
+    try {
+      const b = await api('/api/v3/backup');
+      $('backupMeta').textContent = `${b.stats.count || 0} 个快照 · ${b.stats.bytesText || ''}`;
+      $('backupRows').innerHTML = `<div class="tip">${esc(b.note || '')}<br>私人片库文件：${b.privateFile && b.privateFile.exists ? ('已存在 · ' + fmt(b.privateFile.bytes)) : '还没有（设了私人片才会生成）'}</div>` +
+        `<table><thead><tr><th>快照</th><th>大小</th><th>操作</th></tr></thead><tbody>${(b.snapshots || []).length ? b.snapshots.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.bytesText)}</td><td><button class="btn" data-restore="${esc(x.name)}">恢复</button></td></tr>`).join('') : '<tr><td colspan="3">还没有快照</td></tr>'}</tbody></table>`;
+    } catch (e) {
+      $('backupRows').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    }
+  }
+  $('backupGo').onclick = async () => {
+    $('backupGo').disabled = true;
+    try {
+      const r = await post('/api/v3/backup/action', { action: 'create' });
+      note('backupNote', r.msg);
+      await loadPeople();
+    } catch (e) { note('backupNote', e.message, true); }
+    $('backupGo').disabled = false;
+  };
+  document.addEventListener('click', async (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-restore]') : null;
+    if (!b) return;
+    if (!confirm('恢复到快照 ' + b.dataset.restore + '？会覆盖台账、收藏、每日推荐、观看记录和私人片库；账号密码和 115 登录态不动。恢复前会自动留一份当前快照。')) return;
+    b.disabled = true;
+    try {
+      const r = await post('/api/v3/backup/action', { action: 'restore', name: b.dataset.restore });
+      note('backupNote', r.msg);
+      await loadPeople();
+    } catch (err) { note('backupNote', err.message, true); b.disabled = false; }
+  });
+})();
+</script>
+</body>
+</html>
+
+

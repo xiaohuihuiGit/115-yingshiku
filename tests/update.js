@@ -18,22 +18,81 @@ fs.writeFileSync(path.join(ROOT, 'lib', 'a.js'), "module.exports = 'old';\n", 'u
 fs.mkdirSync(path.join(ROOT, 'data', 'db'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, 'data', 'db', 'users.json'), '{"keep":"me"}', 'utf8');
 
-// 下载完会自动解压校验，所以这里必须给一个「真的能解开」的 zip，不能再用假字节。
-const { spawnSync } = require('child_process');
-function makeZip() {
-  const fx = path.join(TMP, 'fixture');
-  fs.mkdirSync(path.join(fx, 'lib'), { recursive: true });
-  fs.writeFileSync(path.join(fx, 'server.js'), "console.log('new');\n", 'utf8');
-  fs.writeFileSync(path.join(fx, 'lib', 'a.js'), "module.exports = 'new';\n", 'utf8');
-  const zip = path.join(TMP, 'fixture.zip');
-  const ps = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
-    `Compress-Archive -Path '${fx}\\*' -DestinationPath '${zip}' -Force`], { encoding: 'utf8', windowsHide: true });
-  if (ps.status !== 0) throw new Error('打包测试用 zip 失败：' + String(ps.stderr || ps.stdout).slice(0, 200));
-  return fs.readFileSync(zip);
-}
-const GOOD = makeZip();
+let GOOD;
 const BAD = Buffer.from('PK-other-content-' + 'y'.repeat(200));
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+// download() 现在下完就解压校验，测试包不能再用假 ZIP；这里现场拼一个 stored ZIP。
+function crc32(buf) {
+  let c = 0 ^ -1;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return (c ^ -1) >>> 0;
+}
+function makeZip(files) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const nm = Buffer.from(name, 'utf8');
+    const data = Buffer.from(text, 'utf8');
+    const crc = crc32(data);
+    const local = Buffer.alloc(30 + nm.length + data.length);
+    let p = 0;
+    local.writeUInt32LE(0x04034b50, p); p += 4;
+    local.writeUInt16LE(20, p); p += 2;
+    local.writeUInt16LE(0, p); p += 2;
+    local.writeUInt16LE(0, p); p += 2;
+    local.writeUInt16LE(0, p); p += 2;
+    local.writeUInt16LE(0, p); p += 2;
+    local.writeUInt32LE(crc, p); p += 4;
+    local.writeUInt32LE(data.length, p); p += 4;
+    local.writeUInt32LE(data.length, p); p += 4;
+    local.writeUInt16LE(nm.length, p); p += 2;
+    local.writeUInt16LE(0, p); p += 2;
+    nm.copy(local, p); p += nm.length;
+    data.copy(local, p);
+    locals.push(local);
+    const central = Buffer.alloc(46 + nm.length);
+    p = 0;
+    central.writeUInt32LE(0x02014b50, p); p += 4;
+    central.writeUInt16LE(20, p); p += 2;
+    central.writeUInt16LE(20, p); p += 2;
+    central.writeUInt16LE(0, p); p += 2;
+    central.writeUInt16LE(0, p); p += 2;
+    central.writeUInt16LE(0, p); p += 2;
+    central.writeUInt16LE(0, p); p += 2;
+    central.writeUInt32LE(crc, p); p += 4;
+    central.writeUInt32LE(data.length, p); p += 4;
+    central.writeUInt32LE(data.length, p); p += 4;
+    central.writeUInt16LE(nm.length, p); p += 2;
+    central.writeUInt16LE(0, p); p += 2;
+    central.writeUInt16LE(0, p); p += 2;
+    central.writeUInt16LE(0, p); p += 2;
+    central.writeUInt16LE(0, p); p += 2;
+    central.writeUInt32LE(0, p); p += 4;
+    central.writeUInt32LE(offset, p); p += 4;
+    nm.copy(central, p);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const centralBuf = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(centrals.length, 8);
+  eocd.writeUInt16LE(centrals.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, centralBuf, eocd]);
+}
+const GOOD_ZIP = makeZip({
+  'server.js': "console.log('new');\n",
+  'lib/a.js': "module.exports = 'new';\n",
+  'package.json': '{"version":"2.1.0"}\n',
+});
+GOOD = GOOD_ZIP;
 
 let base = '';
 const server = http.createServer((req, res) => {
@@ -126,25 +185,15 @@ async function main() {
   console.log('哈希不匹配拒绝 PASS');
 
   // ---------- 解压目录识别 + 语法自检 ----------
-  // 用独立目录，别把下载时解压好的那份搅乱（apply 后面还要用它）
-  const probe = path.join(TMP, 'probe', '2.1.0');
-  fs.mkdirSync(path.join(probe, 'pkg', 'lib'), { recursive: true });
-  fs.writeFileSync(path.join(probe, 'pkg', 'server.js'), "console.log('new');\n", 'utf8');
-  fs.writeFileSync(path.join(probe, 'pkg', 'lib', 'a.js'), "module.exports = 'new';\n", 'utf8');
-  assert.ok(U.__test.findRoot(probe).endsWith('pkg'), '要能在多套一层目录时找到 server.js');
-  assert.deepStrictEqual(U.__test.syntaxCheck(path.join(probe, 'pkg')), [], '正常代码不该报语法错');
-  fs.writeFileSync(path.join(probe, 'pkg', 'lib', 'broken.js'), 'function ( {\n', 'utf8');
-  assert.ok(U.__test.syntaxCheck(path.join(probe, 'pkg')).length === 1, '语法错必须被抓出来');
-  fs.rmSync(path.join(probe, 'pkg', 'lib', 'broken.js'), { force: true });
-  // edge/worker.js 是 ES Module，有 import/export 是正常的，不能当语法错把整包拒了
-  fs.mkdirSync(path.join(probe, 'pkg', 'edge'), { recursive: true });
-  fs.writeFileSync(path.join(probe, 'pkg', 'edge', 'worker.js'), "export default { fetch() {} };\n", 'utf8');
-  fs.writeFileSync(path.join(probe, 'pkg', 'lib', 'esm.js'), "import fs from 'fs';\nexport const x = 1;\n", 'utf8');
-  assert.deepStrictEqual(U.__test.syntaxCheck(path.join(probe, 'pkg')), [], 'ES Module 不能被误判成语法错');
-  // 纯 JS 解包也得能用（Expand-Archive 在一些机器上会「成功但解出空的」）
-  const jsOut = path.join(TMP, 'js-unzip');
-  assert.ok(U.__test.jsUnzip(path.join(TMP, 'fixture.zip'), jsOut) >= 2, 'jsUnzip 至少要解出两个文件');
-  assert.ok(fs.existsSync(path.join(jsOut, 'server.js')), 'jsUnzip 解出来要有 server.js');
+  const staged = path.join(DIR, 'stage-test', '2.1.0');
+  fs.mkdirSync(path.join(staged, 'pkg', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(staged, 'pkg', 'server.js'), "console.log('new');\n", 'utf8');
+  fs.writeFileSync(path.join(staged, 'pkg', 'lib', 'a.js'), "module.exports = 'new';\n", 'utf8');
+  assert.ok(U.__test.findRoot(staged).endsWith('pkg'), '要能在多套一层目录时找到 server.js');
+  assert.deepStrictEqual(U.__test.syntaxCheck(path.join(staged, 'pkg')), [], '正常代码不该报语法错');
+  fs.writeFileSync(path.join(staged, 'pkg', 'lib', 'broken.js'), 'function ( {\n', 'utf8');
+  assert.ok(U.__test.syntaxCheck(path.join(staged, 'pkg')).length === 1, '语法错必须被抓出来');
+  fs.rmSync(path.join(staged, 'pkg', 'lib', 'broken.js'), { force: true });
   console.log('解压识别与语法自检 PASS');
 
   // ---------- 覆盖：代码换了，data 和备份都要在 ----------

@@ -71,7 +71,7 @@ async function getRetry(url, timeout = 30000, attempts = 3) {
     const cf = path.join(tlsDir, 'fullchain.pem');
     const kf = path.join(tlsDir, 'privkey.pem');
     if (!fs.existsSync(cf) || !fs.existsSync(kf)) {
-      bad('HTTPS 端口', '没有证书（跑 tools\make-cert.ps1 生成，重启后生效）');
+      bad('HTTPS 端口', '没有证书（跑 tools/make-cert.ps1 生成，重启后生效）');
     } else {
       const hsPort = Number(process.env.HTTPS_PORT || 7789);
       const code = await new Promise((resolve, reject) => {

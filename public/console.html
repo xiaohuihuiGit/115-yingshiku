@@ -335,11 +335,11 @@
 
     <!-- 字幕 -->
     <section class="card c4">
-      <h2>字幕</h2>
+      <h2>外挂字幕</h2>
       <div id="subRows"></div>
       <div class="actions">
-        <button id="btnSubScan" class="sm pri">扫一遍缺字幕</button>
-        <button id="btnSubList" class="sm">缺字幕清单</button>
+        <button id="btnSubScan" class="sm pri">扫一遍缺外挂字幕</button>
+        <button id="btnSubList" class="sm">缺外挂字幕清单</button>
       </div>
       <div class="hint" id="subHint">先扫出「视频同目录没有字幕」的条目，再按片名去 115 找现成的 .srt/.ass，只复制到视频目录，不删原文件。</div>
     </section>
@@ -476,8 +476,14 @@
     paintKpi('k115', n115.ok ? 'ok' : 'bad', n115.ok ? '已连接' : '未连接', n115.ok ? ('' + (n115.name || '115 账号在线')) : (n115.msg || '先扫码登录'));
     var used = Number(sp.used) || 0, remain = Number(sp.remain) || 0, total = used + remain;
     var usedPct = total ? Math.min(100, Math.max(0, used / total * 100)) : 0;
-    paintKpi('kspace', total && usedPct >= 85 ? 'warn' : '', fmtGB(used) + ' <small>/ ' + fmtGB(total) + '</small>', '已用 ' + usedPct.toFixed(1) + '% · 剩余 ' + fmtGB(remain));
-    var sb = $('kspaceBar'); if (sb && total) sb.style.width = usedPct.toFixed(1) + '%';
+    var hasSpace = Number(sp.total) > 0 || used > 0 || remain > 0;
+    if (hasSpace) {
+      paintKpi('kspace', total && usedPct >= 85 ? 'warn' : '', fmtGB(used) + ' <small>/ ' + fmtGB(total) + '</small>', '已用 ' + usedPct.toFixed(1) + '% · 剩余 ' + fmtGB(remain));
+      var sb = $('kspaceBar'); if (sb) sb.style.width = usedPct.toFixed(1) + '%';
+    } else {
+      paintKpi('kspace', '', '—', '正在读取 115 空间…');
+      var sb0 = $('kspaceBar'); if (sb0) sb0.style.width = '0%';
+    }
     var offRemain = (typeof off.remain === 'number') ? fmtGB(off.remain) : String(off.remain || '—');
     paintKpi('koff', (off.quota && off.quota >= 2900) ? 'warn' : '', offRemain + ' <small>剩余</small>', '并发 ' + (off.running || 0) + ' / 配额 ' + (off.quota || 0) + (off.quotaTotal ? ' / 总 ' + off.quotaTotal : ''));
 
@@ -702,7 +708,8 @@
       var items = d.items || [];
       var n = (d.count == null) ? items.length : d.count;
       var html = '';
-      html += '<div class="row"><span class="k">缺字幕条目</span><span class="v ' + (n ? 'warn' : 'ok') + '">' + n + (d.scanned ? ' <span class="dim">/ 已扫 ' + d.scanned + '</span>' : '') + '</span></div>';
+      html += '<div class="row"><span class="k">缺外挂字幕</span><span class="v ' + (n ? 'warn' : 'ok') + '">' + n + (n >= 300 ? '+' : '') + ' 集</span></div>';
+      if (d.scanned) html += '<div class="row"><span class="k">本次已扫文件夹</span><span class="v">' + d.scanned + ' 个</span></div>';
       html += '<div class="row"><span class="k">最近扫描</span><span class="v">' + (d.at ? fmtTime(d.at) : '还没扫过') + '</span></div>';
       html += '<div class="row"><span class="k">扫描状态</span><span class="v ' + (d.running ? 'warn' : '') + '">' + (d.running ? '扫描中…' : '空闲') + '</span></div>';
       if (items.length) {

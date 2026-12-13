@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生态接入 · 115 影视库助手</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--text:#e8eaf0;--sub:#98a2b3;--acc:#5b8cff;--ok:#35c28f;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,"Microsoft YaHei",sans-serif}
+main{max-width:960px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:22px;margin:0 0 4px}p.sub{color:var(--sub);margin:0 0 22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
+.card h2{font-size:16px;margin:0 0 10px}.row{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center;margin:8px 0}
+label{color:var(--sub);font-size:13px}input,select{width:100%;background:#0d1017;border:1px solid var(--line);border-radius:8px;color:var(--text);padding:9px 10px;font:inherit}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}button{background:var(--acc);border:0;color:#fff;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer}button.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+button:disabled{opacity:.5;cursor:default}.msg{font-size:13px;color:var(--sub);margin-top:8px;white-space:pre-wrap}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.tip{font-size:12.5px;color:var(--sub);margin:6px 0 0}.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}
+@media(max-width:600px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <h1>生态接入</h1>
+  <p class="sub">Emby/Jellyfin 刷新、字幕多源、Prowlarr、目录增量。改完保存即可，不用重启；要等下次服务重启才加载的是本页之外的代码版本。</p>
+
+  <section class="card">
+    <h2>Emby / Jellyfin</h2>
+    <div class="row"><label>开关</label><select id="msEnabled"><option value="false">关闭</option><option value="true">开启</option></select></div>
+    <div class="row"><label>类型</label><select id="msType"><option value="emby">Emby</option><option value="jellyfin">Jellyfin</option></select></div>
+    <div class="row"><label>地址</label><input id="msUrl" placeholder="http://192.168.1.10:8096"></div>
+    <div class="row"><label>API Key</label><input id="msKey" type="password" placeholder="留空表示不修改"></div>
+    <div class="actions"><button id="msSave">保存</button><button class="ghost" id="msTest">保存并测试刷新</button></div>
+    <div class="msg" id="msMsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>字幕多源</h2>
+    <div class="row"><label>顺序</label><input id="spOrder" placeholder="subrain,assrt,opensubtitles,chinesesubfinder"></div>
+    <div class="row"><label>Assrt Token</label><input id="spAssrt" type="password" placeholder="留空表示不修改"></div>
+    <div class="row"><label>OpenSubtitles Key</label><input id="spOs" type="password" placeholder="留空表示不修改"></div>
+    <div class="row"><label>ChineseSubFinder</label><input id="spCsf" placeholder="http://127.0.0.1:19035"></div>
+    <div class="actions"><button id="spSave">保存</button></div>
+    <div class="msg" id="spMsg"></div>
+    <p class="tip">subrain 没结果时才按顺序找后面的源；没填 Key 的源会自动跳过。</p>
+  </section>
+
+  <section class="card">
+    <h2>Prowlarr</h2>
+    <div class="row"><label>开关</label><select id="prEnabled"><option value="false">关闭</option><option value="true">开启</option></select></div>
+    <div class="row"><label>地址</label><input id="prUrl" placeholder="http://127.0.0.1:9696"></div>
+    <div class="row"><label>API Key</label><input id="prKey" type="password" placeholder="留空表示不修改"></div>
+    <div class="row"><label>每次条数</label><input id="prLimit" type="number" min="10" max="100" step="10"></div>
+    <div class="actions"><button id="prSave">保存</button><button class="ghost" id="prTest">测试搜索</button></div>
+    <div class="msg" id="prMsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>多网盘</h2>
+    <div class="msg" id="cloudStatus">读取中…</div>
+    <div class="row"><label>夸克 Cookie</label><input id="qkCookie" type="password" placeholder="留空表示不修改"></div>
+    <div class="row"><label>夸克目标目录</label><input id="qkFolder" placeholder="夸克网盘目录 fid，留空为根目录"></div>
+    <div class="row"><label>UC Cookie</label><input id="ucCookie" type="password" placeholder="留空表示不修改"></div>
+    <div class="row"><label>UC 目标目录</label><input id="ucFolder" placeholder="UC 网盘目录 fid，留空为根目录"></div>
+    <div class="actions"><button id="cloudSave">保存网盘</button></div>
+    <div class="row" style="margin-top:14px"><label>分享链接</label><input id="shareUrl" placeholder="夸克/UC/123/天翼/光鸭分享链接，可带 ?pwd="></div>
+    <div class="row"><label>提取码</label><input id="sharePwd" placeholder="没有就留空"></div>
+    <div class="actions"><button id="shareParse">识别</button><button class="ghost" id="shareTransfer">转存到我的网盘</button></div>
+    <div class="msg" id="shareMsg"></div>
+    <p class="tip">目前能直接转存的是夸克和 UC；123、天翼、光鸭先做链接识别，转存要在各自网页端完成。</p>
+  </section>
+
+  <section class="card">
+    <h2>豆瓣想看</h2>
+    <div class="row"><label>用户 ID</label><input id="douUser" placeholder="豆瓣个人主页 /people/xxx/ 里的 xxx"></div>
+    <div class="row"><label>Cookie</label><input id="douCookie" type="password" placeholder="留空表示不修改；豆瓣风控严时填"></div>
+    <div class="actions"><button id="douSave">保存</button><button class="ghost" id="douLoad">读取想看</button></div>
+    <div class="msg mono" id="douList"></div>
+  </section>
+
+  <section class="card">
+    <h2>Emby302</h2>
+    <div class="row"><label>开关</label><select id="embyEnabled"><option value="false">关闭</option><option value="true">开启</option></select></div>
+    <div class="row"><label>播放令牌</label><input id="embyToken" placeholder="留空自动生成"></div>
+    <div class="actions"><button id="embySave">保存</button><button class="ghost" id="embyCopy">复制播放地址模板</button></div>
+    <div class="msg" id="embyMsg"></div>
+    <p class="tip">给 Emby/原生播放器用：<span class="mono">/emby302/play?pc=文件pickcode&amp;token=令牌</span>，取 115 原文件直链后 302。</p>
+  </section>
+
+  <section class="card">
+    <h2>插件</h2>
+    <div class="msg" id="pluginList">读取中…</div>
+    <div class="actions"><button id="pluginSave">保存并重载</button><button class="ghost" id="pluginReload">只重载</button></div>
+    <div class="msg" id="pluginMsg"></div>
+  </section>
+
+  <section class="card">
+    <h2>运行状态</h2>
+    <div class="msg mono" id="statusBox">读取中…</div>
+    <div class="actions"><button class="ghost" id="refresh">刷新状态</button><button class="ghost" id="incr">立即扫一次目录</button></div>
+  </section>
+
+  <p class="tip">对外 API / MCP 的令牌在 <span class="mono">data/config/api-token.txt</span>，首次调用 <span class="mono">/api/v1</span> 时生成。详细命令行示例见项目里的 <span class="mono">docs/生态接入.md</span>。</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+function setMsg(el, text, ok) { el.textContent = text || ''; el.className = 'msg ' + (ok === true ? 'ok' : ok === false ? 'bad' : ''); }
+async function api(path, method, body) {
+  const r = await fetch(path, { method: method || 'GET', credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { location.href = '/login.html?next=' + encodeURIComponent('/ecosystem.html'); throw new Error('需要登录'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.msg || ('HTTP ' + r.status));
+  return j;
+}
+function val(id) { return ($(id).value || '').trim(); }
+async function load() {
+  // 每个卡片单独取：字幕源这类接口只有超级管理员能看，
+  // 普通管理员打开这一页时不能因为一个 403 就整页显示“读取失败”。
+  const one = async (fn) => { try { return await fn(); } catch (e) { return { __err: e.message || '读取失败' }; } };
+  try {
+    const [ms, sp, pr, inc, tasks, cloud, dou, emby, plugins] = await Promise.all([
+      one(() => api('/api/media-server')), one(() => api('/api/subtitle/providers')), one(() => api('/api/prowlarr/status')),
+      one(() => api('/api/incremental/status')), one(() => api('/api/tasks')), one(() => api('/api/cloud-drives/status')),
+      one(() => api('/api/douban/status')), one(() => api('/api/emby302/status')), one(() => api('/api/plugins'))
+    ]);
+    $('msEnabled').value = String(!!ms.enabled); $('msType').value = ms.type || 'emby'; $('msUrl').value = ms.url || '';
+    $('msMsg').textContent = ms.__err || (ms.hasKey ? ('已配置 Key' + (ms.lastAt ? ('；上次：' + (ms.lastMsg || '')) : '')) : '还没填 Key');
+    $('spOrder').value = (sp.order || []).join(','); $('spCsf').value = sp.chineseSubFinderUrl || '';
+    $('spMsg').textContent = sp.__err || ('已配置：' + ((sp.configured || []).join('、') || '无'));
+    $('prEnabled').value = String(!!pr.enabled); $('prUrl').value = pr.url || ''; $('prLimit').value = pr.limit || 50;
+    $('prMsg').textContent = pr.__err || pr.lastMsg || (pr.hasKey ? '已配置 Key' : '还没填 Key');
+    $('statusBox').textContent = JSON.stringify({ 媒体服务器: ms, 字幕源: sp, Prowlarr: pr, 目录增量: inc, 任务: tasks }, null, 2);
+    const cp = cloud.providers || {};
+    $('cloudStatus').textContent = cloud.__err || (Object.entries(cp).map(([k, p]) => p.name + '：' + (p.configured ? '已填 Cookie' : '未配置') + (p.transferable ? '（可转存）' : '（仅识别）')).join('；') + (cloud.lastMsg ? ('；' + cloud.lastMsg) : ''));
+    $('qkFolder').value = (cp.quark && cp.quark.folderId) || ''; $('ucFolder').value = (cp.uc && cp.uc.folderId) || '';
+    $('douUser').value = dou.userId || ''; $('douList').textContent = dou.__err || dou.lastMsg || '还没读取';
+    $('embyEnabled').value = String(!!emby.enabled); $('embyToken').value = emby.token || '';
+    $('embyMsg').textContent = emby.__err || (emby.token ? ('地址模板：/emby302/play?pc=文件pickcode&token=' + emby.token) : '还没生成令牌');
+    renderPlugins(plugins);
+  } catch (e) { $('statusBox').textContent = '读取失败：' + e.message; }
+}
+function renderPlugins(p) {
+  if (p && p.__err) { $('pluginMsg').textContent = p.__err; $('pluginList').innerHTML = ''; return; }
+  const on = new Set((p && p.enabled) || []);
+  const list = (p && p.available) || [];
+  $('pluginList').innerHTML = list.length ? list.map((n) => '<label style="display:inline-flex;gap:6px;margin:4px 12px 4px 0;color:var(--text)"><input type="checkbox" value="' + n + '"' + (on.has(n) ? ' checked' : '') + '> ' + n + '</label>').join('') : 'plugins/ 下还没有插件文件';
+  if (p && p.errors && p.errors.length) $('pluginMsg').textContent = '加载失败：' + p.errors.map((x) => x.name + ' ' + x.msg).join('；');
+}
+$('msSave').onclick = async () => {
+  const b = { enabled: val('msEnabled') === 'true', type: val('msType'), url: val('msUrl') };
+  if (val('msKey')) b.apiKey = val('msKey');
+  try { const r = await api('/api/media-server', 'POST', b); setMsg($('msMsg'), r.msg || '已保存', true); load(); } catch (e) { setMsg($('msMsg'), e.message, false); }
+};
+$('msTest').onclick = async () => {
+  const b = { enabled: true, type: val('msType'), url: val('msUrl'), test: true };
+  if (val('msKey')) b.apiKey = val('msKey');
+  try { const r = await api('/api/media-server', 'POST', b); setMsg($('msMsg'), r.msg || (r.ok ? '刷新成功' : '刷新失败'), !!r.ok); load(); } catch (e) { setMsg($('msMsg'), e.message, false); }
+};
+$('spSave').onclick = async () => {
+  const b = { order: val('spOrder').split(',').map(s => s.trim()).filter(Boolean) };
+  if (val('spAssrt')) b.assrtToken = val('spAssrt');
+  if (val('spOs')) b.openSubtitlesKey = val('spOs');
+  if (val('spCsf')) b.chineseSubFinderUrl = val('spCsf');
+  try { const r = await api('/api/subtitle/providers', 'POST', b); setMsg($('spMsg'), '已保存；已配置：' + ((r.configured || []).join('、') || '无'), true); load(); } catch (e) { setMsg($('spMsg'), e.message, false); }
+};
+$('prSave').onclick = async () => {
+  const b = { enabled: val('prEnabled') === 'true', url: val('prUrl'), limit: Number(val('prLimit')) || 50 };
+  if (val('prKey')) b.apiKey = val('prKey');
+  try { const r = await api('/api/prowlarr/config', 'POST', b); setMsg($('prMsg'), r.msg || '已保存', true); load(); } catch (e) { setMsg($('prMsg'), e.message, false); }
+};
+$('prTest').onclick = async () => {
+  const b = { enabled: true, url: val('prUrl'), limit: Number(val('prLimit')) || 50 };
+  if (val('prKey')) b.apiKey = val('prKey');
+  try { const r = await api('/api/prowlarr/test', 'POST', b); setMsg($('prMsg'), '测试返回 ' + (r.count || 0) + ' 条' + (r.msg ? ('；' + r.msg) : ''), !!r.ok); load(); } catch (e) { setMsg($('prMsg'), e.message, false); }
+};
+$('refresh').onclick = load;
+$('cloudSave').onclick = async () => {
+  const b = {};
+  if (val('qkCookie') || val('qkFolder')) b.quark = { folderId: val('qkFolder') };
+  if (val('qkCookie')) b.quark.cookie = val('qkCookie');
+  if (val('ucCookie') || val('ucFolder')) b.uc = { folderId: val('ucFolder') };
+  if (val('ucCookie')) b.uc.cookie = val('ucCookie');
+  try { await api('/api/cloud-drives/config', 'POST', b); setMsg($('shareMsg'), '网盘配置已保存', true); load(); } catch (e) { setMsg($('shareMsg'), e.message, false); }
+};
+$('shareParse').onclick = async () => {
+  try { const r = await api('/api/cloud-drives/parse', 'POST', { url: val('shareUrl') }); setMsg($('shareMsg'), r.ok ? (r.name + ' · 分享 ID ' + r.shareId + (r.passcode ? ' · 提取码 ' + r.passcode : '')) : r.msg, !!r.ok); }
+  catch (e) { setMsg($('shareMsg'), e.message, false); }
+};
+$('shareTransfer').onclick = async () => {
+  try { const r = await api('/api/cloud-drives/transfer', 'POST', { url: val('shareUrl'), passcode: val('sharePwd') }); setMsg($('shareMsg'), r.msg || (r.ok ? '转存成功' : '转存失败'), !!r.ok); load(); }
+  catch (e) { setMsg($('shareMsg'), e.message, false); }
+};
+$('douSave').onclick = async () => {
+  const b = { userId: val('douUser') };
+  if (val('douCookie')) b.cookie = val('douCookie');
+  try { await api('/api/douban/config', 'POST', b); setMsg($('douList'), '豆瓣配置已保存', true); load(); } catch (e) { setMsg($('douList'), e.message, false); }
+};
+$('douLoad').onclick = async () => {
+  try { const r = await api('/api/douban/wish?limit=30'); setMsg($('douList'), (r.items || []).map((x) => x.title + '  ' + x.url).join('\n') || r.msg || '没有读到想看', !!r.ok); }
+  catch (e) { setMsg($('douList'), e.message, false); }
+};
+$('embySave').onclick = async () => {
+  const b = { enabled: val('embyEnabled') === 'true' };
+  if (val('embyToken')) b.token = val('embyToken');
+  try { await api('/api/emby302/config', 'POST', b); setMsg($('embyMsg'), 'Emby302 配置已保存', true); load(); } catch (e) { setMsg($('embyMsg'), e.message, false); }
+};
+$('embyCopy').onclick = async () => {
+  const t = val('embyToken') || '';
+  const text = location.origin + '/emby302/play?pc=文件pickcode&token=' + encodeURIComponent(t);
+  try { await navigator.clipboard.writeText(text); setMsg($('embyMsg'), '已复制：' + text, true); } catch (e) { setMsg($('embyMsg'), text, true); }
+};
+$('pluginSave').onclick = async () => {
+  const enabled = [...document.querySelectorAll('#pluginList input[type=checkbox]:checked')].map((x) => x.value);
+  try { await api('/api/plugins', 'POST', { enabled }); setMsg($('pluginMsg'), '插件已保存并重载', true); load(); } catch (e) { setMsg($('pluginMsg'), e.message, false); }
+};
+$('pluginReload').onclick = async () => {
+  try { await api('/api/plugins/reload', 'POST', {}); setMsg($('pluginMsg'), '已重载', true); load(); } catch (e) { setMsg($('pluginMsg'), e.message, false); }
+};
+$('incr').onclick = async () => {
+  try { const r = await api('/api/incremental/scan', 'POST', {}); setMsg($('statusBox'), '已开始：' + (r.msg || '扫描中'), true); setTimeout(load, 2500); } catch (e) { setMsg($('statusBox'), e.message, false); }
+};
+load();
+</script>
+</body>
+</html>

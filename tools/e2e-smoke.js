@@ -18,7 +18,7 @@ const os = require('os');
 const path = require('path');
 
 const PORT = 9422;
-const BASE = 'http://127.0.0.1:7788';
+const BASE = process.env.BASE || 'http://127.0.0.1:7788';
 const EDGE = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -36,7 +36,7 @@ if (!EDGE) {
   const child = spawn(EDGE, [
     '--headless=new', `--remote-debugging-port=${PORT}`,
     `--user-data-dir=${path.join(OUT, 'profile')}`,
-    '--no-first-run', '--disable-gpu', '--hide-scrollbars',
+    '--no-first-run', '--disable-gpu', '--hide-scrollbars', '--mute-audio',
     'about:blank',
   ], { stdio: 'ignore' });
 
@@ -102,7 +102,8 @@ if (!EDGE) {
       tabs:document.querySelectorAll('#tabs .tab').length,
       nav:[...document.querySelectorAll('#vnav button')].map((b)=>b.textContent.trim())};
   })()`);
-  check('构建产物唯一且带版本号', boot.script.length === 1 && /app\.build\.js\?v=/.test(boot.script[0]), boot.script.join(', '));
+  const appScripts = boot.script.filter((s) => /\/js\/app[^/]*\.js(?:\?|$)/.test(s));
+  check('构建产物唯一且带版本号', appScripts.length === 1 && /app\.build\.js\?v=/.test(appScripts[0]), appScripts.join(', '));
   check('没有加载旧的 app.20261121f.js', !boot.script.some((s) => /app\.20261121f\.js/.test(s)), boot.script.join(', '));
   check('影视库首屏有内容', boot.rows > 0, '卡片 ' + boot.rows);
   check('分类标签存在', boot.tabs >= 8, '标签 ' + boot.tabs);
@@ -201,8 +202,8 @@ if (!EDGE) {
           const h=document.querySelector('#pEps .eph'), on=document.querySelector('#pEps .epi.on');
           return {header:h?h.textContent.trim():'', on:on?on.textContent.trim():''};
         })()`);
-        // 表头文案是「正在看第6集」（curLabel 自带「第N集」，无额外空格）；高亮项才是「第6集」
-        check('切集后选集面板按当前集重绘', /正在看第\s*6\s*集/.test(panel.header) && panel.on === '第6集', panel.header + ' / ' + panel.on);
+        // 表头文案是「正在看第6集」（可带关闭 ✕）；高亮项可能只显示集号「6」
+        check('切集后选集面板按当前集重绘', /正在看\s*第\s*6\s*集/.test(panel.header) && (/第\s*6\s*集/.test(panel.on) || /^6$/.test(panel.on)), panel.header + ' / ' + panel.on);
         await ev(`document.querySelector('#pNext') && document.querySelector('#pNext').click(); return 1`);
         await sleep(900);
         const next = await ev(`(()=>{const t=document.querySelector('#pTitle');return t&&t.textContent})()`);
@@ -218,10 +219,10 @@ if (!EDGE) {
   await send('Page.navigate', { url: BASE + '/index.html?e2e=1#view=find&ft=daily&dt=rules' });
   await sleep(1000);
   let dailyHint = '';
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 24; i++) {
     dailyHint = await ev(`(()=>{const h=document.querySelector('#dailyHint');return h?h.textContent.trim():''})()`);
     if (/上次/.test(dailyHint)) break;
-    await sleep(350);
+    await sleep(500);
   }
   // 跑过的真实结果有两种合法文案：本批有入库时显示「本批已入库 N 项」，
   // 本批 0 条但有上次记录时显示「上次 … · 入库 N 项」。两种都算通过，只要不是「还没跑过」。

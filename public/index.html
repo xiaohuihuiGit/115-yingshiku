@@ -37,7 +37,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261212w">
+  <link rel="stylesheet" href="/css/app.css?v=20261213-uifix2">
+  <link rel="stylesheet" href="/css/voice-orb.css?v=20261213-orb1">
+  <script type="importmap">
+  {"imports":{"three":"/vendor/three/three.module.min.js","three/addons/":"/vendor/three/addons/"}}
+  </script>
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -68,9 +72,17 @@
       </div>
     </div>
     <div class="hdr-tools">
-      <!-- 快捷入口：和参考站一样把「收藏 / 观看历史」放在顶栏，顶栏才不空 -->
-      <button class="icon hdr-link" id="hdrFav" title="我的收藏夹">★ 收藏</button>
-      <button class="icon hdr-link" id="hdrHistory" title="最近观看记录">🕘 观看历史</button>
+      <!-- 顶栏只留工具、通知、设置。AI/TV 收进「工具」，不再和内容导航抢位置 -->
+      <div class="notif-wrap tool-wrap" id="toolWrap">
+        <button class="icon tool-btn" id="toolBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="toolPanel" title="工具：AI 找片">✦ 工具</button>
+        <div class="notif-panel tool-panel" id="toolPanel" role="menu">
+          <div class="np-head"><span>工具</span><button class="ghost sm" id="toolClose" type="button">关闭</button></div>
+          <div class="tool-list">
+            <a class="tool-item" href="/v3.html#ai" role="menuitem"><span class="ti" aria-hidden="true">✦</span><span class="tx"><b>AI 找片</b><em>一句话找片，不知道片名也能找</em></span><span class="tchev" aria-hidden="true">›</span></a>
+            <a class="tool-item tv-entry" data-tv-entry href="/tv.html" target="_blank" rel="noopener" role="menuitem"><span class="ti" aria-hidden="true">▣</span><span class="tx"><b>TV 模式</b><em>大屏播放，电视和遥控器更好用</em></span><span class="tchev" aria-hidden="true">›</span></a>
+          </div>
+        </div>
+      </div>
       <!-- 在外看片的提醒：装 Tailscale 走直连，别拿域名硬扛 -->
       <div class="notif-wrap" id="tsWrap">
         <button class="icon" id="tsBtn" title="在外面看怎么不卡：装 Tailscale 走直连" aria-label="远程观看怎么连">
@@ -134,6 +146,7 @@
     <button type="button" data-ft="search" class="on">搜索</button>
     <button type="button" data-ft="queue">下载列表</button>
     <button type="button" data-ft="daily">每日推荐</button>
+    <a class="find-ai" href="/v3.html#ai" title="不知道片名？让 AI 帮你找">✦ AI 找片</a>
   </nav>
 
   <div class="recent" id="recent" data-view="find" data-find-sec="search"></div>
@@ -294,6 +307,7 @@
       <div class="tab" data-f="动画">动画</div>
       <div class="tab" data-f="4K原盘电影">4K原盘</div>
       <div class="tab" data-f="__fav">★ 收藏夹</div>
+      <div class="tab" data-f="__private" id="tabPrivate" style="display:none">私人片库</div>
       <div class="tab" data-f="__tool">本工具入库</div>
       <div class="tab" data-f="__daily">每日推荐</div>
       <div class="tab" data-f="__trash">回收站</div>
@@ -432,8 +446,9 @@
         <button class="ghost sm" id="meEditProfile" title="修改昵称和头像">编辑</button>
       </div>
       <div class="me-space" id="meStatus"><div class="sp-empty">空间读取中…</div></div>
-      <!-- 9 个入口排成整齐的 3×3，不再 4/3/2 留一堆空格 -->
+      <!-- 9 个入口排成整齐的网格，不再 4/3/2 留一堆空格 -->
       <div class="me-links">
+        <button id="hdrFav" class="me-link"><span class="mi">★</span><span class="mtext"><b>我的收藏</b><em>收藏的片子都在这里，随时接着看</em></span><span class="mchev">›</span></button>
         <button id="meSettings" class="me-link"><span class="mi">⚙</span><span class="mtext"><b>设置</b><em>播放、字幕、线路等偏好</em></span><span class="mchev">›</span></button>
         <button id="meScrape" class="me-link owner-only"><span class="mi">🖼</span><span class="mtext"><b>补海报</b><em>给缺海报、缺评分的片子补齐</em></span><span class="mchev">›</span></button>
         <button id="meQueue" class="me-link"><span class="mi">⬇</span><span class="mtext"><b>下载队列</b><em>看进度，失败的任务在这里重试</em></span><span class="mchev">›</span></button>
@@ -618,12 +633,12 @@
       <div class="dtip">影视库默认找 115 里叫<b>「影视库」</b>的文件夹，离线下载默认找<b>「云下载」</b>。你的名字不一样就在这选一下，保存后立刻按新目录读库，不影响已入库的记录。</div>
       <div class="ditem">
         <span class="dk">影视库根目录</span>
-        <span class="dv" id="pathLibName">—</span>
+        <span class="dv" id="pathLibName">读取中…</span>
         <button class="ghost sm" id="pathLibPick">选择</button>
       </div>
       <div class="ditem">
         <span class="dk">云下载目录</span>
-        <span class="dv" id="pathCloudName">—</span>
+        <span class="dv" id="pathCloudName">读取中…</span>
         <button class="ghost sm" id="pathCloudPick">选择</button>
       </div>
       <div class="src-add">
@@ -637,7 +652,7 @@
 
     <div class="dgroup" data-sec="lib" id="storageGroup" data-noOwner="1">
       <div class="dlabel">存储与缓存 <span class="hint" id="storageState" style="color:var(--sub)"></span></div>
-      <div class="dtip">这里只清本机的海报、刮削结果和访问日志，<b>不会动影视库台账、收藏、账号密钥，也不会删 115 上的片子</b>。海报和元数据清掉后会自动重新补。</div>
+      <div class="dtip">这里只清本机的海报、刮削结果、字幕缓存、SRT 缓存、AI 临时文件和访问日志，<b>不会动影视库台账、收藏、账号密钥，也不会删 115 上的片子</b>。海报和元数据清掉后会自动重新补。</div>
       <div class="ditem"><span class="dk">本机占用</span><span class="dv" id="storageTotal">读取中…</span></div>
       <div class="ditem" style="align-items:flex-start;flex-wrap:wrap;gap:.25rem"><span class="dk">明细</span><span class="dv" id="storageBreak" style="font-size:.8rem;line-height:1.65">—</span></div>
       <div class="ditem"><span class="dk">台账快照</span><span class="dv" id="storageBackup">—</span></div>
@@ -677,12 +692,29 @@
         <button class="ghost sm" id="backupRestore">恢复</button>
       </div>
       <div class="ditem">
-        <span class="dk">海报缓存上限</span>
+        <span class="dk">本机缓存总上限</span>
         <input type="number" id="cacheCapMB" class="num" min="50" max="10240" step="50" placeholder="1024" style="width:6rem"> MB
       </div>
       <div class="ditem">
         <span class="dk">日志总缓存上限</span>
         <input type="number" id="logCapMB" class="num" min="2" max="200" step="1" placeholder="50" style="width:5rem"> MB
+      </div>
+      <div class="ditem" style="align-items:flex-start;flex-wrap:wrap;gap:.35rem">
+        <span class="dk">字幕目录</span>
+        <input type="text" id="subtitleDir" class="num" placeholder="例如 F:\字幕库" style="flex:1;min-width:11rem;max-width:22rem">
+      </div>
+      <div class="dtip" id="subtitleDirTip">你放外挂字幕的文件夹，可以有自己的子目录；播放时按片名和集号自动匹配，优先用这里的字幕。只读扫描，不会改动或删除你的字幕文件。</div>
+      <div class="ditem">
+        <span class="dk">字幕缓存上限</span>
+        <input type="number" id="subtitleCacheCapMB" class="num" min="10" max="10240" step="10" placeholder="128" style="width:5rem"> MB
+      </div>
+      <div class="ditem">
+        <span class="dk">SRT 文件缓存上限</span>
+        <input type="number" id="srtCacheCapMB" class="num" min="10" max="10240" step="10" placeholder="256" style="width:5rem"> MB
+      </div>
+      <div class="ditem">
+        <span class="dk">AI 识别临时缓存</span>
+        <input type="number" id="asrCapMB" class="num" min="10" max="20480" step="50" placeholder="1024" style="width:5rem"> MB
       </div>
       <div class="ditem">
         <label class="switch"><input type="checkbox" id="storageAutoTrim"><span>超过上限自动清理最旧的缓存</span></label>
@@ -693,9 +725,12 @@
           <button class="ghost sm" id="storageBackupNow">立即备份</button>
           <button class="ghost sm" id="cleanPoster">清海报缓存</button>
           <button class="ghost sm" id="cleanMeta">清刮削缓存</button>
+          <button class="ghost sm" id="cleanSubtitle">清字幕缓存</button>
+          <button class="ghost sm" id="cleanSrt">清 SRT 缓存</button>
+          <button class="ghost sm" id="cleanAsr">清 AI 临时文件</button>
           <button class="ghost sm" id="cleanLog">清访问日志</button>
         </div>
-        <div class="dtip" id="storageTip">上限默认 1024 MB；目前海报缓存约 70 MB，不设也会自动补，设上限是为了以后数据多了不无限长。</div>
+        <div class="dtip" id="storageTip">总上限默认 1024 MB，管的是 data/cache 整个目录；海报、字幕、SRT、AI 临时都算在里面。分项上限先清各自最旧的文件，最后才削海报，避免把字幕缓存挤掉。</div>
       </div>
     </div>
 
@@ -742,6 +777,22 @@
     </div>
 
     <div class="dgroup" data-sec="dav" id="davGroup" data-noOwner="1">
+      <div class="dlabel">播放偏好</div>
+      <div class="ditem">
+        <span class="dk">自动跳过片头片尾</span>
+        <div class="seg" id="segAutoSkip"><button data-v="1">开</button><button data-v="0">关</button></div>
+      </div>
+      <div class="dtip">关掉后播放器仍会显示「跳过片头 / 跳过片尾」按钮，只是不自动跳。TV 模式和网页端共用这个开关。</div>
+      <div class="ditem">
+        <span class="dk">小语音音色</span>
+        <div class="seg" id="segVoice">
+          <button data-v="xiaoxiao">小晓</button>
+          <button data-v="xiaoyi">晓伊</button>
+          <button data-v="yunxi">云希</button>
+        </div>
+        <button class="ghost sm" id="voiceTry">试听</button>
+      </div>
+      <div class="dtip">小晓是自然女声，晓伊更活泼，云希是自然男声。网页和 TV 共用这台设备的选择；外网不通时会自动退回系统语音。</div>
       <div class="dlabel">网易爆米花 / Infuse <span class="hint" id="davState" style="color:var(--sub)">读取中…</span></div>
       <div class="dtip">不用再手抄地址。把「一键链接」发到手机点开，爆米花会自动带出地址、端口、用户名、密码和路径；不想跳转就复制「手动填写信息」照着填。手机在外面选 Tailscale，只在家里 Wi-Fi 用就选局域网。这里带独立 WebDAV 密码，只给超级管理员看。</div>
       <div class="ditem" id="davHostRow" style="display:none">
@@ -1169,6 +1220,7 @@
       </div>
       <div class="phead-actions">
         <button class="ghost sm" id="pSkipBtn" style="display:none">跳过片头</button>
+        <button class="ghost sm" id="pSkipOutBtn" style="display:none">跳过片尾</button>
         <a class="ghost sm" id="pOpen115" target="_blank" rel="noreferrer" style="display:none">用 115 打开</a>
         <button class="ghost sm" id="pModeBtn" style="display:none" title="切换线路">线路</button>
         <button class="phtxt" id="pCast" title="投屏到电视">
@@ -1272,6 +1324,7 @@
         <button class="pmsrow" data-more="qual"><span class="pmst"><b>画质</b><em id="pmsQual">—</em></span><i>›</i></button>
         <button class="pmsrow" data-more="sub"><span class="pmst"><b>字幕</b><em id="pmsSub">—</em></span><i>›</i></button>
         <button class="pmsrow" data-more="audio"><span class="pmst"><b>音轨</b><em id="pmsAudio">—</em></span><i>›</i></button>
+        <button class="pmsrow" id="pmsAutoSkip" aria-pressed="true"><span class="pmst"><b>自动跳过片头片尾</b><em id="pmsAutoSkipV">开</em></span><i>⇄</i></button>
         <button class="pmsrow" id="pmsFit"><span class="pmst"><b>画面</b><em id="pmsFitV">适应</em></span><i>⇄</i></button>
         <button class="pmsrow" id="pmsRot"><span class="pmst"><b>画面转向</b><em id="pmsRotV">正常</em></span><i>⟳</i></button>
       </div>
@@ -1329,7 +1382,9 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=7f1ea286b686" defer></script>
+  <script src="/js/app.build.js?v=c6a775af7ff4" defer></script>
+  <script src="/js/voice-tts.js?v=20261213-natural2" defer></script>
+  <script src="/js/voice-orb.js?v=20261213-voice3" defer></script>
 </body>
 </html>
 

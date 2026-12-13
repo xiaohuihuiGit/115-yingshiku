@@ -39,7 +39,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const b = ${box}; const q = (s) => document.querySelector(s); const v = q('video');
     return { iw: innerWidth, ih: innerHeight, full: !!document.fullscreenElement,
       cls: q('#pWrap') ? q('#pWrap').className : '',
+      head: b(q('.phead')), ctl: b(q('#pCtl')), seek: b(q('#pSeek')),
       pwrap: b(q('#pWrap')), pstage: b(q('#pStage') || q('.pstage')), video: b(v),
+      fsbtn: (() => { const f = q('#pFs'); if (!f) return null; const s = getComputedStyle(f, '::after'); const r = f.getBoundingClientRect();
+        return { w: Math.round(r.width), h: Math.round(r.height), ws: s.whiteSpace, fs: s.fontSize, content: s.content, disp: s.display }; })(),
       fit: v ? getComputedStyle(v).objectFit : '', vw: v ? v.videoWidth : 0, vh: v ? v.videoHeight : 0 };
   })()`;
 

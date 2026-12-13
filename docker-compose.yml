@@ -1,0 +1,17 @@
+services:
+  hub115:
+    build: .
+    container_name: hub115
+    restart: unless-stopped
+    ports:
+      - "7788:7788"
+      - "7789:7789"
+    environment:
+      TZ: Asia/Shanghai
+      PORT: "7788"
+      NO_OPEN: "1"
+      FFMPEG_PATH: /usr/bin/ffmpeg
+    volumes:
+      - ./data:/app/data
+      # 如果需要 115 上传/字幕回写，把 Linux 版 115driver 放到宿主机并打开下面这行
+      # - ./tools/115driver/115driver:/app/tools/115driver/115driver

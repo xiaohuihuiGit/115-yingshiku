@@ -2,10 +2,9 @@
 chcp 65001 >nul
 cd /d %~dp0
 title 115 影视库助手 - 手机远程访问
-set "NODE=node"
-where node >nul 2>nul
-if errorlevel 1 (
-  echo [错误] 没找到 Node.js，请先安装 Node.js 18+ 并加入 PATH
+set "NODE=%~dp0tools\node.exe"
+if not exist "%NODE%" (
+  echo [错误] 找不到 tools\node.exe
   pause
   exit /b 1
 )

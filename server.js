@@ -42,6 +42,7 @@ const CODEBACKUP = require('./lib/codebackup');
 const OPS = require('./lib/ops-watch');
 const REQ = require('./lib/requests');
 const USERS = require('./lib/users');
+const PRIVATE = require('./lib/private-library');
 const WATCH = require('./lib/watch-profile');
 const MAIL = require('./lib/mail');
 USERS.load();
@@ -645,7 +646,7 @@ function rewritePlaylist(txt, base, pc) {
     const abs = new URL(s, base).href;
     return master
       ? `/api/play/m3u8?pc=${encodeURIComponent(pc)}&u=${encodeURIComponent(abs)}`
-      : `/api/play/seg.ts?u=${encodeURIComponent(abs)}`;
+      : `/api/play/seg.ts?pc=${encodeURIComponent(pc)}&u=${encodeURIComponent(abs)}`;
   }).join('\n');
 }
 
@@ -844,41 +845,53 @@ async function resolvePlayTarget(id, dirHint, nameHint) {
   throw new Error('在影视库里没找到这个条目，刷新一下再试');
 }
 
+let playhouseBusy = null;
 async function playhouse() {
   if (CACHE.playhouse && Date.now() - CACHE.playhouseAt < 5 * 60 * 1000) return CACHE.playhouse;
-  try {
-    const p = await N.resolvePlayHouse();
-    CACHE.playhouse = p;
-    CACHE.playhouseAt = Date.now();
-    savePlayhouse(p);
-    return p;
-  } catch (e) {
-    const c = loadPlayhouse();
-    if (c && c.libCid) {
-      CACHE.playhouse = c;
-      CACHE.playhouseAt = Date.now() - 4.5 * 60 * 1000; // 一会儿再重试
-      console.log('[影视库] 目录读取失败，用上次缓存：', e.message);
-      return c;
+  // 缓存过期后，首屏、海报、播放、下载可能同时进来；只让第一个请求真去读 115，
+  // 后面的等同一个 Promise，避免几路同时打 115 触发 405 限流。
+  if (playhouseBusy) return playhouseBusy;
+  playhouseBusy = (async () => {
+    try {
+      const p = await N.resolvePlayHouse();
+      CACHE.playhouse = p;
+      CACHE.playhouseAt = Date.now();
+      savePlayhouse(p);
+      return p;
+    } catch (e) {
+      const c = loadPlayhouse();
+      if (c && c.libCid) {
+        CACHE.playhouse = c;
+        CACHE.playhouseAt = Date.now() - 4.5 * 60 * 1000; // 一会儿再重试
+        console.log('[影视库] 目录读取失败，用上次缓存：', e.message);
+        return c;
+      }
+      throw e;
     }
-    throw e;
-  }
+  })();
+  try { return await playhouseBusy; } finally { playhouseBusy = null; }
 }
 
+let cloudCidBusy = null;
 async function cloudCid() {
   // 设置里选过就用选的：10 分钟内直接复用，过期再确认一次目录还在（读不到就回退按名字找）
   if (CACHE.cloudCid && CACHE.cloudAt && Date.now() - CACHE.cloudAt < 10 * 60 * 1000) return String(CACHE.cloudCid);
-  if (CACHE.cloudCid) {
-    try {
-      await N.listAll(String(CACHE.cloudCid), { retry: 0, gap: 0 });
-      CACHE.cloudAt = Date.now();
-      return String(CACHE.cloudCid);
-    } catch (e) { CACHE.cloudCid = null; }
-  }
-  const root = await N.listAll(0);
-  const hit = root.find((x) => !x.fid && x.n === '云下载');
-  CACHE.cloudCid = hit ? String(hit.cid) : null;
-  CACHE.cloudAt = Date.now();
-  return CACHE.cloudCid;
+  if (cloudCidBusy) return cloudCidBusy;
+  cloudCidBusy = (async () => {
+    if (CACHE.cloudCid) {
+      try {
+        await N.listAll(String(CACHE.cloudCid), { retry: 0, gap: 0 });
+        CACHE.cloudAt = Date.now();
+        return String(CACHE.cloudCid);
+      } catch (e) { CACHE.cloudCid = null; }
+    }
+    const root = await N.listAll(0);
+    const hit = root.find((x) => !x.fid && x.n === '云下载');
+    CACHE.cloudCid = hit ? String(hit.cid) : null;
+    CACHE.cloudAt = Date.now();
+    return CACHE.cloudCid;
+  })();
+  try { return await cloudCidBusy; } finally { cloudCidBusy = null; }
 }
 
 function json(res, code, obj) {
@@ -3856,12 +3869,16 @@ function isTunnel(req) {
 }
 function isLocal(req) {
   const ip = ipOf(req);
-  return ip === '127.0.0.1' || ip === '::1' || ip === '';
+  // 没有 remoteAddress 的请求不能当本机：正常 TCP/HTTP 一定有来源地址，
+  // 空地址只可能来自异常代理或伪造，不能因此拿到免密管理员权限。
+  return ip === '127.0.0.1' || ip === '::1';
 }
 
 // ---- 网络边界：只放行本机 / 局域网 / Tailscale，公网来源一律拒绝 ----
 // 即使路由器把 7788 误映射到公网，外部扫描也进不来（多一层保险）
 const ALLOW_PUBLIC = process.env.ALLOW_PUBLIC === '1';
+// 3.0 预览：只读为主，关掉会动 115 真实数据/Cloudflare 缓存的定时任务
+const PREVIEW = process.env.HUB_PREVIEW === '1';
 
 // IPv6 直连开关（data/config/v6.json → {"direct":true}）。默认关 = 老行为。
 // 家宽没有公网 IPv4，IPv6 是唯一能让访客「直连本机」的通道：打开后公网 IPv6 来源只放到登录页
@@ -3909,7 +3926,7 @@ function secHeaders(req) {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
-    'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+    'Permissions-Policy': 'geolocation=(), microphone=(self), camera=()',
     'Cross-Origin-Opener-Policy': 'same-origin',
     // 秒播直连：master 列表由本站签发，后续分片由浏览器原生播放器直接向 115 CDN 请求，
     // 所以 CSP 必须放行 *.115.com，否则列表能拿到、分片会被静默拦掉（表现为一直转圈）。
@@ -4191,24 +4208,24 @@ Object.assign(routes, require('./lib/routes/library')({
   store, kickAutoSettle,
   LIVE, LIVE_TTL, loadLive, liveAge, refreshLive,
   isPending: () => livePending,
-  ST,
+  ST, PRIVATE,
 }));
 // ---------------- 找片源（lib/routes/search.js）：搜索 / 搜索进度 / 片源配置 ----------------
 Object.assign(routes, require('./lib/routes/search')({
   getProg: () => SEARCH_PROG,
-  SEARCH_CACHE, FAST_CACHE, LIVE, S, WC, findWithFix, DAY, FACET, DUP, libIndex, SRC, audit, actorOf, ipOf,
+  SEARCH_CACHE, FAST_CACHE, LIVE, S, WC, findWithFix, DAY, FACET, DUP, libIndex, SRC, audit, actorOf, ipOf, PRIVATE,
 }));
 // ---------------- 外部连接（lib/routes/media.js）：海报 / 刮削 / 详情 / 边缘加速 / 发信 ----------------
 Object.assign(routes, require('./lib/routes/media')({
   PATHS, LIVE, SCRAPE, META, RECS, isAdminReq, markLiveDirty,
   EDGE, edgeBase, edgeKey, edgeUrl, saveEdge, audit, actorOf, ipOf, N, MAIL,
-  CAST_DEVICES, DLNA, newCastToken, castTokenOk, lanBase, is115PlayUrl,
+  CAST_DEVICES, DLNA, newCastToken, castTokenOk, lanBase, is115PlayUrl, PRIVATE,
 }));
 // ---------------- 播放（lib/routes/play.js）：播放信息 / m3u8 / 直连 / 分片 / 选集 ----------------
 Object.assign(routes, require('./lib/routes/play')({
   N, PLAY_M3U8, PLAY_DIRECT, warmPlaylist, playUrl, edgeDirectUrl, sourceMeta, resolvePlayTarget,
   is115PlayUrl, rewritePlaylist, directList, edgeBase, edgeUrl,
-  audit, actorOf, ipOf,
+  audit, actorOf, ipOf, PRIVATE,
 }));
 // ---------------- 下载与任务（lib/routes/grab.js）：一键入库 / 入库并播 / 云下载归档 / 队列维护 ----------------
 Object.assign(routes, GRAB({
@@ -4236,7 +4253,7 @@ Object.assign(routes, require('./lib/routes/trash')({
 }));
 // ---------------- 字幕（lib/routes/subtitles.js）：清单 / 取文本 ----------------
 Object.assign(routes, require('./lib/routes/subtitles')({
-  N, is115SubUrl, subStem, toVtt, decodeSub, LIVE, isAdminReq,
+  N, is115SubUrl, subStem, toVtt, decodeSub, LIVE, isAdminReq, isOwnerReq, PRIVATE,
 }));
 // ---------------- 网盘目录（lib/routes/paths.js）：影视库根目录 / 云下载目录 ----------------
 Object.assign(routes, require('./lib/routes/paths')({
@@ -4247,11 +4264,12 @@ Object.assign(routes, require('./lib/routes/paths')({
 Object.assign(routes, require('./lib/routes/library-extra')({
   LIVE, loadLive, PATHS, nmKey, PORT,
   INTRO, INTRO_JOBS, INTRO_CACHE, saveIntroCache,
-  ST, playhouse, DUP, SEC, preciseDelete,
+  ST, playhouse, DUP, SEC, preciseDelete, PRIVATE,
+  isOwnerReq: isPrivateOwnerReq,
 }));
 // ---------------- 观看记录与通知（lib/routes/profile.js） ----------------
 Object.assign(routes, require('./lib/routes/profile')({
-  currentUser, progressUid, PROG, LIVE, ownerName, ownerOf, isOwnerReq, NOTIF,
+  currentUser, progressUid, PROG, LIVE, ownerName, ownerOf, isOwnerReq, isPrivateOwnerReq, NOTIF, PRIVATE,
 }));
 // ---------------- 每日热门（lib/routes/daily.js）：状态 / 设置 / 清单 / 跑一轮 / 清理 ----------------
 Object.assign(routes, require('./lib/routes/daily')({
@@ -4259,6 +4277,7 @@ Object.assign(routes, require('./lib/routes/daily')({
   reconcileLedger, syncAutoLedger, dailyNext, makeDailyPlan, dayStr, dailyRun, dailyPurge, dailyAuto,
   getDailyBusy: () => DAILY_BUSY,
   resetDailyDay: () => { dailyDay = ''; },
+  PRIVATE,
 }));
 // ---------------- 片源站点登录（lib/routes/site.js） ----------------
 Object.assign(routes, require('./lib/routes/site')({ site }));
@@ -4271,11 +4290,41 @@ Object.assign(routes, require('./lib/routes/system')({
   currentUser, progressUid,
   audit, actorOf, ipOf,
 }));
+// ---------------- 3.0 预览：远程访问医生 / 字幕全库 / 系统体检 ----------------
+Object.assign(routes, require('./lib/routes/v3')({
+  addrs, tailscaleInfo, tunnelInfo, PORT, HTTPS_PORT,
+  isHttpsOn: () => HTTPS_ON, ACCESS,
+  isAdminReq, isOwnerReq, currentUser, ownerOf, audit, actorOf, ipOf, PATHS,
+  LIVE, USERS, PRIVATE, N, BACKUP, PROG, WATCH, SCRAPE, META, C, S, findWithFix,
+  DAY, RECO, RECS, OWNER_ONLY: true,
+}));
+
+Object.assign(routes, require('./lib/routes/v3-extras')({
+  PRIVATE, USERS, LIVE, BACKUP, WATCH, PROG, SCRAPE, META, C, REL, S, findWithFix,
+  isOwnerReq: isPrivateOwnerReq, currentUser, ownerOf, audit, actorOf, ipOf, N, PATHS,
+}));
 // ---------------- 在线更新（lib/routes/update.js）：版本 / 检查 / 下载 / 应用 ----------------
+// ---------------- 小语音自然音色（lib/routes/tts.js）：服务端合成 + 本地缓存 ----------------
+Object.assign(routes, require('./lib/routes/tts')({ PATHS }));
 Object.assign(routes, require('./lib/routes/update')({ isAdminReq }));
 // ---------------- 家庭想看申请（lib/routes/requests.js） ----------------
 Object.assign(routes, require('./lib/routes/requests')({
   REQ, currentUser, isAdminReq, ownerOf,
+}));
+// ---------------- 生态接入（媒体服务器 / 字幕源 / 索引器 / 多网盘 / 插件） ----------------
+// 这些模块在 2.x 一直存在，3.0 重构路由时漏了装配，导致 /ecosystem.html 整页 404。
+// 管理员边界：媒体服务器和插件是系统级开关，只给超级管理员；索引器/增量/任务给管理员。
+Object.assign(routes, require('./lib/routes/mediaserver')({ isOwnerReq }));
+Object.assign(routes, require('./lib/routes/incremental')({ isAdminReq }));
+Object.assign(routes, require('./lib/routes/prowlarr')({ isAdminReq }));
+Object.assign(routes, require('./lib/routes/tasks')({ isAdminReq }));
+Object.assign(routes, require('./lib/routes/cloud-drives')({ isAdminReq, isOwnerReq }));
+Object.assign(routes, require('./lib/routes/douban')({ isAdminReq }));
+Object.assign(routes, require('./lib/routes/emby302')({ isOwnerReq }));
+Object.assign(routes, require('./lib/routes/plugins')({ isOwnerReq }));
+// 对外 API / MCP：/api/v1 自己校验 Bearer token，不套网页登录态
+Object.assign(routes, require('./lib/routes/api-v1')({
+  loadLive, version: require('./package.json').version,
 }));
 // ---------------- 115 扫码（lib/routes/login115.js） ----------------
 Object.assign(routes, require('./lib/routes/login115')({ N, QR_SESSION, ST, markLiveDirty }));
@@ -4301,6 +4350,23 @@ function isOwnerReq(req) {
     return String(o.uid || '') === String(me.id || '');
   } catch (e) { return false; }
 }
+
+// 私人片库比普通 owner 开关更严：老「访问密码」是公用钥匙，家人也可能知道，
+// 不能凭它看 owner 藏起来的片。只认 owner.json 里那个账号，或本机无会话直连。
+function isPrivateOwnerReq(req) {
+  const t = cookieOf(req, 'hub_session');
+  const me = currentUser(req);
+  if (!me) return !t && isLocal(req);
+  try {
+    const o = JSON.parse(fs.readFileSync(PATHS.p('config', 'owner.json'), 'utf8') || '{}');
+    return String(o.uid || '') === String(me.id || '');
+  } catch (e) { return false; }
+}
+
+// 私人片库在权限函数就绪后再接依赖：路由装配只拿到对象引用，真正调用时这里已经配好。
+PRIVATE.configure({
+  LIVE, N, USERS, ownerOf, currentUser, isOwnerReq: isPrivateOwnerReq, markLiveDirty,
+});
 function ownerOnlyKey(method, p) {
   if (/^\/api\/daily\/(settings|pass|run|purge|taste)/.test(p)) return true;
   if (/^\/api\/clean\//.test(p)) return true;
@@ -4822,6 +4888,7 @@ setInterval(() => { scrapeTick().catch(() => {}); }, 8 * 60 * 1000);
 
 let statsFails = 0, badRetry = 0;
 async function warmStats() {
+  if (PREVIEW) return;
   try {
     await runHeavy(async () => {
       const ph = await playhouse();
@@ -4845,6 +4912,7 @@ async function warmStats() {
 
 let lastQuotaRun = 0;
 async function autoQuota() {
+  if (PREVIEW) return;
   const st = getSettings();
   if (!st.autoClean) return;
   if (Date.now() - lastQuotaRun < 30 * 60 * 1000) return;
@@ -4868,6 +4936,7 @@ async function autoQuota() {
 }
 
 async function autoTrash() {
+  if (PREVIEW) return;
   const st = getSettings();
   if (!st.autoTrash) return;
   const lock = MAINT.enter('回收站清理');
@@ -4906,6 +4975,7 @@ setTimeout(cacheTrimTick, 60 * 1000);
 setInterval(cacheTrimTick, 5 * 60 * 1000).unref();
 // 台账每日快照：同一天只建一次，保留最近 14 份；写台账前的上一版另存为 library.json.bak
 function backupTick() {
+  if (PREVIEW) return;
   try {
     const b = BACKUP.maybeCreate();
     if (b) console.log('[台账备份] 已创建', b.name, '共', b.count, '份');
@@ -4932,6 +5002,7 @@ setInterval(() => {
 // 每天凌晨 4 点后自动重扫一次，让新入库、手动整理、4K 原盘和剧集都进 /strm。
 let liveScanDay = '';
 function liveDailyScan() {
+  if (PREVIEW) return;
   const now = new Date();
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   if (liveScanDay === day) return;
@@ -4952,6 +5023,7 @@ setInterval(liveDailyScan, 10 * 60 * 1000).unref();
 // ---------- 订阅追更 ----------
 // 真正的检查间隔由设置里的 subIntervalH 控制，这里只是每 20 分钟来问一次
 function subAuto() {
+  if (PREVIEW) return;
   if (!subLib.all().filter((s) => s.enabled).length) return;
   subTick().then((r) => {
     if (!r || !r.items || !r.items.length) return;
@@ -4980,6 +5052,7 @@ function dailyNext(st) {
   return { at: at.getTime(), hour: h, todayDone, enabled: true };
 }
 function dailyAuto() {
+  if (PREVIEW) return;
   const st = DAY.settings();
   if (!st.enabled) return;
   if (DAILY_BUSY) return;
@@ -5022,6 +5095,7 @@ setTimeout(() => { dailyAuto(); }, 90 * 1000);
 // 代价是改了 public/ 里的页面，边缘还留着旧版。这里盯文件指纹，一改就自动 purge，
 // 不用再靠人记住「改完必须手动清缓存」这回事。
 (function edgePurgeWatch() {
+  if (PREVIEW) { console.log('[purge] 预览模式，已跳过边缘缓存监视'); return; }
   const PTH = require('./lib/paths');
   let CF = null;
   try { CF = JSON.parse(fs.readFileSync(PTH.p('secrets', 'cf.json'), 'utf8')); } catch (e) { return; }

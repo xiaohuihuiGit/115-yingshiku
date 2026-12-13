@@ -32,6 +32,13 @@ try {
   SUBQ.noteLibrary(now, prev);
   assert.strictEqual(SUBQ.status().queue, 1, '重复通知不重复排队');
 
+  // 2b) 一次来 25 部也不能只排前 20 部，剩下 5 部会变成旧条目再也补不到
+  const sMany = SUBQ.load(); sMany.queue = []; sMany.done = {}; SUBQ.save();
+  const prevMany = [{ id: 'base', name: 'base.mkv', dir: '电影' }];
+  const many = prevMany.concat(Array.from({ length: 25 }, (_, i) => ({ id: 'm' + i, name: 'm' + i + '.mkv', dir: '电影' })));
+  SUBQ.noteLibrary(many, prevMany);
+  assert.strictEqual(SUBQ.status().queue, 25, '一次新增 25 部应全部排队');
+
   // 3) 失败冷却：24 小时内不再排
   const st = SUBQ.load();
   st.queue = []; st.done = { '2': { state: 'fail', at: Date.now() } }; SUBQ.save();

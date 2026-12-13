@@ -1,15 +1,15 @@
 {
-  "version": "2.1.27",
+  "version": "3.0.0",
   "channel": "stable",
   "minVersion": "",
-  "releasedAt": "2026-12-12",
-  "notes": "2.1.27 控制台网盘空间条按已用比例显示：24.05/30.50TB 现在到 78.9%，并标注已用百分比，不再误显示剩余 21%",
-  "size": 8373388,
-  "sha256": "c8050e3c0148e9aa0c5ced93184276fb5553e162099766dbc96e244e4ab94167",
+  "releasedAt": "2026-12-13",
+  "notes": "3.0.0：TV 大屏与电视直播、AI 光核语音与自然女声、自动片头片尾 v3、多用户/私人片库、3.0 控制台；修复字幕、音轨、断流恢复与小语音播放。",
+  "size": 8665698,
+  "sha256": "c05bef61fd5e859367d20b6987f3e5fb50223cf59740412943b4d837d55702dc",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.27/115-yingshiku-2.1.27.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.27/115-yingshiku-2.1.27.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v2.1.27/115-yingshiku-2.1.27.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-2.1.27.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.0/115-yingshiku-3.0.0.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.0/115-yingshiku-3.0.0.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.0/115-yingshiku-3.0.0.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.0.zip"
   ]
 }

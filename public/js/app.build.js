@@ -66,7 +66,7 @@ function applyBootState() {  try {
 }
 applyBootState();
 // 统一请求：连不上服务时给出人话提示（以前直接冒 "Failed to fetch"，看不懂）
-let LOGIN_GOING = false, NET_TOAST_AT = 0;
+let LOGIN_GOING = false, NET_TOAST_AT = 0, OUTRO_QUIET_UNTIL = 0;
 function goLogin() {
   if (LOGIN_GOING) return;
   LOGIN_GOING = true;
@@ -107,7 +107,7 @@ const api = async (m, p, b, opts) => {
   }
   const timeout = !!(lastErr && (lastErr.name === 'AbortError' || lastErr.name === 'TimeoutError'));
   // quiet 请求（搜索/翻页）自己会在结果区写提示，别再弹全局"网络抖动"误导
-  if (!o.quiet && Date.now() - NET_TOAST_AT > 15000) {
+  if (!o.quiet && Date.now() - NET_TOAST_AT > 15000 && Date.now() > OUTRO_QUIET_UNTIL) {
     NET_TOAST_AT = Date.now();
     try { toast(timeout ? '网络抖动，已重试一次还是没连上，再点一下' : '连不上服务，请检查网络或刷新页面'); } catch (_) {}
   }
@@ -714,7 +714,7 @@ function loadRelated(name, dir) {
 /* ---------------- 继续观看 / 最近观看（按账号，服务端为准） ---------------- */
 let RECENT = null;                // 当前账号的最近观看
 let POS = {};                     // pickcode -> 已看到第几秒
-let ME_UID = null, ME_NAME = '', ME_AVATAR = '', ME_ROLE = '';  // 服务端确认过的账号：没确认前绝不显示别人的记录
+let ME_UID = null, ME_NAME = '', ME_AVATAR = '', ME_ROLE = '', ME_PRIV = false;  // 服务端确认过的账号：没确认前绝不显示别人的记录
 let progT = null;
 
 // 本地缓存的 key 带 uid：换账号登录不会把上一个人的记录露出来，也不会互相覆盖
@@ -764,7 +764,7 @@ async function loadProgress() {
     const uid = String(r.uid || 'local');
     // 账号换了：先清空内存里的旧列表，避免上一个人的记录闪一下
     if (ME_UID && ME_UID !== uid) { RECENT = []; POS = {}; }
-    ME_UID = uid; ME_NAME = r.name || ''; ME_AVATAR = r.avatar || ''; ME_ROLE = r.role || '';
+    ME_UID = uid; ME_NAME = r.name || ''; ME_AVATAR = r.avatar || ''; ME_ROLE = r.role || ''; ME_PRIV = !!r.priv;
     RECENT = Array.isArray(r.recent) ? r.recent : [];
     POS = r.pos || {};
     saveRecentLocal(RECENT);
@@ -794,6 +794,9 @@ function paintMeAccount() {
   }
   const edit = $('#meEditProfile');
   if (edit) edit.style.display = (ME_ROLE && ME_ROLE !== 'guest') ? '' : 'none';
+  // 私人片库只给 owner 一个入口；admin/member 不显示，避免点了没权限。
+  const ptab = $('#tabPrivate');
+  if (ptab) ptab.style.display = ME_PRIV ? '' : 'none';
   // 不再单独做「切换账号」：没登录叫「登录」，登录后直接叫「退出登录」。
   // 退出后回到登录页，用户自然就能换另一个账号。
   const logged = !!ME_ROLE && ME_ROLE !== 'guest';
@@ -916,16 +919,21 @@ function renderRecentFull() {
   }
   box.innerHTML = list.map((x) => {
     const p = POSTERS[x.name];
+    const showName = cleanDisplayTitle(x.name) || String(x.name || '影片');
     const img = p ? `<img src="/api/poster?u=${encodeURIComponent(p)}" loading="lazy" alt="">`
-      : `<div class="rph">${esc((x.name || '?').trim().slice(0, 1))}</div>`;
+      : `<div class="rph">${esc(String(showName).trim().slice(0, 1))}</div>`;
     const when = x.at ? new Date(x.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-    const ep = x.epLabel || (x.epName ? epLabel(x.epName, 0, true) : '');
+    let ep = x.epLabel || (x.epName ? epLabel(x.epName, 0, true) : '');
+    const core = String(x.name || '').replace(/\s*[(（]\d{4}[)）].*$/, '').replace(/\s+\d{3,4}p.*$/i, '').trim().slice(0, 6);
+    if (ep && core && String(ep).includes(core)) ep = '';
+    if (String(x.dir || '') === '电影' || String(x.dir || '') === '4K原盘电影') ep = '';
+    if (ep && /\.(mkv|mp4|avi|ts|rmvb|wmv|flv|m2ts)$/i.test(String(ep).trim())) ep = '';
     const prog = (x.pos || 0) > 20 ? `${ep ? ep + ' · ' : ''}看到 ${fmtT(x.pos)}${x.dur ? ' / ' + fmtT(x.dur) : ''}` : '刚打开';
     const pct = x.dur > 0 && x.pos > 0 ? Math.min(100, Math.max(1, Math.round((x.pos / x.dur) * 100))) : 0;
     return `<div class="ritem" data-id="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}" data-pc="${esc(x.pc || '')}" role="button" tabindex="0">
       <div class="rth">${img}${pct ? `<i class="rbar"><b style="width:${pct}%"></b></i>` : ''}</div>
       <div class="rmain">
-        <div class="rn">${esc(x.name)}</div>
+        <div class="rn">${esc(showName)}</div>
         <div class="rs">${esc(prog)} · ${esc(when)}</div>
       </div>
       <button class="rx" data-del="${esc(x.id)}" title="从我的记录里删掉" aria-label="从我的记录里删掉">✕</button>
@@ -1079,7 +1087,12 @@ function renderContinueRow() {
     collapseRecentRow();
     return;
   }
-  const list = recentList().filter((x) => (x.pos || 0) > 20).slice(0, 12);
+  // 已经播到结尾的不再占「继续观看」的位置：100% 的卡片点进去只能重看，
+  // 不是用户想要的“接着看”。留 8 秒容差，避免片尾按钮/最后一秒误差把它又塞回来。
+  const list = recentList().filter((x) => {
+    const pos = Number(x.pos) || 0, dur = Number(x.dur) || 0;
+    return pos > 20 && (!dur || pos < dur - 8);
+  }).slice(0, 12);
   if (!list.length) { box.style.display = 'none'; return; }
   const wasCollapsed = box.dataset.collapsed === '1';
   if (wasCollapsed && recentAnimTimer) { clearTimeout(recentAnimTimer); recentAnimTimer = null; }
@@ -1088,18 +1101,23 @@ function renderContinueRow() {
     const p = POSTERS[x.name];
     const img = p ? `<img src="/api/poster?u=${encodeURIComponent(p)}" loading="lazy" alt="">` : '';
     const pct = x.dur ? Math.min(100, (x.pos / x.dur) * 100) : 0;
+    // 卡片标题只给人看片名：115 文件夹名里的年份/分辨率/季号不进标题。
+    const showName = cleanDisplayTitle(x.name) || String(x.name || '影片');
     let ep = x.epLabel || (x.epName ? epLabel(x.epName, 0, true) : '');
     // 单文件电影没有集号时 epLabel 会兜底返回整条文件名（含片名），
     // 上面 cname 已经显示片名了，这里再显示一遍就成了「标题上下各一次」。
     const core = String(x.name || '').replace(/\s*[(（]\d{4}[)）].*$/, '').replace(/\s+\d{3,4}p.*$/i, '').trim().slice(0, 6);
     if (ep && core && String(ep).includes(core)) ep = '';
+    // 电影、动画电影是单文件，没有「第几集」；epLabel 兜底出来的英文文件名/截断名一律不显示。
+    if (String(x.dir || '') === '电影' || String(x.dir || '') === '4K原盘电影') ep = '';
+    if (ep && /\.(mkv|mp4|avi|ts|rmvb|wmv|flv|m2ts)$/i.test(String(ep).trim())) ep = '';
     // 豆瓣没收录的片没有海报。以前这里只留空 img，卡片就是一块纯黑；
     // 现在按片名生成同款渐变色块，至少能认出是哪一部。
-    const ph = p ? `<img src="/api/poster?u=${encodeURIComponent(p)}" loading="lazy" alt="" data-name="${esc(String(x.name || ''))}">`
-      : `<div class="cph" style="background:linear-gradient(150deg,hsl(${hashHue(x.name)} 26% 27%),hsl(${(hashHue(x.name) + 38) % 360} 30% 16%))"><span>${esc(String(x.name || '影片').slice(0, 2))}</span></div>`;
-    return `<div class="ccard" data-id="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}" data-pc="${esc(x.pc || '')}" title="${esc(x.name)}">
+    const ph = p ? `<img src="/api/poster?u=${encodeURIComponent(p)}" loading="lazy" alt="" data-name="${esc(showName)}">`
+      : `<div class="cph" style="background:linear-gradient(150deg,hsl(${hashHue(x.name)} 26% 27%),hsl(${(hashHue(x.name) + 38) % 360} 30% 16%))"><span>${esc(String(showName).slice(0, 2))}</span></div>`;
+    return `<div class="ccard" data-id="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}" data-pc="${esc(x.pc || '')}" title="${esc(showName)}">
       <div class="cthumb">${ph}<div class="cbar"><i style="width:${pct}%"></i></div></div>
-      <div class="cname">${esc(x.name)}</div>
+      <div class="cname">${esc(showName)}</div>
       <div class="ctime">${ep ? esc(ep) + ' · ' : ''}看到 ${fmtT(x.pos)}${x.dur ? ' / ' + fmtT(x.dur) : ''}</div>
     </div>`;
   }).join('') + '</div>';
@@ -1315,6 +1333,10 @@ window.addEventListener('resize', syncMobilePlayerUI, { passive: true });
 // 手机浏览器默认禁止「带声音的自动播放」。以前直接 play() 被拦掉，视频就一直停在暂停态，
 // 安卓还会顺手掐掉暂停元素的拉流，表现成「进度 0:00 一直转圈」。这里先静音起播，出画面再还原声音。
 let pAutoMuted = false;
+// 用户明确按过静音 / 把音量拖到 0：这是偏好，不能被「自动播放先静音」覆盖。
+// 以前只记 pAutoMuted，重开一集又会被自动解静音；而自动静音后点音轨按钮又不会恢复声音。
+let pMutePref = false;
+try { pMutePref = localStorage.getItem('wb-play-mute') === '1'; } catch (e) { /* 忽略 */ }
 /* ---------------- 起播自救：卡住的时候点一下真的能播 ----------------
    以前 play() 被拒只写一句「点一下画面开始播放」：这句提示本身点不动，
    手机上点画面又只切控制条，点中间 ▶ 的失败还被 catch 吞掉 —— 卡住就只能退出重进。
@@ -1344,12 +1366,40 @@ function playFailKind(v, err) {
 }
 
 // 按当前线路重挂一次（还停在片头就从头来，别让用户去翻选集）
+// 已经出过画面的长卡顿：15 秒进度不动就按当前位置重连一次。
+// 以前只有起播看门狗，播到一半 CDN 断流时页面会一直转圈，用户只能退出重进。
+function armStuckWatch() {
+  clearTimeout(pStuckTimer);
+  if (!pGotMedia || !playerOn()) return;
+  const v = PV();
+  if (!v || v.paused || v.ended) return;
+  const t0 = Number(v.currentTime) || 0;
+  pStuckTimer = setTimeout(() => {
+    if (!playerOn() || !pGotMedia) return;
+    const x = PV();
+    if (!x || x.paused || x.ended) return;
+    if ((Number(x.currentTime) || 0) > t0 + 0.4 || x.readyState >= 3) return;
+    if (revivePlayback()) toast('网络卡住了，已从当前进度自动重连', { kind: 'warn', duration: 4000 });
+  }, 15000);
+}
+function clearStuckWatch() {
+  clearTimeout(pStuckTimer);
+  pStuckTimer = null;
+}
+
 function revivePlayback() {
   if (!playerOn() || !pCurPc || pReviveN >= 2) return false;
   pReviveN++;
+  const v = PV();
+  const pos = Number(v && v.currentTime) || 0;
   const m = $('#pMsg');
-  if (m) { m.onclick = null; m.textContent = '播放器没起来，正在自动重连…'; m.classList.remove('hide', 'err'); }
+  if (m) { m.onclick = null; m.textContent = pos > 5 ? ('播放断了，正从 ' + Math.floor(pos) + ' 秒重连…') : '播放器没起来，正在自动重连…'; m.classList.remove('hide', 'err'); }
   const s = $('#pSpin'); if (s) s.classList.add('on');
+  // 已经看了几分钟再断，不能把进度清零重来；解码线路就按当前位置重挂代理流。
+  if (pMode === 'proxy' && pos > 5) {
+    attachHls(pCurPc, { pos, audio: pAudioPick });
+    return true;
+  }
   // 自动重连也算接着等：秒数别倒回 1，不然还是"原地打转"那个观感
   startPlayback(pCurPc, pMode, true);
   return true;
@@ -1414,8 +1464,33 @@ function armStartWatchdog() {
   }, 6000);
 }
 
-function kickPlay(v) {
-  try { if (!v.muted) { v.muted = true; pAutoMuted = true; } } catch (e) { /* 忽略 */ }
+// 自动静音只是过浏览器自动播放那关；用户一旦碰播放器（画面、控制栏、键盘都算），
+// 就把声音还回去。以前只在 video 上挂 pointerdown，点音轨/字幕按钮不算，结果一直静音。
+function hasUserGesture() {
+  try {
+    const ua = navigator.userActivation;
+    return !ua || ua.hasBeenActive !== false;
+  } catch (e) { return true; }
+}
+function restoreAutoSound() {
+  if (!pAutoMuted || pMutePref) return false;
+  const v = PV();
+  if (!v) return false;
+  try { v.muted = false; } catch (e) { /* 忽略 */ }
+  pAutoMuted = false;
+  paintPMute(false);
+  const vol = $('#pVol');
+  if (vol && Number(vol.value) === 0) { v.volume = 1; vol.value = '100'; }
+  return true;
+}
+
+function kickPlay(v) {  // 已经在播（切音轨、换清晰度、重连后补挂）就别再把它静音：没有新的 playing 事件
+  // 就没有首帧回调，muted 会一直停在 true，看起来就是“画面有、声音没了”。
+  if (!v.paused) {
+    if (pAutoMuted) restoreAutoSound();
+    return;
+  }
+  if (!pMutePref && !v.muted) { try { v.muted = true; pAutoMuted = true; } catch (e) { /* 忽略 */ } }
   let abortN = 0;
   const tryPlay = () => {
     if (!v.paused) return;
@@ -1446,6 +1521,15 @@ function kickPlay(v) {
   v.addEventListener('canplay', retry, { once: true });
   armStartWatchdog();
 }
+// 断网/抖动恢复后，浏览器有时把媒体元素留在 paused（seek 被中断、play() 被 AbortError 吃掉）。
+// 只在“已经出过画面、用户没主动暂停”时补一脚，别把用户自己按的暂停又抢着播起来。
+function resumeAfterRecovery() {
+  if (!pGotMedia || !playerOn() || pUserPaused) return false;
+  const v = PV();
+  if (!v || !v.paused || v.ended) return false;
+  kickPlay(v);
+  return true;
+}
 // 秒播直连：direct = 浏览器原生 HLS 直连 115 CDN；proxy = hls.js 经本机/Worker 代理
 let pMode = 'proxy', pDirectQ = directPref(), pPlayAt = 0, pGotMedia = false;
 // 「已等 N 秒」的总起点：自动换线路不重置它，只有重新起播 / 换片 / 断线重连才重置
@@ -1459,6 +1543,8 @@ function setPlayerVolume(val, persist) {
   const n = Math.min(1, Math.max(0, Number(val) || 0));
   x.volume = n;
   x.muted = n <= 0;
+  pMutePref = x.muted;
+  pAutoMuted = false;
   paintPMute(x.muted);
   const vb = $('#pVol'); if (vb) vb.value = String(Math.round(n * 100));
   if (persist) {
@@ -1471,6 +1557,8 @@ function setPlayerVolume(val, persist) {
 }
 let pSwallow = false, pSwallowT = 0;   // 「叫出控制条」那一下点击要吞掉，别顺手按到按钮
 let pSlowTimer = null, pWatchdog = null, pRetryDone = false;
+let pStuckTimer = null;   // 已经出过画面后的长时间 0 进度看门狗
+let pRecoverAt = 0, pRecoverN = 0;   // 长期播放中的断流自动重连，避免一次抖动后直接报错
 let pDirectCands = [], pDirectIdx = 0, pDirectAt = 0;
 function playModePref() { try { return localStorage.getItem('wb-play-mode') || ''; } catch (e) { return ''; } }
 function setPlayModePref(m) {
@@ -1552,10 +1640,13 @@ function tipFrame(has) {
   if (tip) tip.classList.toggle('noframe', has !== true);
 }
 let pHideT = null, pDrag = false, pPosAt = 0, pRecAt = 0, pCurItem = null, pSwitchAt = 0;
-let pIntroData = null, pIntroKey = '', pIntroPollT = null, pOutroDonePc = '';
-// 自动片头/片尾识别当前不可靠，先整体停用：不请求识别、不自动跳、不显示跳过入口。
-// 代码和后台接口留着，以后要做可靠的版本再打开；现在只保留用户自己拖进度条。
-const AUTO_SKIP_FEATURE = false;
+let pIntroData = null, pIntroKey = '', pIntroPollT = null, pOutroDonePc = '', pSkipDonePc = '', pIntroDuration = 0;
+let pIntroCal = Object.create(null);
+// 自动片头/片尾 v3：只在多集互相对上、置信度足够高时才自动跳；
+// 证据不够就只露出「跳过片头 / 跳过片尾」按钮，绝不靠猜。
+const AUTO_SKIP_FEATURE = true;
+const INTRO_AUTO_CONF = 0.6;
+const OUTRO_AUTO_CONF = 0.58;
 
 const fmtT = (s) => {
   s = Math.max(0, Math.floor(Number(s) || 0));
@@ -2091,11 +2182,25 @@ function epsOneSeason() {
 
 // 标题只从这里算：当前剧名 + 这一集的集号。
 // 115 的 episodes 通常只有 name、没有 n，不能再把整段文件名直接塞进标题栏。
+// 播放器标题只给人看「片名 · 第几集」，不要把 1080P/BluRay/.mkv 这类文件名塞进去。
+function cleanDisplayTitle(name) {
+  let s = String(name || '')
+    .replace(/[ ._-]*(?:4K原盘|8K原盘|4K|8K|2160P|1080P|720P|WEB[- ]?DL|BluRay|BDRip|HDR(?:10)?|HEVC|H\.?265|H\.?264|REMUX|原盘|高码版|高码)(?=$|[ ._-])/ig, '')
+    .replace(/[ ._-]+(?:mp4|mkv|iso|ts|avi|mov|rmvb|wmv|flv|m2ts)$/ig, '')
+    .replace(/[ ._-]*[Ss]\d{1,2}(?:[ ._-]*[Ee]\d{1,4})?(?=$|[ ._-])/g, '')
+    .replace(/\s*[（(]\d{4}[)）]\s*$/, '');
+  if (/[._]/.test(s) && /\b(?:19|20)\d{2}\b/.test(s)) s = s.replace(/[._]+/g, ' ');
+  return s.replace(/\s+/g, ' ').replace(/^[ ._-]+|[ ._-]+$/g, '').trim();
+}
+
 function episodeTitleAt(it, i) {
   if (!it) return '';
   const label = epLabel(it.name || it.n, i, epsOneSeason());
-  const base = String((pCurItem && pCurItem.name) || '').trim();
-  return base && /^(第\d+集|先导)$/.test(label) ? base + ' · ' + label : String(it.name || it.n || '');
+  const base = cleanDisplayTitle((pCurItem && pCurItem.name) || '');
+  // 电影/单文件没有集号，标题就只留片名；多集才拼「片名 · 第N集」。
+  if (pEpsList.length < 2) return base || cleanDisplayTitle(it.name || it.n || '');
+  if (base && label && !/^(正片|全片|HD|高清)$/.test(label)) return base + ' · ' + label;
+  return base || cleanDisplayTitle(it.name || it.n || '');
 }
 
 function episodeTitleForPc(pc, fallback) {
@@ -2162,6 +2267,7 @@ function loadByPc(pc, title, fromSwitch) {
   destroyTip();
   pReviveN = 0;   // 换片/换集：自动重连的次数重新算
   startPlayback(pc);
+  if (typeof calibrateIntroEpisode === 'function') calibrateIntroEpisode();
   paintEpBtns();
   if (pEpsOpen) renderEps();
   // 正在投屏的话，切集后自动把新的一集推给电视
@@ -2202,6 +2308,7 @@ function startPlayback(pc, forceMode, auto) {
   // 普通卡片起播不会走 loadByPc；这里补源片规格/115 多音轨清单
   if (window.IS_LOCAL !== false || pMode === 'proxy') loadSrcMeta(pc);
   pGotMedia = false; pRetryDone = false; pPlayAt = Date.now();
+  pRecoverN = 0; pRecoverAt = 0;
   // 自动换线路只是换个源再起一次，"已等 N 秒"要接着往上数。
   // 以前这里一律重置，每换一条线就从 1 重数，看着像永远在原地打转。
   if (pcChanged || wasPlaying || !auto || !pWaitFrom) {
@@ -2444,6 +2551,12 @@ function startSlowUI() {
 // 115 的转码流不会把字幕带过来（它的在线字幕库没有开放接口），所以这里做三条来源：
 // 115 上给这部片挂的字幕、同一个文件夹里的 .srt/.ass（按片名自动匹配）、本地字幕文件。
 let pSubList = [], pSubCues = [], pSubOn = false, pSubName = '', pSubOff = 0, pSubLoading = false, pSubSeq = 0;
+// 当前真正生效的字幕源（kind|pc|name）。同一集可能同时匹配到「本机」和「115 同目录」
+// 两个同名字幕，不能只看文件名：否则两条都打勾，点第二条也像没反应。
+let pSubKey = '';
+function subKeyOf(s) {
+  return s ? [s.kind || '', s.pc || '', s.name || ''].join('|') : '';
+}
 // 用户是不是还想要字幕：手动点过「关闭字幕」就变 false，之后按集自动挂也不再弹出来
 // 但只管当前这部；换别的片/别的剧，重新默认「要字幕」，免得关过一次以后全站都没字幕
 let pSubWant = true, pSubScope = '', pSubPc = '';
@@ -2575,6 +2688,7 @@ function useSubCues(cues, name) {
 function resetSubs() {
   pSubSeq++;
   pSubList = []; pSubCues = []; pSubName = ''; pSubOn = false; pSubLast = '\u0000';
+  pSubKey = '';
   pSubLoading = false;
   pSubFind = { busy: false, items: [], err: '', title: '' };
   pSubAuto = { state: 'idle', msg: '', name: '' };
@@ -2802,9 +2916,11 @@ async function applySubEntry(entry, silent, forPc) {  if (!entry) return;
       // 清单接口已经把这一集的字幕正文带回来了：直接用，不再发请求跟视频分片抢连接
       txt = String(entry.text);
     } else {
-      const u = entry.kind === '115file'
-        ? '/api/subtitle/text?pc=' + encodeURIComponent(entry.pc) + '&n=' + encodeURIComponent(entry.name || '') + '&d=' + encodeURIComponent(entry.dir || '')
-        : '/api/subtitle/text?u=' + encodeURIComponent(entry.url);
+      const u = entry.kind === 'local'
+        ? entry.url
+        : (entry.kind === '115file'
+          ? '/api/subtitle/text?pc=' + encodeURIComponent(entry.pc) + '&n=' + encodeURIComponent(entry.name || '') + '&d=' + encodeURIComponent(entry.dir || '')
+          : '/api/subtitle/text?u=' + encodeURIComponent(entry.url));
       // 25 秒兜底：115 偶尔把字幕文件挂到很慢的节点，不能一直「载入中」转着
       txt = await (await fetch(u, { credentials: 'include', signal: AbortSignal.timeout(25000) })).text();
     }
@@ -2818,6 +2934,7 @@ async function applySubEntry(entry, silent, forPc) {  if (!entry) return;
     const cues = parseSubCues(txt);
     if (!cues.length) throw new Error('这个字幕里没有可用的对白');
     setSubPref('lastName', entry.name);
+    pSubKey = subKeyOf(entry);
     useSubCues(cues, entry.name);
     pSubOff = 0;
     if (!silent) toast('字幕已开：' + entry.name);
@@ -2837,6 +2954,7 @@ function loadLocalSub(file) {
     const cues = parseSubCues(txt);
     if (!cues.length) return toast('没读出字幕内容，确认是 .srt / .ass / .vtt 文件');
     pSubOff = 0;
+    pSubKey = 'file||' + String(file.name || '');
     useSubCues(cues, file.name);
     toast('已载入本地字幕：' + file.name);
   };
@@ -2846,6 +2964,7 @@ function loadLocalSub(file) {
 
 function setSubOn(on) {
   pSubOn = !!on && pSubCues.length > 0;
+  if (!pSubOn) pSubKey = '';
   pSubLast = '\u0000';
   $('#pSubLayer').classList.toggle('on', pSubOn);
   $('#pSub').classList.toggle('act', pSubOn);
@@ -2885,8 +3004,10 @@ function buildSubMenu() {
     if (pSubList.length) {
       html += '<div class="pmgroup">外挂字幕</div>';
       html += pSubList.map((s, i) => {
-        const on = pSubOn && pSubName === s.name;
-        const from = s.kind === '115file' ? '115 同目录文件' : '115 字幕轨';
+        const on = pSubOn && (pSubKey ? pSubKey === subKeyOf(s) : pSubName === s.name);
+        const from = s.kind === 'local'
+          ? ('本机' + (s.source ? ' · ' + s.source : ''))
+          : (s.kind === '115file' ? '115 同目录文件' : '115 字幕轨');
         return `<div class="pmitem ${on ? 'on' : ''}" data-s="${i}"><span class="pmico">${esc(subBadge(s.name))}</span><span class="pmmain"><b>${esc(s.name)}</b><em>${from}${s.auto ? ' · 自动匹配' : ''}</em></span><i class="pmcheck">${on ? '✓' : ''}</i></div>`;
       }).join('');
     }
@@ -3185,12 +3306,23 @@ function audioLabel(t, i) {
   let base;
   if (langName) base = langName;
   else if (/^音轨\s*\d+$/.test(lang)) base = '音轨 ' + (Number(lang.match(/\d+/)[0]) + 1);
+  else if (weakLang && /其他|other/i.test(nm) && i > 0) base = '音轨 ' + (i + 1);
   else if (weakLang) base = '默认音轨';
   else base = lang;
   const bits = [base];
   if (chName) bits.push(chName);
   if (clean && !/^(audio|main|und|default)$/i.test(clean) && !bits.some((x) => clean.includes(x))) bits.push(clean);
   return bits.join(' · ');
+}
+function audioBtnText(raw) {
+  // 控制栏空间小：只留第一段，并把“音轨 2”收成“音轨·2”，避免出现“音轨·音轨 2”。
+  let s = String(raw || '选择').split(' · ')[0].trim();
+  if (!s) s = '选择';
+  if (/^默认音轨$/.test(s)) return '音轨·默认';
+  const m = s.match(/^音轨\s*(\d+)$/);
+  if (m) return '音轨·' + m[1];
+  s = s.replace(/^音轨\s*/, '');
+  return s && s !== '音轨' ? '音轨·' + s : '音轨';
 }
 function switch115Audio(i) {
   const t = pSrcMeta && Array.isArray(pSrcMeta.audioTracks) ? pSrcMeta.audioTracks[i] : null;
@@ -3210,7 +3342,11 @@ function switch115Audio(i) {
   const h = pHls;
   if (h && Array.isArray(h.audioTracks) && h.audioTracks.length > 1) {
     try {
-      h.audioTrack = i;
+      // hls.js 的 audioTrack 是 track.id，不一定等于数组下标；乱写 i 会切到别的轨。
+      const target = h.audioTracks.find((x) => Number(x.id) === i) || h.audioTracks[i];
+      if (!target) throw new Error('没有这条音轨');
+      h.audioTrack = target.id;
+      if (pAutoMuted) restoreAutoSound();
       toast('已切到 ' + name);
       setAudioMenu();
       return;
@@ -3244,7 +3380,7 @@ function setAudioMenu() {
     const cur = Math.max(0, Math.min(srcTracks.length - 1, pAudioPick));
     const titleOf = (t, i) => audioLabel({ name: String((t && t.title) || ('音轨 ' + (i + 1))), lang: '' }, i);
     const srcHead = '<div class="pmtop"><div class="pmh">音轨<span class="pmcount">' + srcTracks.length + ' 条</span></div>' + closeBtn + '</div>';
-    $('#pAudio').textContent = '音轨·' + titleOf(srcTracks[cur], cur).split(' · ')[0];
+    $('#pAudio').textContent = audioBtnText(titleOf(srcTracks[cur], cur));
     $('#pAudioMenu').innerHTML = srcHead
       + '<div class="pmgroup">115 转码音轨（可切换）</div>'
       + srcTracks.map((t, i) => {
@@ -3274,7 +3410,7 @@ function setAudioMenu() {
 
   if (list.length < 2) {
     const only = shown[0] || '';
-    $('#pAudio').textContent = only ? ('音轨·' + only.split(' · ')[0]) : '音轨';
+    $('#pAudio').textContent = only ? audioBtnText(only) : '音轨';
     const why = fileMode
       ? '当前播的是 115 原文件，浏览器只认默认音轨。'
       : '网盘在线转码只输出这一条音轨。';
@@ -3286,7 +3422,7 @@ function setAudioMenu() {
   }
 
   const cur = Number(h.audioTrack);
-  $('#pAudio').textContent = '音轨·' + (shown[cur] || shown[0] || '选择').split(' · ')[0];
+  $('#pAudio').textContent = audioBtnText(shown[cur] || shown[0] || '选择');
   $('#pAudioMenu').innerHTML = head
     + '<div class="pmgroup">转码音轨（可切换）</div>'
     + list.map((t, i) => `<div class="pmitem ${i === cur ? 'on' : ''}" data-a="${i}"><span class="pmico">${i === cur ? '▶' : '音'}</span><span class="pmmain"><b>${esc(shown[i])}</b><em>${i === cur ? '正在播放' : '点击切换'}</em></span><i class="pmcheck">${i === cur ? '✓' : ''}</i></div>`).join('');
@@ -3294,7 +3430,9 @@ function setAudioMenu() {
     d.onclick = (e) => {
       e.stopPropagation();
       const i = Number(d.dataset.a);
-      try { h.audioTrack = i; } catch (er) { /* 忽略 */ }
+      const target = list.find((x) => Number(x.id) === i) || list[i];
+      try { if (target) h.audioTrack = target.id; } catch (er) { /* 忽略 */ }
+      if (pAutoMuted) restoreAutoSound();
       try { sessionStorage.setItem('wb-audio-' + pCurPc, String(i)); } catch (er) { /* 忽略 */ }
       setAudioMenu();
       $('#pAudioMenu').classList.remove('on');
@@ -3412,6 +3550,13 @@ function attachHls(pc, opt) {
     h.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => setAudioMenu());
     h.on(window.Hls.Events.FRAG_LOADED, () => {
       if (!pGotMedia) $('#pMsg').textContent = '正在解码画面…';
+      // 重新拉到一个分片说明链路恢复了：下一次网络抖动还允许再自救，
+      // 否则第一次 startLoad 后 pRetryDone 永远为 true，后面再抖就直接报错。
+      pRetryDone = false;
+      if (Date.now() - pRecoverAt > 30000) pRecoverN = 0;
+      if (pGotMedia) pReviveN = 0;   // 链路已经恢复，下一次再断还允许自救
+      // 断流时 play() 可能被 AbortError 吃掉；分片重新到了就补一脚继续播。
+      if (v.paused && pGotMedia) resumeAfterRecovery();
     });
     h.on(window.Hls.Events.ERROR, (e, d) => {
       if (!d) return;
@@ -3456,12 +3601,34 @@ function attachHls(pc, opt) {
         return;
       }
       const netErr = d.type === window.Hls.ErrorTypes.NETWORK_ERROR;
+      // 媒体解码器偶发崩掉（不是 7.1 音轨那种 codec 失败）：先让 hls.js 自己恢复一次，
+      // 不要直接把错误糊到用户脸上。
+      if (d.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+        try {
+          h.recoverMediaError();
+          $('#pMsg').textContent = '解码器抖了一下，正在恢复…';
+          $('#pMsg').classList.remove('hide', 'err');
+          return;
+        } catch (e2) { /* 恢复不了就走下面重连 */ }
+      }
       // manifestLoadError / 分片断流：自动重试一次，别让用户对着错误文字发呆
       if (netErr && !pRetryDone) {
         pRetryDone = true;
         $('#pMsg').textContent = '网络抖了一下，正在自动重连…';
         $('#pMsg').classList.remove('hide', 'err');
         try { h.startLoad(); } catch (e2) { /* 忽略 */ }
+        return;
+      }
+      // 已经播了很久再断：startLoad 救不回来时按当前进度重挂一次，别让用户手动点重试。
+      if (netErr && pGotMedia && pRecoverN < 2 && Date.now() - pRecoverAt > 8000) {
+        pRecoverN++;
+        pRecoverAt = Date.now();
+        const pos = Number(v.currentTime) || 0;
+        $('#pMsg').textContent = '线路断了，正在从 ' + Math.floor(pos) + ' 秒接着连…';
+        $('#pMsg').classList.remove('hide', 'err');
+        try { h.destroy(); } catch (e2) { /* 忽略 */ }
+        pHls = null;
+        setTimeout(() => { if (playerOn() && pCurPc === pc) attachHls(pc, { pos, audio: pAudioPick }); }, 700);
         return;
       }
       $('#pMsg').textContent = '播放出错：' + (d.details || '网络异常') + '，点「重试」再来一次';
@@ -3574,7 +3741,7 @@ function playPc(pc, title) {
   $('#pErrBack')?.remove(); $('#pErrRetry')?.remove();
   hubPush('player', { kind: 'pc', pc: String(pc), title: String(title || '') });
   if (window.pWake) window.pWake();
-  if (title) $('#pTitle').textContent = title;
+  if (title) $('#pTitle').textContent = cleanDisplayTitle(title) || title;
   $('#pEps').classList.remove('on'); pEpsOpen = false;
   pCurPc = pc;
   $('#pOpen115').href = 'https://115.com/?ct=play&pickcode=' + encodeURIComponent(pc);
@@ -3625,14 +3792,15 @@ async function playItem(id, dir, title, opt) {
   try {
     const v0 = PV();
     if (v0) {
-      if (!v0.muted) { v0.muted = true; pAutoMuted = true; }
+      // 用户明确静音偏好在先；只有“为了过自动播放”才临时静音。
+      if (!pMutePref && !v0.muted) { v0.muted = true; pAutoMuted = true; }
       const pr0 = v0.play();
       if (pr0 && pr0.catch) pr0.catch(() => {});
     }
   } catch (e) { /* 忽略 */ }
   window.__pEdgeFallback = false;   // 每点一部新片，重新给边缘线路一次机会
   pCurItem = { id, dir, name: title || '' };
-  $('#pTitle').textContent = title || '播放';
+  $('#pTitle').textContent = cleanDisplayTitle(title) || '播放';
   $('#pMsg').textContent = '正在连接 115…'; $('#pMsg').classList.remove('hide', 'err');
   $('#pSpin').classList.add('on');
   // 上一集的「上一集/下一集」大按钮先收掉，等这一部自己的选集信息回来再按实际集数打开
@@ -3642,6 +3810,16 @@ async function playItem(id, dir, title, opt) {
   $('#pOpen115').style.display = 'none';
   $('#pEps').classList.remove('on'); pEpsOpen = false;
   $('#player').classList.add('on');
+  // 3.0 播放器细节：记住上次倍速，下一集/下次打开继续用，不用每次重新点。
+  try {
+    const savedRate = Number(localStorage.getItem('wb-play-rate'));
+    if ([1, 1.25, 1.5, 2, 0.75].includes(savedRate)) {
+      const v0 = PV();
+      if (v0) v0.playbackRate = savedRate;
+      const rb = $('#pRate');
+      if (rb) rb.textContent = savedRate.toFixed(2).replace(/0$/, '') + '×';
+    }
+  } catch (e) { /* 隐私模式读不到就按 1× */ }
   const playHub = { kind: 'item', id: String(id), dir: String(dir || ''), title: String(title || '') };
   if (opt && opt.fromDetail) hubReplace('detail', 'player', playHub);
   else hubPush('player', playHub);
@@ -3659,6 +3837,7 @@ async function playItem(id, dir, title, opt) {
     const r = await api('GET', '/api/play/info?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || '') + fast);
     // 选集先落地：即使这一集转不了码，也要能点别的集，不能连选集都是空的
     pEpsList = sortEps(r.episodes || []);
+    pIntroDuration = Number(r.duration) || 0;
     $('#pEpsBtn').style.display = pEpsList.length > 1 ? '' : 'none';
     if (!r.ok) {
       let msg = String(r.msg || '打不开这个文件');
@@ -3668,7 +3847,8 @@ async function playItem(id, dir, title, opt) {
       showPlayerError(msg, () => playItem(id, dir, title, opt));
       return;
     }
-    if (r.title) $('#pTitle').textContent = r.title;
+    const shownName = cleanDisplayTitle((pCurItem && pCurItem.name) || title || r.title || '');
+    if (shownName) $('#pTitle').textContent = shownName;
     window.EDGE_ON = !!r.edge;
     if (r.edgeBase) window.EDGE_BASE = String(r.edgeBase).replace(/\/+$/, '');
     window.EDGE_DIRECT = r.edgeDirect ? String(r.edgeDirect) : '';
@@ -3686,13 +3866,13 @@ async function playItem(id, dir, title, opt) {
     const defaultPc = pCurPc;
     const wantPc = String((opt && (opt.pc || opt.epPc)) || '');
     let beginPc = defaultPc;
-    let beginTitle = String(r.title || title || '');
+    let beginTitle = cleanDisplayTitle((pCurItem && pCurItem.name) || title || r.title || '');
     if (wantPc && pEpsList.length) {
       const idx = pEpsList.findIndex((x) => String(x.pc) === wantPc);
       if (idx >= 0) {
         const ep = pEpsList[idx];
         beginPc = wantPc;
-        beginTitle = String((pCurItem && pCurItem.name) || title || '') + ' · ' + epLabel(ep.name || ep.n, idx, true);
+        beginTitle = cleanDisplayTitle((pCurItem && pCurItem.name) || title || '') + ' · ' + epLabel(ep.name || ep.n, idx, true);
       }
     }
     pCurPc = beginPc || pCurPc;
@@ -3797,16 +3977,19 @@ async function playItem(id, dir, title, opt) {
     if (!pGotMedia) pLoading(true, v.readyState >= 3 ? '已连上片源，正在等第一帧画面…' : '正在加载首帧…');
     else if (pFrameNeed) pLoading(true, '正在恢复画面…');
     armFirstFrame();
+    armStuckWatch();
   });
   v.addEventListener('waiting', () => {
     pLoading(true, pGotMedia ? '正在缓冲…' : '正在等待首帧…');
     armFirstFrame();
     noteStall();
     reportStall();
+    armStuckWatch();
   });
   v.addEventListener('stalled', () => {
     if (!v.paused) pLoading(true, pGotMedia ? '网络有点慢，正在等数据…' : '网络有点慢，正在等首帧…');
     armFirstFrame();
+    armStuckWatch();
   });
   v.addEventListener('loadeddata', () => {
     if (!pGotMedia) {
@@ -3821,6 +4004,7 @@ async function playItem(id, dir, title, opt) {
       if (m && !m.classList.contains('hide')) m.textContent = '缓冲够了，正在起播…';
     }
     armFirstFrame();
+    if (v.paused && pGotMedia) resumeAfterRecovery();
   });
   // 拖进度条不是瞬间完成：跳转、重新取分片、解码目标帧，整个过程都要有提示。
   v.addEventListener('seeking', () => {
@@ -3836,6 +4020,7 @@ async function playItem(id, dir, title, opt) {
       pLoading(true, '正在缓冲目标位置…');
       armFirstFrame();
     }
+    if (v.paused && pGotMedia) resumeAfterRecovery();
   });
   const onMediaReady = () => {
     const first = !pGotMedia;
@@ -3851,14 +4036,11 @@ async function playItem(id, dir, title, opt) {
         pAutoMuted = false;
         paintPMute(false);
       } else {
-        pAutoMuted = false;
+        // 没有用户手势就先保持静音，但不要清掉 pAutoMuted：用户点画面/控制栏/音轨时
+        // 统一由 restoreAutoSound() 恢复，不能再只监听 video 的 pointerdown。
         paintPMute(true);
-        const unmuteOnce = () => {
-          try { v.muted = false; } catch (e) { /* 忽略 */ }
-          paintPMute(false);
-          const vol = $('#pVol'); if (vol && vol.value === '0') vol.value = '100';
-        };
-        v.addEventListener('pointerdown', unmuteOnce, { once: true });
+        const vol = $('#pVol'); if (vol && Number(vol.value) === 0) vol.value = '0';
+        if (typeof toast === 'function') toast('浏览器拦了带声音的自动播放，已静音起播；点一下画面或控制栏就有声音', { kind: 'warn', duration: 4200 });
       }
     }
     if (first && /^https:\/\//.test(pCurM3u8)) {
@@ -3867,6 +4049,7 @@ async function playItem(id, dir, title, opt) {
       try { localStorage.removeItem('wb-edge-bad'); localStorage.removeItem('wb-edge-bad-n'); } catch (e) { /* 忽略 */ }
     }
     clearTimeout(pWatchdog);
+    armStuckWatch();
     stopSlowUI();
     $('#pSpin').classList.remove('on');
     $('#pMsg').classList.add('hide');
@@ -3891,7 +4074,7 @@ async function playItem(id, dir, title, opt) {
     }
     armFirstFrame();
   });
-  v.addEventListener('pause', syncSeek);
+  v.addEventListener('pause', () => { clearStuckWatch(); syncSeek(); });
   v.addEventListener('error', () => {
     $('#pSpin').classList.remove('on');
     // 换 src 会顺带触发一次 error，等 400ms 再判断，避免误连跳
@@ -3949,6 +4132,8 @@ async function playItem(id, dir, title, opt) {
   $('#pMute').onclick = () => {
     const x = PV();
     x.muted = !x.muted;
+    pMutePref = x.muted;
+    pAutoMuted = false;
     if (!x.muted && x.volume === 0) x.volume = 1;
     paintPMute(x.muted);
     $('#pVol').value = x.muted ? 0 : Math.round(x.volume * 100);
@@ -4355,6 +4540,7 @@ async function playItem(id, dir, title, opt) {
     const n = RATES[(i + 1) % RATES.length];
     PV().playbackRate = n;
     $('#pRate').textContent = n.toFixed(2).replace(/0$/, '') + '×';
+    try { localStorage.setItem('wb-play-rate', String(n)); } catch (e) { /* 忽略 */ }
     toast('倍速 ' + n + '×');
   };
 
@@ -4409,8 +4595,14 @@ async function playItem(id, dir, title, opt) {
     if (v === 'asr') { runSubAsr(); return; }
     const s = pSubList[Number(v)];
     if (!s) { toast('这条字幕失效了，关掉面板重开一次'); return; }
-    // 同一条再点一下＝关掉，跟腾讯视频一样
-    if (pSubOn && pSubName === s.name) { pSubWant = false; setSubOn(false); close(); toast('字幕已关'); return; }
+    // 点已匹配的字幕只负责“打开/确认”，绝不再点一下关掉。
+    // 用户看到“已匹配”再点它，本来就是要看字；以前这里直接 setSubOn(false)，
+    // 表现就是“点了字幕反而没字”。要关闭请走上面的「关闭字幕」。
+    if (pSubOn && (pSubKey ? pSubKey === subKeyOf(s) : pSubName === s.name)) {
+      close();
+      toast('字幕已经开着；如果这一句没字，是当前时间点没有对白');
+      return;
+    }
     // 先收面板再去取字幕：取一份要几秒，面板杵在画面中间会让人以为没反应
     close();
     pSubWant = true;
@@ -4446,8 +4638,23 @@ async function playItem(id, dir, title, opt) {
       put('#pmsSub', sub && sub !== '字幕' ? sub : '选择字幕');
       const aud = ($('#pAudio') && $('#pAudio').textContent.trim()) || '';
       put('#pmsAudio', aud && aud !== '音轨' ? aud : '选择音轨');
+      put('#pmsAutoSkipV', autoSkipSettingOn() ? '开' : '关');
+      const autoRow = $('#pmsAutoSkip');
+      if (autoRow) autoRow.setAttribute('aria-pressed', autoSkipSettingOn() ? 'true' : 'false');
     };
     moreBtn.onclick = (e) => { e.stopPropagation(); moreFill(); moreSheet.classList.add('on'); };
+    const autoSkipRow = $('#pmsAutoSkip');
+    if (autoSkipRow) {
+      autoSkipRow.onclick = (e) => {
+        e.stopPropagation();
+        const next = !autoSkipSettingOn();
+        try { localStorage.setItem('wb-autoskip', next ? '1' : '0'); } catch (err) { /* 忽略 */ }
+        autoSkipRow.setAttribute('aria-pressed', next ? 'true' : 'false');
+        const v = $('#pmsAutoSkipV');
+        if (v) v.textContent = next ? '开' : '关';
+        toast(next ? '已开启自动跳过片头片尾' : '已关闭自动跳过片头片尾，仍可手动点按钮跳过');
+      };
+    }
     const moreX = $('#pMoreX'); if (moreX) moreX.onclick = moreClose;
     moreSheet.addEventListener('click', (e) => { if (e.target === moreSheet) moreClose(); });
     moreSheet.querySelectorAll('[data-more]').forEach((row) => {
@@ -4684,18 +4891,36 @@ async function playItem(id, dir, title, opt) {
   $('#pNextBig').onclick = (e) => { e.stopPropagation(); if (!playEp(1)) toast('已经是最后一集了'); };
   $('#pClose').onclick = closePlayer;
   $('#player').addEventListener('click', (e) => { if (e.target.id === 'player') closePlayer(); });
+  // 自动播放被浏览器要求先静音时，用户碰播放器任意位置（画面、字幕、音轨、音量）= 真实手势，
+  // 立刻把声音还回去；不能只等用户点到 video 本身。
+  $('#player').addEventListener('pointerdown', () => { if (pAutoMuted) restoreAutoSound(); }, true);
+  $('#player').addEventListener('click', () => { if (pAutoMuted) restoreAutoSound(); }, true);
+  // 网络恢复事件：断网期间 play() 可能被中断，恢复后媒体元素不会自己再 play。
+  window.addEventListener('online', () => {
+    setTimeout(() => {
+      if (!pGotMedia || !playerOn() || pUserPaused) return;
+      const v = PV();
+      if (!v || !v.paused || v.ended) return;
+      // 网络刚回来：把重连计数放行，并让 hls.js 立刻重新拉分片。
+      pRetryDone = false; pRecoverAt = 0; pRecoverN = 0; pReviveN = 0;
+      if (pHls && pMode === 'proxy') { try { pHls.startLoad(); } catch (e) { /* 忽略 */ } }
+      if (!resumeAfterRecovery()) revivePlayback();
+      setTimeout(() => { if (v.paused && !pUserPaused) revivePlayback(); }, 1600);
+    }, 1200);
+  });
 
   document.addEventListener('keydown', (e) => {
     if (!$('#player').classList.contains('on')) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
     if (typeof wake === 'function') wake();   // 键盘操作也算「人在操作」，把控制条叫回来
+    if (pAutoMuted) restoreAutoSound();      // 任意播放器快捷键都算用户手势，先把声音还回去
     const x = PV();
     if (e.code === 'Space' || e.key === 'k') { e.preventDefault(); if (x.paused) x.play().catch(() => {}); else x.pause(); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); x.currentTime = Math.min((x.duration || 0), x.currentTime + 5); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); x.currentTime = Math.max(0, x.currentTime - 5); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); x.volume = Math.min(1, x.volume + 0.1); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); x.volume = Math.max(0, x.volume - 0.1); }
-    else if (e.key === 'm' || e.key === 'M') { x.muted = !x.muted; }
+    else if (e.key === 'm' || e.key === 'M') { $('#pMute').click(); }
     else if (e.key === 'f' || e.key === 'F') { $('#pFs').click(); }
     else if (e.key === 'c' || e.key === 'C') { setSubOn(!pSubOn); toast(pSubOn ? '字幕已开' : '字幕已关'); }
     else if (e.key === 'Escape') closePlayer();
@@ -4712,7 +4937,7 @@ async function playItem(id, dir, title, opt) {
     } else {
       v.volume = 1;
     }
-    if (localStorage.getItem('wb-play-mute') === '1') v.muted = true;
+    if (pMutePref) v.muted = true;
   } catch (e) { /* 忽略 */ }
   paintPMute(v.muted);
   $('#pVol').value = v.muted ? 0 : Math.round(v.volume * 100);
@@ -4752,7 +4977,7 @@ async function playItem(id, dir, title, opt) {
   // ---- 片头 / 片尾：全自动，不再让用户手动标记 ----
   // 学会：前 3 分钟里只要往前拖过一次，就把落点记成「这部剧的片头长度」，只学一次、按剧名记。
   // 应用：同一部剧之后每一集开播自动跳到片头结束，右上角给 6 秒「撤销」。
-  let pLearnT = 0, pAutoFrom = -1, pAutoSkipT = null, pSkipDonePc = '', pSeekFrom = -1;
+  let pLearnT = 0, pAutoFrom = -1, pAutoSkipT = null, pSeekFrom = -1;
   v.addEventListener('timeupdate', () => {
     if (!pDrag) pLearnT = PV().currentTime;
   });
@@ -4761,16 +4986,33 @@ async function playItem(id, dir, title, opt) {
   });
   // 以前靠「用户拖一次就记住片头」——那是手动标记，而且拖进度条也会被误学。
   // 现在片头/片尾由后台音频对比自动识别，这里不再学习任何拖动落点。
+  function introTrusted(h, top) {
+    if (!h) return null;
+    // 单集 byPc 结果没有 auto 字段时，不能默认当可信；以整剧投票结论兜底。
+    // 整剧结论是“只给按钮”时，任何单集都不得自动跳。
+    const auto = top && top.auto === false ? false
+      : (h.auto === true || h.auto === false ? h.auto : (top ? top.auto === true : false));
+    return Object.assign({}, h, { auto: !!auto });
+  }
   function introHeadForPc() {
     if (!pIntroData) return null;
     const b = pIntroData.byPc && pIntroData.byPc[pCurPc];
-    return (b && b.head) || pIntroData.head || null;
+    // 这一集自己有对比结果就只认自己的，低置信度也不拿整剧结论去猜；
+    // 只有这一集完全没有结果时，才用整部剧的投票结论兜底。
+    if (b && b.head) return introTrusted(b.head, pIntroData.head);
+    return introTrusted(pIntroData.head || null, pIntroData.head);
   }
   function introTailForPc() {
     if (!pIntroData) return null;
     const b = pIntroData.byPc && pIntroData.byPc[pCurPc];
-    return (b && b.tail) || pIntroData.tail || null;
+    if (b && b.tail) return introTrusted(b.tail, pIntroData.tail);
+    return introTrusted(pIntroData.tail || null, pIntroData.tail);
   }
+  // 播放器外面的「跳过片头」按钮要用到这两个只读入口
+  window.__introHeadForPc = introHeadForPc;
+  window.__introTailForPc = introTailForPc;
+  window.__introSkipDonePc = () => pSkipDonePc;
+  window.__markIntroSkipped = () => { pSkipDonePc = pCurPc; };
   function autoSkipHead() {
     if (!AUTO_SKIP_FEATURE) return;
     if (localStorage.getItem('wb-autoskip') === '0') return;
@@ -4781,8 +5023,13 @@ async function playItem(id, dir, title, opt) {
     const from = Math.max(0, Number(auto.from) || 0);
     const to = Number(auto.to) || 0;
     if (!(to > 5)) return;
+    // 证据不够的只给按钮，不自动跳
+    if (auto.auto !== true || Number(auto.conf || 0) < INTRO_AUTO_CONF) {
+      paintSkipBtn();
+      return;
+    }
     if (x.currentTime >= to - 1) return;                 // 已经过了片头，不往回跳
-    if (x.currentTime < from - 2) return;                // 有冷开场时，先让人看完冷开场
+    if (x.currentTime < from - 1.5) return;              // 有冷开场时，先让人看完冷开场
     if (pSkipDonePc === pCurPc) return;
     pSkipDonePc = pCurPc;
     pAutoFrom = x.currentTime;
@@ -4825,24 +5072,26 @@ async function playItem(id, dir, title, opt) {
   // 片尾自动提示（提前 60 秒就露出「下一集」，不用等黑屏）
   v.addEventListener('timeupdate', () => {
     if (!pDrag) autoSkipHead();
+    paintSkipBtn();
+    paintSkipOutBtn();
     const d = PV().duration || 0;
     if (!d || d < 60) return;
     if (Date.now() - pSwitchAt < 6000) return;
-    // 识别出了片尾才自动进下一集；自动片头/片尾已停用，这里不会触发。
+    // 识别出了片尾才自动进下一集；证据不够只提示，不替用户做决定
     const tailAuto = AUTO_SKIP_FEATURE ? introTailForPc() : null;
     const outLen = tailAuto ? Number(tailAuto.outLen || 0) : 0;
-    if (outLen > 10 && epIndex() >= 0 && epIndex() < pEpsList.length - 1
+    if (outLen > 10 && autoSkipSettingOn() && epIndex() >= 0 && epIndex() < pEpsList.length - 1
         && pOutroDonePc !== pCurPc && d - PV().currentTime <= outLen
         && localStorage.getItem('wb-autonext') !== '0') {
       pOutroDonePc = pCurPc;
-      toast('已跳过片尾，播放下一集');
-      playEp(1);
+      const trust = tailAuto.auto === true && Number(tailAuto.conf || 0) >= OUTRO_AUTO_CONF;
+      showNextTip(pEpsList[epIndex() + 1].n || '', { auto: trust });
       return;
     }
-    if (tailAuto) return;   // 已有自动片尾，别再弹 45 秒提示
+    if (tailAuto) return;   // 已有片尾标记，别再弹 45 秒提示
     if (pNextShown) return;
     if (epIndex() >= 0 && epIndex() < pEpsList.length - 1 && d - PV().currentTime < 45) {
-      showNextTip(pEpsList[epIndex() + 1].n || '');
+      showNextTip(pEpsList[epIndex() + 1].n || '', { auto: false });
     }
   });
 
@@ -4866,9 +5115,11 @@ function introKeyOf() {
   if (!pCurItem) return '';
   return String(pCurItem.id || '') + '|' + String(pCurItem.dir || '');
 }
-function autoIntroEnabled() {
-  if (!AUTO_SKIP_FEATURE) return false;
+function autoSkipSettingOn() {
   try { return localStorage.getItem('wb-autoskip') !== '0'; } catch (e) { return true; }
+}
+function autoIntroEnabled() {
+  return AUTO_SKIP_FEATURE;
 }
 function pollIntroAuto(key) {
   clearTimeout(pIntroPollT);
@@ -4876,34 +5127,93 @@ function pollIntroAuto(key) {
     try {
       if (pIntroKey !== key) return;
       const r = await api('GET', '/api/intro?key=' + encodeURIComponent(key));
-      if (r && r.status === 'ready') { pIntroData = r.data; return; }
+      if (r && r.status === 'ready') { applyIntroData(r.data); return; }
       if (r && r.status === 'running') { pollIntroAuto(key); return; }
     } catch (e) { /* 忽略 */ }
   }, 5000);
+}
+function applyIntroData(d) {
+  if (!d) return;
+  pIntroData = d;
+  paintSkipBtn();
+  paintSkipOutBtn();
+  calibrateIntroEpisode();
 }
 async function ensureIntroAuto() {
   if (!autoIntroEnabled()) return;
   const key = introKeyOf();
   if (!key || key === pIntroKey) return;
   pIntroKey = key;
+  pIntroCal = Object.create(null);
   pIntroData = null;
   pOutroDonePc = '';
-  if (!pEpsList.length || pEpsList.length < 2) return;   // 电影只有一个文件，没有「集与集」可比
+  pSkipDonePc = '';
   try {
     const r = await api('GET', '/api/intro?key=' + encodeURIComponent(key));
-    if (r && r.status === 'ready' && r.data) { pIntroData = r.data; return; }
+    if (r && r.status === 'ready' && r.data) { applyIntroData(r.data); return; }
     if (r && r.status === 'running') { pollIntroAuto(key); return; }
+  } catch (e) { /* 继续走扫描 */ }
+  // 电影只有一个文件，没有「集与集」可比；只找最后 10 分钟的长黑场当片尾，
+  // 不猜片头。找到标记后仍然先给「跳过片尾」按钮，不自动切走正片。
+  if (!pEpsList.length) return;
+  if (pEpsList.length === 1) {
+    const pc = pEpsList[0] && pEpsList[0].pc;
+    const duration = Number(pIntroDuration) || Number(PV().duration) || 0;
+    if (!pc || duration < 60) return;
+    try {
+      const s = await api('POST', '/api/intro/movie', { key, pc, duration });
+      if (s && s.status === 'ready' && s.data) { applyIntroData(s.data); }
+      else if (s && s.status === 'running') pollIntroAuto(key);
+    } catch (e) { /* 识别失败只保留手动按钮，不挡播放 */ }
+    return;
+  }
+  try {
     // 取前 / 中 / 后三集，覆盖一季里片头可能换过的情况
     const picks = [...new Set([pEpsList[0], pEpsList[Math.floor(pEpsList.length / 2)], pEpsList[pEpsList.length - 1]])]
       .map((x) => x && x.pc).filter(Boolean);
     if (picks.length < 2) return;
     const s = await api('POST', '/api/intro/scan', { key, pcs: picks });
-    if (s && s.status === 'ready' && s.data) pIntroData = s.data;
+    if (s && s.status === 'ready' && s.data) applyIntroData(s.data);
     else if (s && s.status === 'running') {
       toast('正在自动识别片头/片尾，本剧第一次播放需要一会儿');
       pollIntroAuto(key);
     }
-  } catch (e) { /* 分析失败就回退到原来的手动学习，不挡播放 */ }
+  } catch (e) { /* 分析失败就回退到手动按钮，不挡播放 */ }
+}
+// 整部剧的投票结果只能代表“大多数集”。某一集片头突然变长/变短时，
+// 用这一集和已识别集再做一次单集校准；成功了就只覆盖这一集，不动全剧。
+function calibrateIntroEpisode() {
+  if (!AUTO_SKIP_FEATURE || !autoSkipSettingOn() || !pIntroData || pEpsList.length < 2 || !pCurPc) return;
+  const key = introKeyOf();
+  if (!key) return;
+  const by = pIntroData.byPc || {};
+  const cur = by[pCurPc];
+  const needHead = !(cur && cur.head && Number(cur.head.conf || 0) >= INTRO_AUTO_CONF);
+  const needTail = !(cur && cur.tail && Number(cur.tail.conf || 0) >= OUTRO_AUTO_CONF);
+  if (!needHead && !needTail) return;
+  if (!pIntroData.head && !pIntroData.tail && !Object.keys(by).length) return;
+  const calKey = key + '|' + pCurPc;
+  if (pIntroCal[calKey]) return;
+  const refPc = Object.keys(by).find((pc) => pc !== pCurPc && by[pc] && (by[pc].head || by[pc].tail))
+    || ((pEpsList.find((e) => e && e.pc && e.pc !== pCurPc) || {}).pc);
+  if (!refPc) return;
+  pIntroCal[calKey] = 1;
+  api('POST', '/api/intro/episode', { key, pc: pCurPc, refPc }).then((r) => {
+    if (!r || !r.ok || !r.data) return;
+    pIntroData.byPc = pIntroData.byPc || {};
+    pIntroData.byPc[pCurPc] = Object.assign({}, pIntroData.byPc[pCurPc], r.data);
+    paintSkipBtn();
+    paintSkipOutBtn();
+    const h = r.data.head;
+    const x = PV();
+    if (!h || h.auto !== true || Number(h.conf || 0) < INTRO_AUTO_CONF) return;
+    const from = Number(h.from) || 0, to = Number(h.to) || 0;
+    if (!(to > from + 5) || pSkipDonePc === pCurPc) return;
+    if (x.currentTime < from - 1.5 || x.currentTime >= to - 1) return;
+    pSkipDonePc = pCurPc;
+    try { x.currentTime = to; } catch (e) { return; }
+    toast('已按本集校准，跳过片头');
+  }).catch(() => {}).finally(() => { delete pIntroCal[calKey]; });
 }
 let pNextShown = false, pNextTimer = null;
 function epIndex() {
@@ -4933,18 +5243,73 @@ function paintEpBtns() {
   paintSkipBtn();
 }
 function paintSkipBtn() {
-  // 片头/片尾已经改成全自动（学会了就自动跳），不再放「标记片头」这种要用户动手的按钮
   const b = $('#pSkipBtn');
-  if (b) b.style.display = 'none';
+  if (!b) return;
+  const x = PV();
+  const h = (typeof window.__introHeadForPc === 'function') ? window.__introHeadForPc() : null;
+  const from = h ? Math.max(0, Number(h.from) || 0) : 0;
+  const to = h ? Number(h.to) || 0 : 0;
+  const done = (typeof window.__introSkipDonePc === 'function') ? window.__introSkipDonePc() : '';
+  // pCurPc 还没初始化时 done 也是空，不能把「两个空值相等」当成已跳过；否则手动的「跳过片头」永远不出现。
+  const skippedThis = !!(done && pCurPc && done === pCurPc);
+  const show = !!(h && to > from + 5 && x.currentTime >= from - 1 && x.currentTime < to - 1 && !skippedThis);
+  b.style.display = show ? '' : 'none';
+  if (!b.dataset.skipBound) {
+    b.dataset.skipBound = '1';
+    b.onclick = () => {
+      const cur = (typeof window.__introHeadForPc === 'function') ? window.__introHeadForPc() : null;
+      if (!cur) return;
+      const end = Number(cur.to) || 0;
+      if (end > 0) {
+        if (typeof window.__markIntroSkipped === 'function') window.__markIntroSkipped();
+        try { PV().currentTime = end; } catch (e) { return; }
+        b.style.display = 'none';
+        toast('已跳过片头');
+      }
+    };
+  }
 }
-function showNextTip(name) {
+function paintSkipOutBtn() {
+  const b = $('#pSkipOutBtn');
+  if (!b) return;
+  const x = PV();
+  const d = Number(x.duration) || 0;
+  const t = (typeof window.__introTailForPc === 'function') ? window.__introTailForPc() : null;
+  const outLen = t ? Number(t.outLen || 0) : 0;
+  const remain = d - Number(x.currentTime || 0);
+  // 剧集片尾走「下一集」倒计时；电影没有下一集，给一个明确的「跳过片尾」
+  const isMovie = pEpsList.length < 2;
+  const show = !!(isMovie && t && outLen > 8 && remain <= outLen + 3 && remain > 1 && pOutroDonePc !== pCurPc);
+  b.style.display = show ? '' : 'none';
+  if (!b.dataset.skipBound) {
+    b.dataset.skipBound = '1';
+    b.onclick = () => {
+      const cur = (typeof window.__introTailForPc === 'function') ? window.__introTailForPc() : null;
+      if (!cur) return;
+      const dur = Number(PV().duration) || 0;
+      const gap = Math.max(0, Number(cur.endGap) || 0);
+      pOutroDonePc = pCurPc;
+      // 跳到片尾会触发 115 的最后一小段请求，短时间内的网络重试提示不要盖掉“已跳过片尾”。
+      OUTRO_QUIET_UNTIL = Date.now() + 8000;
+      try { PV().currentTime = Math.max(0, dur - gap); } catch (e) { return; }
+      b.style.display = 'none';
+      toast('已跳过片尾');
+    };
+  }
+}
+function showNextTip(name, opts = {}) {
+  const auto = opts.auto !== false;
   pNextShown = true;
   const box = $('#pNextTip');
   let left = 6;
-  const paint = () => { $('#pNextTxt').textContent = (name ? '《' + String(name).slice(0, 18) + '》' : '下一集') + ' · ' + left + ' 秒后播放'; };
+  const paint = () => {
+    const who = name ? '《' + String(name).slice(0, 18) + '》' : '下一集';
+    $('#pNextTxt').textContent = auto ? (who + ' · ' + left + ' 秒后播放') : (who + ' · 已到片尾');
+  };
   paint();
   box.classList.add('on');
   clearInterval(pNextTimer);
+  if (!auto) return;
   pNextTimer = setInterval(() => {
     left -= 1;
     if (left <= 0) { clearInterval(pNextTimer); hideNextTip(); if (playEp(1)) toast('已自动播放下一集'); return; }
@@ -5364,6 +5729,10 @@ function openSet() {
       .forEach((fn) => { try { fn(); } catch (e) { /* 忽略 */ } });
   }
   if (CUR_SEC === 'logs') Promise.resolve(usersP).then(() => loadLogs()).catch(() => {});
+  // 版本号是异步拿的：打开设置时如果还是占位符，补拉一次状态，别让用户看到「—」。
+  if (window.IS_OWNER && $('#updCur') && /^[—\s]*$/.test($('#updCur').textContent || '')) {
+    updPoll().catch(() => {});
+  }
   // 抽屉一开就把 115 登录状态刷一次（这个请求走本地缓存，几毫秒），右上角那颗状态才不会是「检测中」
   try { loadStatus(); } catch (e) { /* 忽略 */ }
   drawerEl.classList.add('on'); maskEl.classList.add('on');
@@ -5389,7 +5758,71 @@ $('#segSync').onclick = (e) => {
   localStorage.setItem('wb-sync-ms', b.dataset.ms); applySync();
   toast(Number(b.dataset.ms) ? `已设为每 ${Number(b.dataset.ms) / 1000} 秒静默对齐` : '已关闭静默同步');
 };
+function paintAutoSkipSetting() {
+  const on = autoSkipSettingOn();
+  document.querySelectorAll('#segAutoSkip button').forEach((b) => {
+    const hit = (b.dataset.v === '1') === on;
+    b.classList.toggle('on', hit);
+    b.setAttribute('aria-pressed', hit ? 'true' : 'false');
+  });
+  const row = $('#pmsAutoSkip');
+  if (row) row.setAttribute('aria-pressed', on ? 'true' : 'false');
+  const v = $('#pmsAutoSkipV');
+  if (v) v.textContent = on ? '开' : '关';
+}
+const segAutoSkip = $('#segAutoSkip');
+if (segAutoSkip) {
+  segAutoSkip.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const on = b.dataset.v === '1';
+    try { localStorage.setItem('wb-autoskip', on ? '1' : '0'); } catch (err) { /* 忽略 */ }
+    paintAutoSkipSetting();
+    toast(on ? '已开启自动跳过片头片尾' : '已关闭自动跳过片头片尾，仍可手动点按钮跳过');
+  };
+}
+paintAutoSkipSetting();
 $('#setSyncNow').onclick = () => { loadLibrary(true); };
+
+/* 小语音音色：只存在这台设备上，网页和 TV 同源共用；外网不通时前端自动退回系统语音 */
+function voiceSettingKey() {
+  try {
+    const v = String(localStorage.getItem('wb-voice') || '').toLowerCase();
+    return /^(xiaoxiao|xiaoyi|yunxi)$/.test(v) ? v : 'xiaoxiao';
+  } catch (e) { return 'xiaoxiao'; }
+}
+function paintVoiceSetting() {
+  const cur = voiceSettingKey();
+  document.querySelectorAll('#segVoice button').forEach((b) => {
+    const hit = b.dataset.v === cur;
+    b.classList.toggle('on', hit);
+    b.setAttribute('aria-pressed', hit ? 'true' : 'false');
+  });
+}
+const segVoice = $('#segVoice');
+if (segVoice) {
+  segVoice.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const v = String(b.dataset.v || '');
+    if (!/^(xiaoxiao|xiaoyi|yunxi)$/.test(v)) return;
+    try { localStorage.setItem('wb-voice', v); } catch (err) { /* 忽略 */ }
+    paintVoiceSetting();
+    const name = v === 'xiaoyi' ? '晓伊' : v === 'yunxi' ? '云希' : '小晓';
+    toast('小语音已换成' + name + (window.VOICE_TTS ? '，点「试听」听一下' : ''));
+  };
+}
+const voiceTry = $('#voiceTry');
+if (voiceTry) {
+  voiceTry.onclick = () => {
+    if (!window.VOICE_TTS || !window.VOICE_TTS.speak) { toast('当前浏览器不支持语音播放'); return; }
+    const v = voiceSettingKey();
+    const name = v === 'xiaoyi' ? '晓伊' : v === 'yunxi' ? '云希' : '小晓';
+    window.VOICE_TTS.speak('你好，我是' + name + '。这样说话，是不是自然多了？', {
+      onstart: () => { voiceTry.textContent = '播放中'; },
+      onend: () => { voiceTry.textContent = '试听'; },
+    });
+  };
+}
+paintVoiceSetting();
 
 /* 存储与缓存：只展示/清理 data/cache 与 data/logs，台账和 115 文件不在这里 */
 let storageInfo = null;
@@ -5408,7 +5841,7 @@ function drawOffsite(o) {
   o = o || {};
   const st = $('#offsiteState');
   if (st) {
-    if (!o.cliReady) st.textContent = '上传组件缺失（tools/115driver）';
+    if (!o.cliReady) st.textContent = '上传组件缺失（tools/115driver），暂不能开启';
     else if (o.busy) st.textContent = '正在上传…';
     else if (o.lastOk) {
       const d = new Date(Number(o.lastAt) || 0);
@@ -5419,7 +5852,11 @@ function drawOffsite(o) {
     else st.textContent = o.enabled ? '已开启，等第一次上传' : '未开启';
   }
   if ($('#offsiteDir')) $('#offsiteDir').textContent = o.remoteDir || '—';
-  if ($('#offsiteOn')) $('#offsiteOn').checked = !!o.enabled;
+  // 组件缺失时别让复选框看起来“能开”：开了也不会传，属于空按钮。
+  const offsiteMissing = o.cliReady === false;
+  if ($('#offsiteOn')) { $('#offsiteOn').checked = !!o.enabled; $('#offsiteOn').disabled = offsiteMissing; }
+  if ($('#offsiteRun')) $('#offsiteRun').disabled = offsiteMissing;
+  if ($('#offsiteSave')) $('#offsiteSave').disabled = offsiteMissing;
   if ($('#offsiteTip')) $('#offsiteTip').textContent = o.lastMsg || '只在 115 的「影视库/软件备份/115影视库-便携版」里放 zip 快照，不动影片；默认每天一份，远端保留最近 ' + (o.keep || 14) + ' 份。';
 }
 async function loadOffsite() {
@@ -5457,7 +5894,7 @@ function drawCodeBackup(o) {
   o = o || {};
   const st = $('#codeBackupState');
   if (st) {
-    if (!o.cliReady) st.textContent = '上传组件缺失（tools/115driver）';
+    if (!o.cliReady) st.textContent = '上传组件缺失（tools/115driver），暂不能开启';
     else if (!o.deployReady) st.textContent = '缺少一键部署 exe，需要重新打包';
     else if (o.busy) st.textContent = '正在打包上传…';
     else if (o.lastOk) st.textContent = '上次成功 · ' + (o.lastFile || '') + (o.lastAt ? ' · ' + codeBackupTime(o.lastAt) : '');
@@ -5471,7 +5908,8 @@ function drawCodeBackup(o) {
     if (o.lastBytes) bits.push(cacheFmt(o.lastBytes));
     $('#codeBackupFile').textContent = bits.filter(Boolean).join(' · ');
   }
-  if ($('#codeBackupOn')) $('#codeBackupOn').checked = !!o.enabled;
+  if ($('#codeBackupOn')) { $('#codeBackupOn').checked = !!o.enabled; $('#codeBackupOn').disabled = o.cliReady === false; }
+  if ($('#codeBackupRun')) $('#codeBackupRun').disabled = o.cliReady === false;
   if ($('#codeBackupSecrets')) $('#codeBackupSecrets').checked = !!o.includeSecrets;
   if ($('#codeBackupTip')) {
     const base = o.includeSecrets
@@ -5517,7 +5955,7 @@ document.addEventListener('click', (e) => {
 function drawStorage(s) {
   storageInfo = s;
   $('#storageTotal').textContent = cacheFmt(s.totalBytes);
-  $('#storageBreak').textContent = `海报 ${cacheFmt(s.posterBytes)} / ${s.posterFiles} 张 · 刮削 ${cacheFmt(s.metaBytes)} · 同步 ${cacheFmt(s.liveBytes)} · 日志 ${cacheFmt(s.logBytes)} · 上一版备份 ${cacheFmt(s.backupBytes)}`;
+  $('#storageBreak').textContent = `海报 ${cacheFmt(s.posterBytes)} / ${s.posterFiles} 张 · 刮削 ${cacheFmt(s.metaBytes)} · 同步 ${cacheFmt(s.liveBytes)} · 字幕 ${cacheFmt(s.subtitleBytes)} · SRT ${cacheFmt(s.srtBytes)} · AI 临时 ${cacheFmt(s.asrTempBytes)} · 日志 ${cacheFmt(s.logBytes)} · 上一版备份 ${cacheFmt(s.backupBytes)}`;
   const bk = s.backup;
   $('#storageBackup').textContent = bk ? `${bk.count} 份 / ${cacheFmt(bk.bytes)}${bk.latest ? ' · 最近 ' + backupTime(bk.latest) : ''}` : '未创建';
   const snaps = Array.isArray(s.snapshots) ? s.snapshots : [];
@@ -5527,9 +5965,14 @@ function drawStorage(s) {
   else if (snaps.length) $('#backupSelect').value = snaps[0].name;
   $('#cacheCapMB').value = s.settings.cacheCapMB;
   $('#logCapMB').value = s.settings.logCapMB;
+  if ($('#subtitleDir')) $('#subtitleDir').value = s.settings.subtitleDir || '';
+  if ($('#subtitleCacheCapMB')) $('#subtitleCacheCapMB').value = s.settings.subtitleCacheCapMB;
+  if ($('#srtCacheCapMB')) $('#srtCacheCapMB').value = s.settings.srtCacheCapMB;
+  if ($('#asrCapMB')) $('#asrCapMB').value = s.settings.asrCapMB;
   $('#storageAutoTrim').checked = !!s.settings.autoTrim;
-  $('#storageState').textContent = s.settings.autoTrim ? `自动清理 · 海报上限 ${s.settings.cacheCapMB} MB` : '未开启自动清理';
-  $('#storageTip').textContent = `海报缓存 ${cacheFmt(s.posterBytes)}，上限 ${s.settings.cacheCapMB} MB；日志 ${cacheFmt(s.logBytes)}，上限 ${s.settings.logCapMB} MB。台账每天自动快照，保留最近 ${bk ? bk.keep : 14} 份。`;
+  $('#storageState').textContent = s.settings.autoTrim ? `自动清理 · 总上限 ${s.settings.cacheCapMB} MB` : '未开启自动清理';
+  $('#storageTip').textContent = `本机缓存总上限 ${s.settings.cacheCapMB} MB · 字幕 ${cacheFmt(s.subtitleBytes)} / ${s.settings.subtitleCacheCapMB} MB · SRT ${cacheFmt(s.srtBytes)} / ${s.settings.srtCacheCapMB} MB · AI 临时 ${cacheFmt(s.asrTempBytes)} / ${s.settings.asrCapMB} MB · 日志 ${cacheFmt(s.logBytes)} / ${s.settings.logCapMB} MB。字幕目录：${s.subtitleDir || '—'}（${s.subtitleDirFiles || 0} 个文件，${cacheFmt(s.subtitleDirBytes)}）。`;
+  if ($('#subtitleDirTip')) $('#subtitleDirTip').textContent = `当前目录：${s.subtitleDir || '未设置'}，扫到 ${s.subtitleDirFiles || 0} 个字幕文件（${cacheFmt(s.subtitleDirBytes)}）。播放时按片名和集号自动匹配，优先用这里的字幕；只读扫描，不会改动或删除你的文件。`;
   drawOffsite(s.offsite || {});
   drawCodeBackup(s.code || {});
   if (typeof CUR_SEC !== 'undefined' && CUR_SEC === 'ovw') paintOverview();
@@ -5709,17 +6152,32 @@ if ($('#pathReset')) $('#pathReset').onclick = () => pathResetDefault();
 async function saveStorageCaps() {
   const cacheCapMB = Number($('#cacheCapMB').value);
   const logCapMB = Number($('#logCapMB').value);
-  if (!Number.isFinite(cacheCapMB) || cacheCapMB < 50 || cacheCapMB > 10240) return toast('海报上限填 50–10240 MB');
+  const subtitleCacheCapMB = Number($('#subtitleCacheCapMB') ? $('#subtitleCacheCapMB').value : 128);
+  const srtCacheCapMB = Number($('#srtCacheCapMB') ? $('#srtCacheCapMB').value : 256);
+  const asrCapMB = Number($('#asrCapMB') ? $('#asrCapMB').value : 1024);
+  if (!Number.isFinite(cacheCapMB) || cacheCapMB < 50 || cacheCapMB > 10240) return toast('本机缓存总上限填 50–10240 MB');
   if (!Number.isFinite(logCapMB) || logCapMB < 2 || logCapMB > 200) return toast('日志上限填 2–200 MB');
-  const r = await api('POST', '/api/storage', { action: 'save', cacheCapMB, logCapMB, autoTrim: $('#storageAutoTrim').checked });
+  if (!Number.isFinite(subtitleCacheCapMB) || subtitleCacheCapMB < 10 || subtitleCacheCapMB > 10240) return toast('字幕缓存上限填 10–10240 MB');
+  if (!Number.isFinite(srtCacheCapMB) || srtCacheCapMB < 10 || srtCacheCapMB > 10240) return toast('SRT 缓存上限填 10–10240 MB');
+  if (!Number.isFinite(asrCapMB) || asrCapMB < 10 || asrCapMB > 20480) return toast('AI 临时缓存上限填 10–20480 MB');
+  const body = {
+    action: 'save', cacheCapMB, logCapMB, subtitleCacheCapMB, srtCacheCapMB, asrCapMB,
+    autoTrim: $('#storageAutoTrim').checked,
+  };
+  if ($('#subtitleDir')) body.subtitleDir = String($('#subtitleDir').value || '').trim();
+  const r = await api('POST', '/api/storage', body);
   if (!r || !r.ok) return toast((r && r.msg) || '保存失败');
   drawStorage(r);
-  toast('缓存上限已保存');
+  toast('缓存上限和字幕目录已保存');
 }
 async function cleanStorage(target) {
-  const names = { posters: '海报缓存', metadata: '刮削缓存', logs: '访问日志' };
+  const names = { posters: '海报缓存', metadata: '刮削缓存', subtitle: '字幕文本缓存', srt: 'SRT 原始文件缓存', 'asr-temp': 'AI 识别临时文件', logs: '访问日志' };
   const label = names[target] || target;
-  if (!confirm(`确定清理${label}？` + (target === 'posters' ? '海报会重新慢慢补回来，不影响片子本身。' : '不影响影视库台账。'))) return;
+  const extra = target === 'posters' ? '海报会重新慢慢补回来，不影响片子本身。'
+    : target === 'srt' ? '在线找过的原始字幕会重新下载，不影响已经挂到 115 的字幕。'
+      : target === 'asr-temp' ? '只清 AI 识别过程中的音频临时文件，已经生成的字幕保留。'
+        : '不影响影视库台账。';
+  if (!confirm(`确定清理${label}？` + extra)) return;
   const r = await api('POST', '/api/storage', { action: 'clean', target });
   if (!r || !r.ok) return toast((r && r.msg) || '清理失败');
   drawStorage(r);
@@ -5745,6 +6203,9 @@ $('#storageBackupNow').onclick = () => { backupNow().catch(() => toast('备份�
 $('#backupRestore').onclick = () => { restoreBackup().catch(() => toast('恢复失败')); };
 $('#cleanPoster').onclick = () => { cleanStorage('posters').catch(() => toast('清理失败')); };
 $('#cleanMeta').onclick = () => { cleanStorage('metadata').catch(() => toast('清理失败')); };
+if ($('#cleanSubtitle')) $('#cleanSubtitle').onclick = () => { cleanStorage('subtitle').catch(() => toast('清理失败')); };
+if ($('#cleanSrt')) $('#cleanSrt').onclick = () => { cleanStorage('srt').catch(() => toast('清理失败')); };
+if ($('#cleanAsr')) $('#cleanAsr').onclick = () => { cleanStorage('asr-temp').catch(() => toast('清理失败')); };
 $('#cleanLog').onclick = () => { cleanStorage('logs').catch(() => toast('清理失败')); };
 
 /* 远程访问：地址 + 访问密码 */
@@ -6503,22 +6964,22 @@ function updStopPoll() {
 
 async function updPoll() {
   const r = await api('GET', '/api/update/state', null, { noRetry: true, timeoutMs: 20000 });
-  if (s && s.ok) {
-    updPaint(s);
-    if (s.applied) { location.reload(); return; }
-    if (s.canApply) updStopPoll();            // 已经就绪，别再刷了
-    if (s.progress && s.progress.phase === 'error') updStopPoll();
+  if (r && r.ok) {
+    updPaint(r);
+    if (r.applied) { location.reload(); return; }
+    if (r.canApply) updStopPoll();            // 已经就绪，别再刷了
+    if (r.progress && r.progress.phase === 'error') updStopPoll();
   }
 }
 
-async function updCheck(force) {
+async function updCheck(force, silent) {
   const st = $('#updState');
-  if (st) st.textContent = '正在检查…';
+  if (st && !silent) st.textContent = '正在检查…';
   const r = await api('POST', '/api/update/check', { force: !!force }, { noRetry: true, timeoutMs: 25000 });
   if (!r || r.ok === false) {
-    if (st) st.textContent = '检查失败';
+    if (!silent && st) st.textContent = '检查失败';
     const tip = $('#updTip');
-    if (tip) tip.textContent = (r && r.msg) || '检查失败，稍后再试';
+    if (!silent && tip) tip.textContent = (r && r.msg) || '检查失败，稍后再试';
     return r;
   }
   UPD.latest = r.latest || '';
@@ -6571,7 +7032,8 @@ function maybeAutoCheckUpdate() {
   try {
     if (!window.IS_OWNER || UPD.autoTried) return;
     UPD.autoTried = true;
-    updCheck(false).catch(() => {});
+    updPoll().catch(() => {});
+    updCheck(false, true).catch(() => {});
   } catch (e) { /* 更新模块还没就绪就算了 */ }
 }
 
@@ -6584,10 +7046,12 @@ function initUpdate() {
       return updDownload();
     };
   }
-  if (!window.IS_OWNER) return;
+  // 当前版本不依赖管理员权限，先填上；更新检查仍只给超级管理员跑。
   api('GET', '/api/version', null, { noRetry: true, timeoutMs: 8000 })
     .then((v) => { const cur = $('#updCur'); if (cur && v && v.version) cur.textContent = v.version; })
     .catch(() => {});
+  if (!window.IS_OWNER) return;
+  updPoll().catch(() => {});
 }
 initUpdate();
 
@@ -7774,17 +8238,29 @@ $('#vnav').querySelectorAll('button').forEach((b) => {
 });
 initVnavPill();
 initTabPills();
-// 顶栏快捷入口：收藏夹 = 影视库 + ★收藏夹分类；观看历史 = 我的页滚到「最近观看」
+// 工具菜单：AI 找片 / TV 模式收在这里，顶栏只保留工具、通知、设置
+(() => {
+  const wrap = $('#toolWrap'), btn = $('#toolBtn'), panel = $('#toolPanel');
+  if (!wrap || !btn || !panel) return;
+  const close = () => { panel.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); };
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    const on = !panel.classList.contains('on');
+    panel.classList.toggle('on', on);
+    btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+  };
+  const closeBtn = $('#toolClose');
+  if (closeBtn) closeBtn.onclick = close;
+  panel.querySelectorAll('a.tool-item').forEach((a) => a.addEventListener('click', close));
+  document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+})();
+// 我的页快捷入口：收藏夹 = 影视库 + ★收藏夹分类
 if ($('#hdrFav')) $('#hdrFav').onclick = () => {
   switchView('lib', false);
   const t = document.querySelector('#tabs .tab[data-f="__fav"]');
   if (t) t.click();
   window.scrollTo({ top: 0, behavior: 'smooth' });
-};
-if ($('#hdrHistory')) $('#hdrHistory').onclick = () => {
-  switchView('me', false);
-  const c = $('#meRecentCount') && $('#meRecentCount').closest('.card');
-  if (c) setTimeout(() => c.scrollIntoView({ behavior: 'smooth', block: 'start' }), 320);
 };
 // 容量守则 / 重复检测属于「维护」，搬进设置抽屉的「库维护」里，
 // 影视库页面只留列表本身（不然看片要滚过两屏设置）
@@ -9086,8 +9562,9 @@ function startWatch() {
     seen.push(key);
     try { localStorage.setItem('qpSeen', JSON.stringify(seen.slice(-100))); } catch (e) { /* 忽略 */ }
     qpBanner(x);
-    // 有新片落地就顺手把影视库重算一遍：不然「本工具入库」「电影」这些计数还是昨天的旧快照
-    loadLibrary(true);
+    // 有新片落地就顺手把影视库重算一遍：不然「本工具入库」「电影」这些计数还是昨天的旧快照。
+    // 这是后台自动对齐，不是用户点「刷新」，所以走静默刷新，不弹「正在和网盘同步」的粘性提示。
+    loadLibrary(true, true);
   };
   run();
   if (!WATCH_T) WATCH_T = setInterval(run, 20000);
@@ -10489,6 +10966,7 @@ function openCardSheet(el, pos) {
   } else {
     btns.push(['播放', '', 'play']);
     btns.push([item.star ? '★ 取消收藏' : '☆ 加入收藏', '', 'star']);
+    if (ME_PRIV) btns.push([item.private ? '取消私人（放回公共库）' : '设为私人（家人看不到）', '', 'private']);
     if (canSub) btns.push(['订阅追更', '', 'sub']);
     btns.push(['移入回收站（可找回）', 'danger', 'del']);
   }
@@ -10516,6 +10994,19 @@ function openCardSheet(el, pos) {
         const r = await api('POST', '/api/star', { id, name, dir, on: !item.star });
         toast(r.msg || (r.ok ? '已更新收藏' : '失败'));
         if (r.ok) loadLibrary(false);
+        return;
+      }
+      if (k === 'private') {
+        close();
+        const on = !item.private;
+        toast(on ? '正在设为私人，文件夹会读一遍子文件…' : '正在取消私人…', { sticky: true });
+        try {
+          const r = await api('POST', on ? '/api/v3/private/add' : '/api/v3/private/remove', { id, name, dir });
+          toast(r.msg || (on ? '已设为私人' : '已取消私人'), { kind: r.ok ? 'ok' : 'warn', duration: 5000 });
+          if (r.ok) loadLibrary(false);
+        } catch (e) {
+          toast('操作失败：' + (e.message || '请重试'), { kind: 'warn', duration: 5000 });
+        }
         return;
       }
       if (k === 'sub') {
@@ -10630,6 +11121,7 @@ function renderLibrary(noPoster) {
   const isFav = libFilter === '__fav';
   const isTool = libFilter === '__tool';
   const isDaily = libFilter === '__daily';
+  const isPrivate = libFilter === '__private';
   // 回收站是独立场景：保留时长这类设置只在进「回收站」时才露出来
   document.body.classList.toggle('trashing', isTrash);
   const tb = $('#trashBar'); if (tb) tb.classList.toggle('on', isTrash);
@@ -10643,10 +11135,15 @@ function renderLibrary(noPoster) {
   const presentIds = new Set((LIB.items || []).map((x) => String(x.id)));
   libPendingDel.forEach((id) => { if (!presentIds.has(id)) libPendingDel.delete(id); });
   if (!isTrash && libPendingDel.size) rows = rows.filter((x) => !libPendingDel.has(String(x.id)));
+  // 私人片库：owner 的公共分类里不出现，只在「私人片库」里看；
+  // 普通成员/管理员能看到的 private 条目只有 owner 共享给他的，继续留在公共库里。
+  if (!isTrash && ME_PRIV) {
+    rows = isPrivate ? rows.filter((x) => x.private) : rows.filter((x) => !x.private);
+  }
   if (isFav) rows = rows.filter((x) => x.star);
   else if (isTool) rows = rows.filter((x) => x.tracked);
   else if (isDaily) rows = rows.filter((x) => x.auto && (!x.state || x.state === 'done'));
-  else if (!isTrash && libFilter !== 'all') rows = rows.filter((x) => x.dir === libFilter);
+  else if (!isTrash && !isPrivate && libFilter !== 'all') rows = rows.filter((x) => x.dir === libFilter);
   if (libQ) {
     const k = libQ.toLowerCase();
     rows = rows.filter((x) => String(x.name).toLowerCase().includes(k));
@@ -10680,22 +11177,25 @@ function renderLibrary(noPoster) {
   });
   syncSelWraps();
 
-  const totalSize = (LIB.items || []).reduce((a, x) => a + (x.size || 0), 0);
+  // owner 的公共统计不含私人片；私人片只在「私人片库」标签里单独算。
+  const ownerPrivate = ME_PRIV ? (LIB.items || []).filter((x) => x.private) : [];
+  const baseItems = ME_PRIV ? (LIB.items || []).filter((x) => !x.private) : (LIB.items || []);
+  const totalSize = baseItems.reduce((a, x) => a + (x.size || 0), 0);
   const byDir = {};
-  (LIB.items || []).forEach((x) => { byDir[x.dir] = (byDir[x.dir] || 0) + 1; });
-  const favCount = (LIB.items || []).filter((x) => x.star).length;
-  const toolCount = (LIB.items || []).filter((x) => x.tracked).length;
-  const dailyCount = (LIB.items || []).filter((x) => x.auto && (!x.state || x.state === 'done')).length;
+  baseItems.forEach((x) => { byDir[x.dir] = (byDir[x.dir] || 0) + 1; });
+  const favCount = baseItems.filter((x) => x.star).length;
+  const toolCount = baseItems.filter((x) => x.tracked).length;
+  const dailyCount = baseItems.filter((x) => x.auto && (!x.state || x.state === 'done')).length;
   // tab 上带数量，一眼看出每个分类有多少
-  const nOf = { all: (LIB.items || []).length, __fav: favCount, __trash: (LIB.trash || []).length, __tool: toolCount, __daily: dailyCount };
+  const nOf = { all: baseItems.length, __fav: favCount, __trash: (LIB.trash || []).length, __tool: toolCount, __daily: dailyCount, __private: ownerPrivate.length };
   document.querySelectorAll('#tabs .tab').forEach((t) => {
     const f = t.dataset.f;
     const n = (f in nOf) ? nOf[f] : (byDir[f] || 0);
     t.innerHTML = `${esc(t.dataset.base || f)} <span class="tnum">${n}</span>`;
   });
   const staleTag = LIB.stale ? '<span class="tag w">缓存</span> ' : '';
-  const toolSize = (LIB.items || []).filter((x) => x.tracked).reduce((a, x) => a + (x.size || 0), 0);
-  const dailySize = (LIB.items || []).filter((x) => x.auto && (!x.state || x.state === 'done')).reduce((a, x) => a + (x.size || 0), 0);
+  const toolSize = baseItems.filter((x) => x.tracked).reduce((a, x) => a + (x.size || 0), 0);
+  const dailySize = baseItems.filter((x) => x.auto && (!x.state || x.state === 'done')).reduce((a, x) => a + (x.size || 0), 0);
   // 有筛选词时，先说「筛出几条」，别让人以为库里只剩这么多
   const filterTag = libQ ? `<span class="tag g">筛出 ${rows.length}</span> ` : '';
   const trashSize = (LIB.trash || []).reduce((a, x) => a + (x.size || 0), 0);
@@ -10705,10 +11205,11 @@ function renderLibrary(noPoster) {
     : '—';
   $('#libStat').innerHTML = filterTag + staleTag + (isTrash
     ? `回收站 ${(LIB.trash || []).length} 项${trashSize ? ' · ' + fmt(trashSize) : ''}`
+    : isPrivate ? `私人片库 ${ownerPrivate.length} 项 · ${fmt(ownerPrivate.reduce((a, x) => a + (x.size || 0), 0))} · 只有你能看到`
     : isTool ? `本工具入库 ${toolCount} 项 · ${fmt(toolSize)}`
     : isDaily ? `每日推荐入库 ${dailyCount} 项 · ${fmt(dailySize)}`
-    : `${(LIB.items || []).length} 项 · ${fmt(totalSize)} · 电影${byDir['电影'] || 0} 剧集${byDir['剧集'] || 0} 动画${byDir['动画'] || 0} 原盘${byDir['4K原盘电影'] || 0} · ★${favCount}`);
-  $('#vnLib').textContent = (LIB.items || []).length ? String((LIB.items || []).length) : '';
+    : `${baseItems.length} 项 · ${fmt(totalSize)} · 电影${byDir['电影'] || 0} 剧集${byDir['剧集'] || 0} 动画${byDir['动画'] || 0} 原盘${byDir['4K原盘电影'] || 0} · ★${favCount}`);
+  $('#vnLib').textContent = baseItems.length ? String(baseItems.length) : '';
   if (document.body.dataset.v === 'lib' && !SEARCH_ACTIVE && LIB.stale && LIB.msg) $('#notes').textContent = LIB.msg;
 
   if (!rows.length) {
@@ -10716,6 +11217,7 @@ function renderLibrary(noPoster) {
     let extra = '';
     const kw = String(libQ || '').trim();
     if (isTrash) msg = '回收站是空的';
+    else if (isPrivate) msg = '私人片库还是空的：在公共影视库里右键/长按一部，点「设为私人」';
     else if (isFav) msg = '还没有星标条目，点条目右边的 ☆ 就能收藏';
     else if (isTool) msg = '本工具还没有入库过东西';
     else if (isDaily) msg = '每日推荐还没有入库条目（每天到点自动下，或在「每日热门」里点立即执行）';
@@ -10784,6 +11286,7 @@ function renderLibrary(noPoster) {
         <div class="pname">${esc(x.name)}</div>
         <div class="pmeta">
           <span class="tag n">${esc(x.dir)}</span>
+          ${x.private ? `<span class="tag ${x.privateOwner ? 'w' : 'g'}">${x.privateOwner ? '私人' : '共享'}</span>` : ''}
           ${x.size ? '<span>' + fmt(x.size) + '</span>' : ''}
           ${x.tracked ? '<span class="tag g">本工具</span>' : ''}
           ${x.auto ? '<span class="tag w">每日</span>' : ''}
@@ -10799,6 +11302,7 @@ function renderLibrary(noPoster) {
         <div class="t" title="${esc(x.name)}">${esc(x.name)}</div>
         <div class="m">
           <span class="tag n">${esc(x.dir)}</span>
+          ${x.private ? `<span class="tag ${x.privateOwner ? 'w' : 'g'}">${x.privateOwner ? '私人' : '共享'}</span>` : ''}
           <span>${dstr(x.time)}</span>
           ${x.size ? '<span>' + fmt(x.size) + '</span>' : ''}
           ${x.isDir ? '<span class="tag n">文件夹</span>' : ''}

@@ -26,3 +26,17 @@ public/dl/
 
 # 备份包
 *.zip
+
+# 开发临时物、回滚包和安装包
+_bak/
+_rollback_*/
+_update_backup/
+*.exe
+tools/_*
+docs/shots/
+public/models/
+public/vendor/three/
+public/js/_legacy/
+public/css/app.2026*.css
+public/js/app.2026*.js
+public/js/voice-orb-3d*.js

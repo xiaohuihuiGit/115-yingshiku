@@ -23,6 +23,9 @@ fs.writeFileSync(libFile, JSON.stringify({
 process.env.HUB115_DAV_CFG = davCfg;
 process.env.HUB115_STRM_CFG = strmCfg;
 process.env.HUB115_DAV_LIBRARY = libFile;
+// 测试必须只看临时库：本机存在 data/cache/library-live.json 时，DAV 会优先读真实库，
+// 导致测试条目被真实数据盖掉（本地跑 404，CI 却是绿的）。
+process.env.HUB115_DAV_LIVE = path.join(temp, 'library-live.json');
 process.env.HUB115_DAV_CACHE = cacheFile;
 delete process.env.HUB115_STRM_BASE;
 
@@ -130,6 +133,7 @@ async function call(routes, key, pathname, headers) {
     delete process.env.HUB115_DAV_CFG;
     delete process.env.HUB115_STRM_CFG;
     delete process.env.HUB115_DAV_LIBRARY;
+    delete process.env.HUB115_DAV_LIVE;
     delete process.env.HUB115_DAV_CACHE;
     try { fs.rmSync(temp, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
   }

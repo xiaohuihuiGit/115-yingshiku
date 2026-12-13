@@ -17,6 +17,8 @@
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:1rem;line-height:1.65}
   .wrap{width:100%;max-width:1920px;margin:0 auto;padding:clamp(1rem,2vw,1.8rem) clamp(.9rem,2.2vw,2.2rem) 5rem}
+  /* 桌面端给右下角小语音留一条安全边，避免浮球压住最后一列海报 */
+  @media (min-width:1200px){ .wrap{padding-right:calc(clamp(.9rem,2.2vw,2.2rem) + 5.4rem)} }
   :root{--hdr-h:0px}
   /* 顶栏是全局入口：滚动时像 Dock 一样吸在顶部，但只在需要时露出玻璃底，不抢内容 */
   header{display:flex;align-items:flex-start;gap:1rem;margin-bottom:1.1rem;
@@ -49,6 +51,8 @@
   .findtabs button:hover{background:var(--card2);filter:none}
   .findtabs button.on{background:transparent;color:var(--accent);font-weight:600}
   .findtabs button.on:hover{background:transparent}
+  .findtabs .find-ai{display:inline-flex;align-items:center;gap:.25rem;padding:.38rem .9rem;border-radius:.72rem;color:var(--accent);text-decoration:none;font-size:.86rem;line-height:1.2;white-space:nowrap;border-left:1px solid var(--line2);margin-left:.15rem}
+  .findtabs .find-ai:hover{background:var(--card2)}
   body[data-v="find"] [data-find-sec]{display:none}
   body[data-v="find"][data-ft="search"] #recent{display:flex}
   body[data-v="find"][data-ft="search"] #notes{display:block}
@@ -59,6 +63,7 @@
   @media (max-width:760px){
     .findtabs{position:static;top:auto;margin:.1rem 0 .8rem;width:100%;justify-content:space-between}
     .findtabs button{flex:1;padding:.42rem .5rem}
+    .findtabs .find-ai{flex:1;justify-content:center;border-left:0;margin-left:0;padding:.42rem .5rem}
   }
   /* 每日热门内部再分「今日推荐 / 规则设置」：先看名单，设置收在第二个小标签里 */
   .daily-subtabs{display:flex;align-items:center;gap:.25rem;width:max-content;max-width:100%;margin:.05rem 0 .85rem;padding:.22rem;border:1px solid var(--line);border-radius:.75rem;background:var(--card2)}
@@ -94,9 +99,15 @@
   .hdr-search{flex:0 1 34rem;min-width:12rem;max-width:none;margin-left:.3rem}
   .hdr-search .search{position:relative;margin:0;padding:0;background:transparent;flex-wrap:wrap;row-gap:.4rem}
   .hdr-search .search input{min-width:0}
+  /* 找片页还要用这个搜索框，不能藏；追更/我的不需要再放一个搜索，避免顶栏多一条 */
+  body[data-v="sub"] .hdr-search,
+  body[data-v="me"] .hdr-search{display:none}
   header{align-items:center}
   .icon{background:var(--card);border:1px solid var(--line);color:var(--txt);border-radius:.6rem;padding:.45rem .7rem;font-size:.9rem;cursor:pointer;line-height:1}
   .icon:hover{background:var(--card2)}
+  .hdr-tools .ts-lb{display:none}
+  .hdr-tools .tool-btn{display:inline-flex;align-items:center;gap:.35rem}
+  .hdr-tools .tool-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .bar{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}
   /* 页面级状态条：在页面上缘、不压影视卡片；播放器内的 #toast 仍单独保留 */
   .apptoast{display:flex;align-items:center;gap:.55rem;position:sticky;top:calc(var(--hdr-h,0px) + .35rem);z-index:10;
@@ -630,6 +641,8 @@
   .switch input:checked{background:var(--accent);border-color:var(--accent)}
   .switch input::after{content:"";position:absolute;top:.12rem;left:.14rem;width:.9rem;height:.9rem;border-radius:50%;background:var(--sub);transition:.2s}
   .switch input:checked::after{left:1.1rem;background:#fff}
+  .switch input:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.5)}
+  .switch:has(input:disabled){cursor:not-allowed;color:var(--sub)}
   .planbox{border-top:1px solid var(--line);padding:.8rem 1rem;font-size:.88rem}
   .planlist{max-height:16rem;overflow:auto;margin:.5rem 0 0;border:1px solid var(--line);border-radius:.5rem}
   .planlist div{padding:.35rem .7rem;border-bottom:1px solid var(--line2);display:flex;gap:.6rem;font-size:.85rem}
@@ -857,9 +870,9 @@
   .tnum{opacity:.5;font-size:.76rem;margin-left:.15rem;font-variant-numeric:tabular-nums}
   .tab.on .tnum{opacity:.8}
   /* 设置抽屉 */
-  .drawer-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);backdrop-filter:blur(2px);opacity:0;pointer-events:none;transition:.2s;z-index:30}
+  .drawer-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);backdrop-filter:blur(2px);opacity:0;pointer-events:none;transition:.2s;z-index:9300}
   .drawer-mask.on{opacity:1;pointer-events:auto}
-  .drawer{position:fixed;top:0;right:0;height:100%;width:36rem;max-width:94vw;background:var(--card);border-left:1px solid var(--line);z-index:31;display:flex;flex-direction:column;transform:translateX(105%);transition:transform .42s var(--ease-spring);box-shadow:-16px 0 44px rgba(0,0,0,.3)}
+  .drawer{position:fixed;top:0;right:0;height:100%;width:36rem;max-width:94vw;background:var(--card);border-left:1px solid var(--line);z-index:9301;display:flex;flex-direction:column;transform:translateX(105%);transition:transform .42s var(--ease-spring);box-shadow:-16px 0 44px rgba(0,0,0,.3)}
   .drawer.on{transform:none}
   .dhead{display:flex;align-items:center;justify-content:space-between;padding:.85rem 1.1rem;border-bottom:1px solid var(--line);flex:none}
   .dhead h3{margin:0;font-size:1rem;font-weight:600}
@@ -975,6 +988,8 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   .seg button{background:transparent;color:var(--sub);padding:.34rem .68rem;font-size:.84rem;border-radius:.4rem;border:0}
   .seg button:hover{background:var(--hover);color:var(--txt);filter:none}
   .seg button.on{background:var(--accent);color:#fff}
+  /* 音色试听：桌面靠右；手机窄屏换行后也贴右边，不要孤零零落在左边 */
+  #voiceTry{margin-left:auto}
 /* 日志类型切换挂在「高级设置」标签那一行，靠右；只在高级设置展开时露出来 */
 .setnav .log-kinds{margin-left:auto;flex:none;align-self:center;padding:.14rem;gap:.12rem}
 .setnav .log-kinds button{padding:.3rem .62rem;font-size:.8rem}
@@ -1226,6 +1241,17 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   @media (prefers-reduced-motion:reduce){ #notifBtn.has .nb-ico,#notifBtn.clicked{animation:none} }
   .notif-panel{position:absolute;right:0;top:calc(100% + .5rem);width:340px;max-width:92vw;background:rgba(20,23,30,.9);backdrop-filter:blur(16px) saturate(1.25);-webkit-backdrop-filter:blur(16px) saturate(1.25);border:1px solid var(--line);border-radius:.7rem;box-shadow:0 18px 40px -14px rgba(0,0,0,.6);z-index:30;display:none;overflow:hidden}
   .notif-panel.on{display:block;animation:menuIn .34s var(--ease-spring) both}
+  /* 工具菜单：AI 找片 / TV 模式，低频但重要，不再各占一个顶栏位置 */
+  .tool-panel{width:318px}
+  .tool-list{display:flex;flex-direction:column;gap:.15rem;padding:.35rem}
+  .tool-item{display:flex;align-items:center;gap:.65rem;width:100%;padding:.7rem;border:0;border-radius:.55rem;background:transparent;color:var(--txt);text-decoration:none;text-align:left;font-family:inherit;cursor:pointer}
+  .tool-item:hover{background:var(--card2)}
+  .tool-item:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent) inset}
+  .tool-item .ti{width:2rem;height:2rem;flex:none;border-radius:.5rem;background:var(--card);display:grid;place-items:center;color:var(--accent);font-size:1rem}
+  .tool-item .tx{min-width:0;flex:1;display:flex;flex-direction:column;gap:.12rem}
+  .tool-item b{font-size:.92rem;font-weight:600;line-height:1.35}
+  .tool-item em{font-style:normal;color:var(--sub);font-size:.76rem;line-height:1.45;white-space:normal}
+  .tool-item .tchev{flex:none;color:var(--sub);opacity:.65;font-size:1rem}
   /* 手机（竖着横着都算）不要用「挂在铃铛旁边的小浮窗」：容易超出屏幕被裁掉，也压住下面的卡片。
      改成整屏宽的底部抽屉，高度受控、列表自己滚。 */
   @media (max-width:820px),(pointer:coarse){
@@ -1410,6 +1436,8 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   .seclog{margin-top:.35rem;font-family:ui-monospace,Consolas,monospace;font-size:.72rem;line-height:1.6;color:var(--sub);max-height:9rem;overflow:auto;white-space:pre-wrap}
 .sec-check{display:flex;align-items:center;gap:.55rem;min-height:2rem;font-size:.95rem;color:var(--txt);cursor:pointer}
 .sec-check input{width:1.05rem;height:1.05rem;margin:0;accent-color:var(--accent);flex:none}
+.sec-check input:disabled{opacity:.4;filter:grayscale(1);cursor:not-allowed}
+.sec-check:has(input:disabled){cursor:not-allowed;color:var(--sub)}
   /* 日志中心：账号日志按活动行展示，系统日志仍用等宽文本 */
   .logbox{margin:.15rem 0 0;padding:.75rem .85rem;border:1px solid var(--line);border-radius:.6rem;background:var(--card2);color:var(--txt);font-family:ui-monospace,Consolas,monospace;font-size:.76rem;line-height:1.65;max-height:24rem;overflow:auto;white-space:pre-wrap;word-break:break-all}
   .logsum{padding:.45rem .15rem .1rem;color:var(--sub);font-size:.78rem;line-height:1.5}
@@ -2885,3 +2913,9 @@ body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);tran
   .pwrap.fsfill.fitcover .pstage video{ object-fit:cover !important }
 }
 .pwrap.fsrot-wrap.fitcover .pstage video{ object-fit:cover !important }
+
+/* 手机/平板不展示 TV 模式入口：TV 是给电脑大屏用的。
+   手机横屏也可能超过 900px，所以 pointer:coarse 再兜一层；大触屏笔记本不受影响。 */
+@media (max-width:900px), (pointer:coarse) and (max-width:1100px){
+  .tv-entry{ display:none !important }
+}
