@@ -11,7 +11,7 @@
 **下载**：[最新 Windows 安装包](https://github.com/xiaohuihuiGit/115-yingshiku/releases/latest)（自动指向最新版本） ｜ 解压后双击 `启动.bat`，需要 Node.js 18+，零依赖、不用 `npm install` ｜ 全部版本见 [Releases](https://github.com/xiaohuihuiGit/115-yingshiku/releases) ｜ 英文说明见 [README.en.md](README.en.md)
 **在线看**：[网页介绍与 33 秒演示](https://xiaohuihuigit.github.io/115-yingshiku/) ｜ 不想装可以直接看 [演示视频](docs/media/demo.mp4)（真实录屏，带旁白与中文字幕）
 
-> **3.0.0 更新（2026-12-13）**：新增 TV 大屏模式（大画面货架、右下角 AI 光核语音、央视/卫视/家乡台直播、节目单、无声自动换源）、自动片头片尾 v3（多集投票、单集校准、电影黑场片尾）、网页/TV 双端自然女声语音找片与 AI 问答；手机端不显示 TV 入口，只有电脑大屏才进 TV。详见 [CHANGELOG](CHANGELOG.md)。
+> **2026-12-13 3.0 正式并入**：网页端已移除 TV 大屏模式和语音 AI，只保留「电视台」入口；AI 找片改成首页「找片」里的原生分区，不再跳 3.0 预览页；「我的」新增控制台 3.0、私人片库、AI 找片入口，设置里的「控制台 3.0」直接进正式控制台，旧运行日志收为二级页。自动片头片尾 v3、多用户/私人片库、字幕与播放器修复继续保留。
 
 > **2.1.0 更新（2026-12-12）**：设置里可以直接检查、下载、校验并安装更新；手机播放器改成底栏直排选集/倍速/画质/字幕/音轨，全屏键固定在右下，竖屏不会再被长音轨文案挤掉；并发锁与在线更新链路同步收口。详见 [CHANGELOG](CHANGELOG.md)。
 

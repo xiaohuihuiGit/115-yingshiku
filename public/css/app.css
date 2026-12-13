@@ -17,8 +17,6 @@
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:1rem;line-height:1.65}
   .wrap{width:100%;max-width:1920px;margin:0 auto;padding:clamp(1rem,2vw,1.8rem) clamp(.9rem,2.2vw,2.2rem) 5rem}
-  /* 桌面端给右下角小语音留一条安全边，避免浮球压住最后一列海报 */
-  @media (min-width:1200px){ .wrap{padding-right:calc(clamp(.9rem,2.2vw,2.2rem) + 5.4rem)} }
   :root{--hdr-h:0px}
   /* 顶栏是全局入口：滚动时像 Dock 一样吸在顶部，但只在需要时露出玻璃底，不抢内容 */
   header{display:flex;align-items:flex-start;gap:1rem;margin-bottom:1.1rem;
@@ -53,6 +51,7 @@
   .findtabs button.on:hover{background:transparent}
   .findtabs .find-ai{display:inline-flex;align-items:center;gap:.25rem;padding:.38rem .9rem;border-radius:.72rem;color:var(--accent);text-decoration:none;font-size:.86rem;line-height:1.2;white-space:nowrap;border-left:1px solid var(--line2);margin-left:.15rem}
   .findtabs .find-ai:hover{background:var(--card2)}
+  .findtabs .find-ai:not(.on){color:var(--sub)}
   body[data-v="find"] [data-find-sec]{display:none}
   body[data-v="find"][data-ft="search"] #recent{display:flex}
   body[data-v="find"][data-ft="search"] #notes{display:block}
@@ -60,10 +59,37 @@
   body[data-v="find"][data-ft="search"] #card-res{display:block}
   body[data-v="find"][data-ft="queue"] #card-queue{display:block}
   body[data-v="find"][data-ft="daily"] #card-daily{display:block}
+  body[data-v="find"][data-ft="ai"] #card-ai{display:block}
+  /* AI 找片：一句人话先翻自家库，结果直接点进详情，不再跳预览页 */
+  .ai-form{display:flex;gap:.55rem;padding:.1rem .95rem .6rem;flex-wrap:wrap}
+  .ai-form input{flex:1;min-width:220px;padding:.62rem .8rem;border:1px solid var(--line);border-radius:.6rem;font-size:.92rem;background:var(--card);color:var(--txt);outline:none;font-family:inherit}
+  .ai-form input:focus{border-color:var(--accent)}
+  .ai-examples{display:flex;flex-wrap:wrap;gap:.4rem;padding:0 .95rem .65rem}
+  .ai-examples .chip{font-size:.8rem;padding:.24rem .62rem}
+  .ai-list{display:flex;flex-direction:column;gap:.55rem;padding:.1rem .95rem 1rem}
+  .ai-row{display:flex;align-items:flex-start;gap:.8rem;background:var(--card2);border:1px solid var(--line);border-radius:.65rem;padding:.7rem;cursor:pointer;text-align:left;color:var(--txt);font-family:inherit;transition:transform .2s ease,border-color .18s,background .18s}
+  .ai-row:hover{transform:translateY(-2px);border-color:var(--accent-line);background:rgba(255,255,255,.035)}
+  .ai-row:active{transform:scale(.99)}
+  .ai-poster{width:4.2rem;flex:none;aspect-ratio:2/3;border-radius:.45rem;overflow:hidden;background:linear-gradient(135deg,#20232b,#15171c)}
+  .ai-poster img{width:100%;height:100%;object-fit:cover;display:block}
+  .ai-poster .rph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:1.3rem;color:rgba(255,255,255,.55);font-weight:600}
+  .ai-main{flex:1;min-width:0;padding:.1rem 0}
+  .ai-name{font-size:.95rem;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ai-meta{font-size:.76rem;color:var(--sub);line-height:1.5;margin-top:.22rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ai-reason{font-size:.8rem;color:var(--accent);line-height:1.55;margin-top:.3rem}
+  .ai-web-row{cursor:default}
+  .ai-web-row:hover{transform:none}
+  .ai-open{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;padding:.42rem .65rem;border-radius:.5rem;border:1px solid var(--line);background:var(--card);color:var(--txt);font-size:.78rem;text-decoration:none;white-space:nowrap}
+  .ai-open:hover{background:var(--card2);border-color:var(--accent-line)}
+  .ai-list .empty{padding:.4rem .1rem .6rem}
   @media (max-width:760px){
     .findtabs{position:static;top:auto;margin:.1rem 0 .8rem;width:100%;justify-content:space-between}
     .findtabs button{flex:1;padding:.42rem .5rem}
     .findtabs .find-ai{flex:1;justify-content:center;border-left:0;margin-left:0;padding:.42rem .5rem}
+    .ai-form input{flex:1 1 100%;min-width:0}
+    .ai-form .sm{flex:1}
+    .ai-row{padding:.6rem}
+    .ai-poster{width:3.7rem}
   }
   /* 每日热门内部再分「今日推荐 / 规则设置」：先看名单，设置收在第二个小标签里 */
   .daily-subtabs{display:flex;align-items:center;gap:.25rem;width:max-content;max-width:100%;margin:.05rem 0 .85rem;padding:.22rem;border:1px solid var(--line);border-radius:.75rem;background:var(--card2)}
@@ -988,8 +1014,6 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   .seg button{background:transparent;color:var(--sub);padding:.34rem .68rem;font-size:.84rem;border-radius:.4rem;border:0}
   .seg button:hover{background:var(--hover);color:var(--txt);filter:none}
   .seg button.on{background:var(--accent);color:#fff}
-  /* 音色试听：桌面靠右；手机窄屏换行后也贴右边，不要孤零零落在左边 */
-  #voiceTry{margin-left:auto}
 /* 日志类型切换挂在「高级设置」标签那一行，靠右；只在高级设置展开时露出来 */
 .setnav .log-kinds{margin-left:auto;flex:none;align-self:center;padding:.14rem;gap:.12rem}
 .setnav .log-kinds button{padding:.3rem .62rem;font-size:.8rem}

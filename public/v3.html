@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>115 影视库 3.0 预览</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>115 影视库 · 控制台 3.0</title>
 <style>
   :root{
     --bg:#080b11; --card:#111721; --card2:#0d131c; --line:rgba(255,255,255,.08);
@@ -127,10 +128,6 @@
     .summary{gap:8px}
     .sum b{font-size:18px}
   }
-  /* 手机/平板不展示 TV 模式入口，TV 只给电脑大屏用 */
-  @media (max-width:900px), (pointer:coarse) and (max-width:1100px){
-    .tv-entry{display:none !important}
-  }
 </style>
 </head>
 <body>
@@ -138,12 +135,13 @@
     <div class="brand">
       <div class="badge">3.0</div>
       <div>
-        <h1>115 影视库 3.0 预览</h1>
-        <p class="sub">远程访问医生 · 字幕全库 · 系统体检</p>
+        <h1>115 影视库 · 控制台 3.0</h1>
+        <p class="sub">系统体检 · 字幕全库 · 推荐与备份，一页看全</p>
       </div>
     </div>
     <div class="actions">
-      <a class="btn tv-entry" href="/tv.html" target="_blank">TV 模式</a>
+      <a class="btn" href="/live.html" target="_blank" rel="noopener">电视台</a>
+      <a class="btn" href="/console.html" target="_blank" rel="noopener">运行与日志</a>
       <button class="btn" id="btnCheck">重新体检</button>
       <button class="btn" id="btnIndex">重建字幕索引</button>
       <button class="btn primary" id="btnCache">按上限清理缓存</button>
@@ -154,7 +152,6 @@
   <div class="tabs" id="tabs">
     <button class="tab on" data-pane="overview">总览</button>
     <button class="tab" data-pane="private">私人片库</button>
-    <button class="tab" data-pane="ai">AI 找片</button>
     <button class="tab" data-pane="rec">为你推荐</button>
     <button class="tab" data-pane="people">用户与备份</button>
   </div>
@@ -196,7 +193,7 @@
       <h2><span class="dot ok"></span>3.0 新增设置 <em>已接进设置页的「存储与缓存」</em></h2>
       <p class="desc">字幕目录、字幕缓存、SRT 文件缓存、AI 识别临时缓存是这次新加的；原来的海报、日志上限和自动清理都保留。</p>
       <div class="rows" id="settingsRows"></div>
-      <div class="tip" id="scopeTip">本轮是本地预览：没有提交 GitHub、没有重启 7788；预览模式不启动字幕守护、自动找字幕或 AI 识别，避免动线上 115 数据。验收通过后再按你的指令并入。</div>
+      <div class="tip" id="scopeTip">3.0 已并入正式版：字幕目录、缓存和系统体检都在这里；AI 找片已经放进首页「找片」里，不用再跳转。改完设置即时生效，不用重启服务。</div>
     </section>
   </div>
   </div><!-- /pane-overview -->
@@ -223,20 +220,6 @@
       <h2><span class="dot off"></span>共享规则 <em>只共享给选中账号</em></h2>
       <p class="desc">共享只影响「能不能在列表、搜索、播放里看到」；不会把片子复制到别人账号，也不会改变 115 上的文件。普通成员和 admin 只要没被勾选，一律看不到。</p>
       <div class="tip">owner 在公共影视库里也默认看不到私人条目，要在这里或「私人片库」筛选里看；这样家人拿 owner 手机看时不会误点。</div>
-    </section>
-  </div>
-
-  <div class="tabpane" id="pane-ai" hidden>
-    <section class="card">
-      <h2><span class="dot off"></span>AI 找片 <em>离线理解，不把记录传云端</em></h2>
-      <p class="desc">直接说人话：适合全家看的科幻片、周星驰的喜剧、2024 年以后的高分悬疑、下饭的动画。优先在本地影视库里找；库里没有再去网上找磁力。</p>
-      <div class="toolbar">
-        <input class="inp" id="aiQ" placeholder="比如：适合全家看的科幻片">
-        <button class="btn primary" id="aiGo">在库里找</button>
-        <button class="btn" id="aiWeb">也去网上找</button>
-      </div>
-      <div id="aiNote" class="tip" style="display:none"></div>
-      <div class="plist" id="aiList"><div class="empty ai-empty"><b>说一句你想看什么</b><span>比如「适合全家看的科幻片」「周星驰的喜剧」「2024 年后的高分悬疑」</span><em>优先在本地影视库里找，库里没有再去网上找。</em></div></div>
     </section>
   </div>
 
@@ -402,13 +385,13 @@
     paintSub(d);
     paintHealth(d);
     paintSettings(d);
-    $('foot').textContent = `3.0 预览 v${d.version || ''} · Node ${d.node || ''} · 已运行 ${Math.floor((d.uptime || 0) / 60)} 分钟 · 体检时间 ${new Date(d.at || Date.now()).toLocaleString('zh-CN')} · 本页只读，清理、重建索引和恢复队列需要你点按钮`;
+    $('foot').textContent = `控制台 3.0 v${d.version || ''} · Node ${d.node || ''} · 已运行 ${Math.floor((d.uptime || 0) / 60)} 分钟 · 体检时间 ${new Date(d.at || Date.now()).toLocaleString('zh-CN')} · 本页只读，清理、重建索引和恢复队列需要你点按钮`;
   }
 
   async function load() {
     showErr('');
     try { paint(await get('/api/v3/overview')); }
-    catch (e) { showErr('读不到 3.0 预览数据：' + e.message + '（如果是密码页，先回主界面登录）'); }
+    catch (e) { showErr('读不到控制台数据：' + e.message + '（如果是密码页，先回主界面登录）'); }
   }
 
   async function post(action) {
@@ -594,42 +577,6 @@
       t.disabled = false;
     }
   });
-
-  // ---------- AI 找片 ----------
-  async function runAI(web) {
-    const q = String($('aiQ').value || '').trim();
-    if (!q) { note('aiNote', '先说你今天想看什么', true); return; }
-    $('aiList').innerHTML = '<div class="empty">正在理解你的说法…</div>';
-    note('aiNote', '');
-    try {
-      const d = await post('/api/v3/ai-find', { q, web: !!web });
-      const tags = [];
-      if (d.intent) {
-        if (d.intent.types.length) tags.push('类型：' + d.intent.types.join('、'));
-        if (d.intent.regions.length) tags.push('地区：' + d.intent.regions.join('、'));
-        if (d.intent.moods.length) tags.push('感觉：' + d.intent.moods.join('、'));
-        if (d.intent.ratingMin) tags.push(d.intent.ratingMin + ' 分以上');
-        if (d.intent.yearMin) tags.push(d.intent.yearMin + ' 年以后');
-      }
-      note('aiNote', (d.msg || '') + (tags.length ? '（我理解成：' + tags.join(' · ') + '）' : ''));
-      const html = [];
-      for (const x of (d.items || [])) {
-        html.push(itemCard(x,
-          `<a class="btn" href="/?q=${encodeURIComponent(x.name)}" target="_blank">去主界面看</a>`,
-          `<span class="tag green">${esc(x.reason || '')}</span>`));
-      }
-      for (const x of (d.web || [])) {
-        html.push(`<div class="pitem"><h3>${esc(x.title || '')}</h3><div class="meta">${esc(x.quality || '')} ${esc(x.sizeText || '')}</div><div class="ops">${x.magnet ? `<a class="btn" href="${esc(x.magnet)}">复制/打开磁力</a>` : ''}<span class="tag amber">网上资源</span></div></div>`);
-      }
-      $('aiList').innerHTML = html.length ? html.join('') : '<div class="empty">库里没有特别贴的。试试“也去网上找”，或者换个说法。</div>';
-    } catch (e) {
-      $('aiList').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
-      note('aiNote', e.message, true);
-    }
-  }
-  $('aiGo').onclick = () => runAI(false);
-  $('aiWeb').onclick = () => runAI(true);
-  $('aiQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') runAI(false); });
 
   // ---------- 为你推荐 ----------
   async function loadRec() {

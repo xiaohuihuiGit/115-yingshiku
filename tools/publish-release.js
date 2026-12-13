@@ -21,12 +21,16 @@ const H = {
 
 (async () => {
   const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
-  const body = [
-    manifest.notes || '',
-    '',
-    '- 大小：' + (manifest.size / 1048576).toFixed(1) + ' MB',
-    '- sha256：`' + manifest.sha256 + '`',
-  ].join('\n');
+  const notesFile = process.env.RELEASE_NOTES_FILE || path.join(__dirname, '..', 'docs', 'release-' + VER + '.md');
+  const body = fs.existsSync(notesFile)
+    ? fs.readFileSync(notesFile, 'utf8')
+    : [
+      manifest.notes || '',
+      '',
+      '- 大小：' + (manifest.size / 1048576).toFixed(1) + ' MB',
+      '- sha256：`' + manifest.sha256 + '`',
+    ].join('\n');
+  const bodyFull = body + '\n\n---\n\n- 安装包大小：' + (manifest.size / 1048576).toFixed(1) + ' MB\n- sha256：`' + manifest.sha256 + '`';
 
   let rel = null;
   let r = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/v${VER}`, { headers: H });
@@ -35,7 +39,7 @@ const H = {
     r = await fetch(`https://api.github.com/repos/${REPO}/releases`, {
       method: 'POST',
       headers: { ...H, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tag_name: 'v' + VER, name: 'v' + VER, body, target_commitish: 'main', draft: false, prerelease: false }),
+      body: JSON.stringify({ tag_name: 'v' + VER, name: 'v' + VER, body: bodyFull, target_commitish: 'main', draft: false, prerelease: false }),
     });
     const txt = await r.text();
     if (!r.ok) { console.error('建 release 失败 ' + r.status + ' ' + txt.slice(0, 400)); process.exit(1); }

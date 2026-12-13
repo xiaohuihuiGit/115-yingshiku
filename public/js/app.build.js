@@ -5783,47 +5783,6 @@ if (segAutoSkip) {
 paintAutoSkipSetting();
 $('#setSyncNow').onclick = () => { loadLibrary(true); };
 
-/* 小语音音色：只存在这台设备上，网页和 TV 同源共用；外网不通时前端自动退回系统语音 */
-function voiceSettingKey() {
-  try {
-    const v = String(localStorage.getItem('wb-voice') || '').toLowerCase();
-    return /^(xiaoxiao|xiaoyi|yunxi)$/.test(v) ? v : 'xiaoxiao';
-  } catch (e) { return 'xiaoxiao'; }
-}
-function paintVoiceSetting() {
-  const cur = voiceSettingKey();
-  document.querySelectorAll('#segVoice button').forEach((b) => {
-    const hit = b.dataset.v === cur;
-    b.classList.toggle('on', hit);
-    b.setAttribute('aria-pressed', hit ? 'true' : 'false');
-  });
-}
-const segVoice = $('#segVoice');
-if (segVoice) {
-  segVoice.onclick = (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    const v = String(b.dataset.v || '');
-    if (!/^(xiaoxiao|xiaoyi|yunxi)$/.test(v)) return;
-    try { localStorage.setItem('wb-voice', v); } catch (err) { /* 忽略 */ }
-    paintVoiceSetting();
-    const name = v === 'xiaoyi' ? '晓伊' : v === 'yunxi' ? '云希' : '小晓';
-    toast('小语音已换成' + name + (window.VOICE_TTS ? '，点「试听」听一下' : ''));
-  };
-}
-const voiceTry = $('#voiceTry');
-if (voiceTry) {
-  voiceTry.onclick = () => {
-    if (!window.VOICE_TTS || !window.VOICE_TTS.speak) { toast('当前浏览器不支持语音播放'); return; }
-    const v = voiceSettingKey();
-    const name = v === 'xiaoyi' ? '晓伊' : v === 'yunxi' ? '云希' : '小晓';
-    window.VOICE_TTS.speak('你好，我是' + name + '。这样说话，是不是自然多了？', {
-      onstart: () => { voiceTry.textContent = '播放中'; },
-      onend: () => { voiceTry.textContent = '试听'; },
-    });
-  };
-}
-paintVoiceSetting();
-
 /* 存储与缓存：只展示/清理 data/cache 与 data/logs，台账和 115 文件不在这里 */
 let storageInfo = null;
 function cacheFmt(b) {
@@ -7924,7 +7883,7 @@ $('#srcParser').onchange = () => { $('#srcJsonTip').style.display = $('#srcParse
 /* ---------------- 分区导航：影视库（首页）/ 找片 / 追更 / 我的 ---------------- */
 const VIEW_KEY = 'wb-view';
 const VIEW_LOADED = {};
-const FIND_TABS = ['search', 'queue', 'daily'];
+const FIND_TABS = ['search', 'queue', 'daily', 'ai'];
 const FT_KEY = 'wb-find-tab';
 function findTabNow() {
   const t = document.body.dataset.ft;
@@ -7957,7 +7916,7 @@ function setFindTab(tab, opts) {
     if (tab === 'daily' && typeof loadDaily === 'function') loadDaily();
     if (tab === 'search' && typeof renderSearchIdle === 'function') renderSearchIdle();
     if (prev !== tab) {
-      const cardId = tab === 'queue' ? 'card-queue' : tab === 'daily' ? 'card-daily' : 'card-res';
+      const cardId = tab === 'queue' ? 'card-queue' : tab === 'daily' ? 'card-daily' : tab === 'ai' ? 'card-ai' : 'card-res';
       replayPaneSwap($('#' + cardId));
     }
   }
@@ -7983,6 +7942,103 @@ function setFindTab(tab, opts) {
     };
   });
 })();
+
+/* ---------------- AI 找片：原生面板，不跳预览页 ---------------- */
+function aiNote(msg, bad) {
+  const el = $('#aiNote');
+  if (!el) return;
+  el.style.display = msg ? 'block' : 'none';
+  el.textContent = msg || '';
+  el.style.color = bad ? 'var(--danger)' : '';
+}
+function aiPoster(name) {
+  const p = POSTERS[name];
+  if (p) return `<img src="/api/poster?u=${encodeURIComponent(p)}" loading="lazy" alt="">`;
+  const ch = String(name || '影').trim().slice(0, 1) || '影';
+  return `<div class="rph">${esc(ch)}</div>`;
+}
+function aiMetaOf(x) {
+  const bits = [];
+  if (x.dir) bits.push(x.dir);
+  if (x.year) bits.push(x.year + ' 年');
+  if (x.rate && Number(x.rate) > 0) bits.push('豆瓣 ' + x.rate);
+  if (Array.isArray(x.types) && x.types.length) bits.push(x.types.slice(0, 3).join(' / '));
+  else if (x.region) bits.push(x.region);
+  return bits.join(' · ');
+}
+function aiItemRow(x) {
+  const name = String(x.name || x.title || '影片');
+  const meta = aiMetaOf(x);
+  const reason = String(x.reason || x.intro || '').trim();
+  return `<div class="ai-row" data-id="${esc(x.id || '')}" data-d="${esc(x.dir || '')}" data-n="${esc(name)}" role="button" tabindex="0">
+    <div class="ai-poster">${aiPoster(name)}</div>
+    <div class="ai-main">
+      <div class="ai-name">${esc(name)}</div>
+      ${meta ? `<div class="ai-meta">${esc(meta)}</div>` : ''}
+      ${reason ? `<div class="ai-reason">${esc(reason)}</div>` : ''}
+    </div>
+  </div>`;
+}
+function aiWebRow(x) {
+  const title = String(x.title || '网上资源');
+  const meta = [x.quality, x.sizeText, x.source].filter(Boolean).join(' · ');
+  const link = x.magnet ? `<a class="ai-open" href="${esc(x.magnet)}" target="_blank" rel="noopener">打开磁力</a>` : '';
+  return `<div class="ai-row ai-web-row">
+    <div class="ai-main">
+      <div class="ai-name">${esc(title)}</div>
+      ${meta ? `<div class="ai-meta">${esc(meta)}</div>` : ''}
+      <div class="ai-reason">网上找的，点开磁力自己挑版本</div>
+    </div>
+    ${link}
+  </div>`;
+}
+function bindAiRows() {
+  document.querySelectorAll('#aiList .ai-row[data-id]').forEach((el) => {
+    if (!el.dataset.id) return;
+    const open = () => openDetail(el.dataset.id, el.dataset.d || '', el.dataset.n || '');
+    el.onclick = open;
+    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+  });
+}
+async function aiRun(web) {
+  const q = String(($('#aiQ') && $('#aiQ').value) || '').trim();
+  if (!q) { aiNote('先说你今天想看什么，比如“适合全家看的科幻片”', true); if ($('#aiQ')) $('#aiQ').focus(); return; }
+  const go = $('#aiGo'), webBtn = $('#aiWeb');
+  if (go) go.disabled = true;
+  if (webBtn) webBtn.disabled = true;
+  aiNote('正在理解你的说法…');
+  if ($('#aiList')) $('#aiList').innerHTML = '<div class="empty">正在理解你的说法…</div>';
+  try {
+    const d = await api('POST', '/api/v3/ai-find', { q, web: !!web }, { timeoutMs: 30000, noRetry: true });
+    if (!d || d.ok === false) throw new Error((d && d.msg) || 'AI 找片暂时不可用');
+    const tags = [];
+    const it = d.intent || {};
+    if (it.types && it.types.length) tags.push('类型：' + it.types.join('、'));
+    if (it.regions && it.regions.length) tags.push('地区：' + it.regions.join('、'));
+    if (it.moods && it.moods.length) tags.push('感觉：' + it.moods.join('、'));
+    if (it.ratingMin) tags.push(it.ratingMin + ' 分以上');
+    if (it.yearMin) tags.push(it.yearMin + ' 年以后');
+    aiNote((d.msg || '') + (tags.length ? '（我理解成：' + tags.join(' · ') + '）' : ''));
+    const rows = [];
+    (d.items || []).forEach((x) => rows.push(aiItemRow(x)));
+    (d.web || []).forEach((x) => rows.push(aiWebRow(x)));
+    if ($('#aiList')) $('#aiList').innerHTML = rows.length ? rows.join('') : '<div class="empty">库里没有特别贴的。点「连同网上」再找一次，或者换个说法。</div>';
+    bindAiRows();
+  } catch (e) {
+    aiNote(e.message || 'AI 找片暂时不可用', true);
+    if ($('#aiList')) $('#aiList').innerHTML = `<div class="empty">${esc(e.message || 'AI 找片暂时不可用')}</div>`;
+  } finally {
+    if (go) go.disabled = false;
+    if (webBtn) webBtn.disabled = false;
+  }
+}
+if ($('#aiGo')) $('#aiGo').onclick = () => aiRun(false);
+if ($('#aiWeb')) $('#aiWeb').onclick = () => aiRun(true);
+if ($('#aiQ')) $('#aiQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') aiRun(false); });
+document.querySelectorAll('#aiExamples .chip').forEach((b) => {
+  b.onclick = () => { if ($('#aiQ')) { $('#aiQ').value = b.dataset.aiQ || ''; $('#aiQ').focus(); } aiRun(false); };
+});
+
 function setDailySub(tab) {
   if (!['list', 'rules'].includes(tab)) tab = 'list';
   const bar = $('#dailyTabs');
@@ -8238,7 +8294,7 @@ $('#vnav').querySelectorAll('button').forEach((b) => {
 });
 initVnavPill();
 initTabPills();
-// 工具菜单：AI 找片 / TV 模式收在这里，顶栏只保留工具、通知、设置
+// 工具菜单：AI 找片 / 电视台收在这里，顶栏只保留工具、通知、设置
 (() => {
   const wrap = $('#toolWrap'), btn = $('#toolBtn'), panel = $('#toolPanel');
   if (!wrap || !btn || !panel) return;
@@ -8251,7 +8307,12 @@ initTabPills();
   };
   const closeBtn = $('#toolClose');
   if (closeBtn) closeBtn.onclick = close;
-  panel.querySelectorAll('a.tool-item').forEach((a) => a.addEventListener('click', close));
+  panel.querySelectorAll('.tool-item').forEach((a) => a.addEventListener('click', close));
+  if ($('#toolAi')) $('#toolAi').onclick = () => {
+    switchView('find', false);
+    setFindTab('ai');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) close(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 })();
@@ -8260,6 +8321,19 @@ if ($('#hdrFav')) $('#hdrFav').onclick = () => {
   switchView('lib', false);
   const t = document.querySelector('#tabs .tab[data-f="__fav"]');
   if (t) t.click();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+// 「我的」里的私人片库 / AI 找片：直接落到对应页和分区，不用再翻菜单
+if ($('#mePrivate')) $('#mePrivate').onclick = () => {
+  switchView('lib', false);
+  const t = $('#tabPrivate');
+  if (t && ME_PRIV) t.click();
+  else toast('当前账号没有私人片库权限');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+if ($('#meAi')) $('#meAi').onclick = () => {
+  switchView('find', false);
+  setFindTab('ai');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 // 容量守则 / 重复检测属于「维护」，搬进设置抽屉的「库维护」里，
@@ -10569,7 +10643,7 @@ $('#planTrash').onclick = async () => {
 };
 
 /* ---------------- 刮削（海报 / 评分 / 简介） ---------------- */
-let SCRAPE_ST = null, scrapeTimer = null, SCRAPE_SET = null;
+var SCRAPE_ST = null, scrapeTimer = null, SCRAPE_SET = null;
 
 // 服务端刮削缓存 → 前端海报缓存。刮削过一次，换浏览器/清缓存也还在
 async function mergeServerPosters() {

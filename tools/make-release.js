@@ -18,7 +18,7 @@ const OUT = path.join(ROOT, 'dist');
 const ZIP = path.join(OUT, '115-yingshiku-' + VER + '.zip');
 
 // 用户数据、版本库、备份、构建缓存一律不进包
-const SKIP_DIRS = new Set(['data', '.git', 'dist', 'node_modules', '_update_backup', '.claude', '.vscode']);
+const SKIP_DIRS = new Set(['data', '.git', 'dist', 'node_modules', '_archive', '_update_backup', '.claude', '.vscode']);
 const SKIP_FILES = /(^\.|\.log$|\.bak-|^version\.json$)/i;
 
 function notes() {

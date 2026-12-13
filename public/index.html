@@ -37,11 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261213-uifix2">
-  <link rel="stylesheet" href="/css/voice-orb.css?v=20261213-orb1">
-  <script type="importmap">
-  {"imports":{"three":"/vendor/three/three.module.min.js","three/addons/":"/vendor/three/addons/"}}
-  </script>
+  <link rel="stylesheet" href="/css/app.css?v=20261213-integrate2">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -72,14 +68,14 @@
       </div>
     </div>
     <div class="hdr-tools">
-      <!-- 顶栏只留工具、通知、设置。AI/TV 收进「工具」，不再和内容导航抢位置 -->
+      <!-- 顶栏只留工具、通知、设置。AI 找片和电视台收进「工具」，不再和内容导航抢位置 -->
       <div class="notif-wrap tool-wrap" id="toolWrap">
         <button class="icon tool-btn" id="toolBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="toolPanel" title="工具：AI 找片">✦ 工具</button>
         <div class="notif-panel tool-panel" id="toolPanel" role="menu">
           <div class="np-head"><span>工具</span><button class="ghost sm" id="toolClose" type="button">关闭</button></div>
           <div class="tool-list">
-            <a class="tool-item" href="/v3.html#ai" role="menuitem"><span class="ti" aria-hidden="true">✦</span><span class="tx"><b>AI 找片</b><em>一句话找片，不知道片名也能找</em></span><span class="tchev" aria-hidden="true">›</span></a>
-            <a class="tool-item tv-entry" data-tv-entry href="/tv.html" target="_blank" rel="noopener" role="menuitem"><span class="ti" aria-hidden="true">▣</span><span class="tx"><b>TV 模式</b><em>大屏播放，电视和遥控器更好用</em></span><span class="tchev" aria-hidden="true">›</span></a>
+            <button class="tool-item" id="toolAi" type="button" role="menuitem"><span class="ti" aria-hidden="true">✦</span><span class="tx"><b>AI 找片</b><em>一句话找片，不知道片名也能找</em></span><span class="tchev" aria-hidden="true">›</span></button>
+            <a class="tool-item" href="/live.html" role="menuitem"><span class="ti" aria-hidden="true">📺</span><span class="tx"><b>电视台</b><em>央视、卫视、家乡台，点开就能看</em></span><span class="tchev" aria-hidden="true">›</span></a>
           </div>
         </div>
       </div>
@@ -141,12 +137,12 @@
   <!-- 只有 115 掉线 / 服务连不上时才出现，平时不占首屏 -->
   <div class="bar" id="status"></div>
 
-  <!-- 找片内部再分一层：搜索 / 下载列表 / 每日推荐，不再把三件事堆成一条长页面 -->
+  <!-- 找片内部再分一层：搜索 / 下载列表 / 每日推荐 / AI 找片，不再把四件事堆成一条长页面 -->
   <nav class="findtabs pillbar" id="findTabs" data-view="find" aria-label="找片分区">
     <button type="button" data-ft="search" class="on">搜索</button>
     <button type="button" data-ft="queue">下载列表</button>
     <button type="button" data-ft="daily">每日推荐</button>
-    <a class="find-ai" href="/v3.html#ai" title="不知道片名？让 AI 帮你找">✦ AI 找片</a>
+    <button type="button" data-ft="ai" class="find-ai" title="不知道片名？说一句你想看什么">✦ AI 找片</button>
   </nav>
 
   <div class="recent" id="recent" data-view="find" data-find-sec="search"></div>
@@ -157,6 +153,22 @@
     <h2>搜索结果 <span class="hint" id="resCount"></span></h2>
     <div class="fbar" id="fbar"></div>
     <div id="results"><div class="empty">输入片名开始搜索</div></div>
+  </div>
+
+  <div class="card" id="card-ai" data-view="find" data-find-sec="ai">
+    <h2>AI 找片 <span class="hint">说一句你想看什么，先在自家库里找，找不到再去网上</span></h2>
+    <div class="ai-form">
+      <input type="text" id="aiQ" maxlength="120" placeholder="比如：适合全家看的科幻片 / 2024 年后的高分悬疑 / 周星驰的喜剧" autocomplete="off">
+      <button class="sm" id="aiGo">找片</button>
+      <button class="sm ghost" id="aiWeb" title="库里没有，再去网上找磁力">连同网上</button>
+    </div>
+    <div class="ai-examples" id="aiExamples">
+      <button type="button" class="chip" data-ai-q="适合全家看的科幻片">适合全家看的科幻片</button>
+      <button type="button" class="chip" data-ai-q="2024 年后的高分悬疑">2024 年后的高分悬疑</button>
+      <button type="button" class="chip" data-ai-q="周星驰的喜剧">周星驰的喜剧</button>
+    </div>
+    <div class="hint" id="aiNote" style="display:none"></div>
+    <div class="ai-list" id="aiList"><div class="empty">说一句你想看什么。比如「适合全家看的科幻片」，我先从你自己的影视库里挑。</div></div>
   </div>
 
   <div class="card" id="card-queue" data-view="find" data-find-sec="queue">
@@ -446,7 +458,7 @@
         <button class="ghost sm" id="meEditProfile" title="修改昵称和头像">编辑</button>
       </div>
       <div class="me-space" id="meStatus"><div class="sp-empty">空间读取中…</div></div>
-      <!-- 9 个入口排成整齐的网格，不再 4/3/2 留一堆空格 -->
+      <!-- 12 个入口排成整齐网格：常用、管理、3.0 各归各位，不再 4/4/1 留空格 -->
       <div class="me-links">
         <button id="hdrFav" class="me-link"><span class="mi">★</span><span class="mtext"><b>我的收藏</b><em>收藏的片子都在这里，随时接着看</em></span><span class="mchev">›</span></button>
         <button id="meSettings" class="me-link"><span class="mi">⚙</span><span class="mtext"><b>设置</b><em>播放、字幕、线路等偏好</em></span><span class="mchev">›</span></button>
@@ -457,6 +469,9 @@
         <button id="meAccounts" class="me-link owner-only"><span class="mi">👥</span><span class="mtext"><b>账号管理</b><em>家庭成员、权限和普通管理员</em></span><span class="mchev">›</span></button>
         <button id="meDailySet" class="me-link owner-only"><span class="mi">📅</span><span class="mtext"><b>每日热门设置</b><em>每天几点跑、下多少、从哪找</em></span><span class="mchev">›</span></button>
         <button id="meSubSet" class="me-link owner-only"><span class="mi">🔁</span><span class="mtext"><b>追更设置</b><em>多久查一次新集、是否自动下载</em></span><span class="mchev">›</span></button>
+        <button id="mePrivate" class="me-link owner-only"><span class="mi">🔐</span><span class="mtext"><b>私人片库</b><em>只给自己或指定账号看的片子</em></span><span class="mchev">›</span></button>
+        <button id="meAi" class="me-link"><span class="mi">✦</span><span class="mtext"><b>AI 找片</b><em>说一句话，库里没有再去网上找</em></span><span class="mchev">›</span></button>
+        <a class="me-link" href="/v3.html"><span class="mi">3.0</span><span class="mtext"><b>控制台 3.0</b><em>系统体检、字幕、推荐、用户与备份</em></span><span class="mchev">›</span></a>
       </div>
     </div>
 
@@ -782,17 +797,7 @@
         <span class="dk">自动跳过片头片尾</span>
         <div class="seg" id="segAutoSkip"><button data-v="1">开</button><button data-v="0">关</button></div>
       </div>
-      <div class="dtip">关掉后播放器仍会显示「跳过片头 / 跳过片尾」按钮，只是不自动跳。TV 模式和网页端共用这个开关。</div>
-      <div class="ditem">
-        <span class="dk">小语音音色</span>
-        <div class="seg" id="segVoice">
-          <button data-v="xiaoxiao">小晓</button>
-          <button data-v="xiaoyi">晓伊</button>
-          <button data-v="yunxi">云希</button>
-        </div>
-        <button class="ghost sm" id="voiceTry">试听</button>
-      </div>
-      <div class="dtip">小晓是自然女声，晓伊更活泼，云希是自然男声。网页和 TV 共用这台设备的选择；外网不通时会自动退回系统语音。</div>
+      <div class="dtip">关掉后播放器仍会显示「跳过片头 / 跳过片尾」按钮，只是不自动跳。</div>
       <div class="dlabel">网易爆米花 / Infuse <span class="hint" id="davState" style="color:var(--sub)">读取中…</span></div>
       <div class="dtip">不用再手抄地址。把「一键链接」发到手机点开，爆米花会自动带出地址、端口、用户名、密码和路径；不想跳转就复制「手动填写信息」照着填。手机在外面选 Tailscale，只在家里 Wi-Fi 用就选局域网。这里带独立 WebDAV 密码，只给超级管理员看。</div>
       <div class="ditem" id="davHostRow" style="display:none">
@@ -840,7 +845,8 @@
       <div class="ditem"><span class="dk">已连设备</span><span id="tsPeers" style="color:var(--sub)">检测中…</span></div>
       <div class="ditem"><span class="dk">你这台设备</span><span id="tsFrom" style="color:var(--sub)">检测中…</span></div>
       <div class="ditem"><span class="dk">自发现</span><span id="discState" style="color:var(--sub)">检测中…</span></div>
-      <div class="ditem"><span class="dk">控制台</span><a class="durl" href="/console.html" target="_blank" rel="noopener" style="text-decoration:none">打开（新标签页）</a></div>
+      <div class="ditem"><span class="dk">控制台 3.0</span><a class="durl" href="/v3.html" target="_blank" rel="noopener" style="text-decoration:none">打开（新标签页）</a></div>
+      <div class="ditem"><span class="dk">运行与日志</span><a class="durl" href="/console.html" target="_blank" rel="noopener" style="text-decoration:none">打开（新标签页）</a></div>
       <div class="ditem"><span class="dk">手机免安装</span><span class="durl" id="urlTunnel" data-copy="1">未开启</span></div>
       <div class="dtip" id="netTip">手机、公司电脑或任何网络，用「手机免安装」那一项显示的地址打开，输入访问密码即可。下面是本机维护用的备用地址。</div>
       <div class="dtip" id="remoteHelp" style="display:none"><span class="durl" id="urlTs2" data-copy="1"></span></div>
@@ -1382,11 +1388,10 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=c6a775af7ff4" defer></script>
-  <script src="/js/voice-tts.js?v=20261213-natural2" defer></script>
-  <script src="/js/voice-orb.js?v=20261213-voice3" defer></script>
+  <script src="/js/app.build.js?v=62530c6548fd" defer></script>
 </body>
 </html>
+
 
 
 

@@ -1,15 +1,15 @@
 {
-  "version": "3.0.0",
+  "version": "3.0.1",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-13",
-  "notes": "3.0.0：TV 大屏与电视直播、AI 光核语音与自然女声、自动片头片尾 v3、多用户/私人片库、3.0 控制台；修复字幕、音轨、断流恢复与小语音播放。",
-  "size": 8665698,
-  "sha256": "c05bef61fd5e859367d20b6987f3e5fb50223cf59740412943b4d837d55702dc",
+  "notes": "3.0.1：3.0 正式并入——AI 找片回到首页「找片」分区，控制台去掉预览身份并统一入口，「我的」新增控制台 3.0/私人片库/AI 找片；旧预览页、旧控制台入口和 public/.bak 残余归档，不再被 7788 直接访问；顺手修我的页 scrapeTimer 初始化、海报缓存被代码备份误清、手机 AI 表单换行。",
+  "size": 8555369,
+  "sha256": "72d68c3dfb16c251ffd87d8a049719b3bc32f80c6f8ae21e9ed22b6e11d42f47",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.0/115-yingshiku-3.0.0.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.0/115-yingshiku-3.0.0.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.0/115-yingshiku-3.0.0.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.0.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.1/115-yingshiku-3.0.1.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.1/115-yingshiku-3.0.1.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.1/115-yingshiku-3.0.1.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.1.zip"
   ]
 }

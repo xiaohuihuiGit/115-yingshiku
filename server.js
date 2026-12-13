@@ -3926,7 +3926,7 @@ function secHeaders(req) {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
-    'Permissions-Policy': 'geolocation=(), microphone=(self), camera=()',
+    'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
     'Cross-Origin-Opener-Policy': 'same-origin',
     // 秒播直连：master 列表由本站签发，后续分片由浏览器原生播放器直接向 115 CDN 请求，
     // 所以 CSP 必须放行 *.115.com，否则列表能拿到、分片会被静默拦掉（表现为一直转圈）。
@@ -4304,8 +4304,6 @@ Object.assign(routes, require('./lib/routes/v3-extras')({
   isOwnerReq: isPrivateOwnerReq, currentUser, ownerOf, audit, actorOf, ipOf, N, PATHS,
 }));
 // ---------------- 在线更新（lib/routes/update.js）：版本 / 检查 / 下载 / 应用 ----------------
-// ---------------- 小语音自然音色（lib/routes/tts.js）：服务端合成 + 本地缓存 ----------------
-Object.assign(routes, require('./lib/routes/tts')({ PATHS }));
 Object.assign(routes, require('./lib/routes/update')({ isAdminReq }));
 // ---------------- 家庭想看申请（lib/routes/requests.js） ----------------
 Object.assign(routes, require('./lib/routes/requests')({
@@ -4764,6 +4762,7 @@ server.on('error', (e) => {
   process.exit(1);
 });
 server.listen(PORT, HOST, banner);
+
 // 安全告警待发队列：上次发信失败、或服务重启前没发出去的，起来后补发一次
 setTimeout(() => { SECW.flush().catch(() => {}); }, 10000);
 // 运行守护：外部心跳、每日摘要、115/下载异常；云备份自己也按周期跑
