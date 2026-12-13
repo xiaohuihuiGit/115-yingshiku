@@ -106,8 +106,15 @@ const api = async (m, p, b, opts) => {
     }
   }
   const timeout = !!(lastErr && (lastErr.name === 'AbortError' || lastErr.name === 'TimeoutError'));
-  // quiet 请求（搜索/翻页）自己会在结果区写提示，别再弹全局"网络抖动"误导
-  if (!o.quiet && Date.now() - NET_TOAST_AT > 15000 && Date.now() > OUTRO_QUIET_UNTIL) {
+  // quiet 请求（搜索/翻页）自己会在结果区写提示，别再弹全局"网络抖动"误导。
+  // 视频已经出画面后，后台字幕/音轨/推荐接口偶发超时也不该盖在画面上报"网络抖动"，
+  // 真正卡住由播放器自己的「已等 N 秒 / 重试」提示负责。
+  let playingOk = false;
+  try {
+    const pv = document.querySelector('#pv');
+    playingOk = !!(pv && pv.readyState >= 2 && document.querySelector('#player.on'));
+  } catch (e) { /* 忽略 */ }
+  if (!o.quiet && !playingOk && Date.now() - NET_TOAST_AT > 15000 && Date.now() > OUTRO_QUIET_UNTIL) {
     NET_TOAST_AT = Date.now();
     try { toast(timeout ? '网络抖动，已重试一次还是没连上，再点一下' : '连不上服务，请检查网络或刷新页面'); } catch (_) {}
   }
@@ -377,8 +384,8 @@ function loadDetailBundle(id, dir, name) {
   const q = '?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || '') + '&name=' + encodeURIComponent(name || '');
   const p = Promise.all([
     api('GET', '/api/detail' + q),
-    api('GET', '/api/play/episodes?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || '')).catch(() => null),
-    api('GET', '/api/similar?name=' + encodeURIComponent(name || '') + '&dir=' + encodeURIComponent(dir || '')).catch(() => null),
+    api('GET', '/api/play/episodes?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || ''), null, { quiet: true }).catch(() => null),
+    api('GET', '/api/similar?name=' + encodeURIComponent(name || '') + '&dir=' + encodeURIComponent(dir || ''), null, { quiet: true }).catch(() => null),
   ]).then(([detail, eps, rel]) => {
     const b = { detail, eps, rel, at: Date.now() };
     if (detail && detail.ok) {
@@ -423,6 +430,11 @@ function openDetail(id, dir, name) {
     });
   }
   hubPush('detail', { id: String(id), dir: String(dir || ''), name: String(name || '') });
+  // 电影只有一条正片，详情打开时就把播放信息预热掉：用户看完简介点播放，
+  // 不用再等一次 115 的 /files/video；剧集仍等点击时再解析，避免一开详情就打一堆目录请求。
+  if (/^(电影|4K原盘电影)$/.test(String(dir || ''))) {
+    api('GET', '/api/play/info?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || '') + '&name=' + encodeURIComponent(name || ''), null, { quiet: true, timeoutMs: 15000 }).catch(() => {});
+  }
   $('#dTitle').textContent = name || '—';
   $('#dTags').innerHTML = '';
   $('#dSyn').textContent = '正在读取资料…';
@@ -432,6 +444,7 @@ function openDetail(id, dir, name) {
   $('#dSeasonSec').style.display = 'none';
   $('#dSeasonSel').innerHTML = '';
   dRelSig = '';
+  if (dbox) dbox.style.removeProperty('--dcover');
   $('#dImg').style.display = 'none';
   $('#dNoImg').style.display = 'flex';
   $('#dNoImg').textContent = name || '';
@@ -449,9 +462,12 @@ function openDetail(id, dir, name) {
     if (!r || !r.ok) { $('#dSyn').textContent = (r && r.msg) || '资料读取失败'; return; }
     const m = r.meta || {};
     if (m.img) {
-      $('#dImg').src = '/api/poster?u=' + encodeURIComponent(m.img);
+      const posterUrl = '/api/poster?u=' + encodeURIComponent(m.img);
+      $('#dImg').src = posterUrl;
       $('#dImg').style.display = 'block';
       $('#dNoImg').style.display = 'none';
+      const dbox = document.querySelector('#detail .dbox');
+      if (dbox) dbox.style.setProperty('--dcover', `url("${posterUrl.replace(/"/g, '%22')}")`);
     }
     if (m.title) $('#dTitle').textContent = m.title;
     const tags = [];
@@ -579,7 +595,7 @@ function paintDetailEps(r, id, dir) {
 }
 async function loadDetailEps(id, dir) {
   try {
-    const r = await api('GET', '/api/play/episodes?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || ''));
+    const r = await api('GET', '/api/play/episodes?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || ''), null, { quiet: true });
     paintDetailEps(r, id, dir);
   } catch (e) { /* 忽略 */ }
 }
@@ -706,7 +722,7 @@ function loadRelated(name, dir) {
   // 不再先铺同目录再替换：那正是打开详情时看到「闪一下重新排」的原因。
   // 只请求一次，拿到相似片后一次性画；接口失败才退回同目录。
   const fallback = (LIB.items || []).filter((x) => x.dir === dir && x.name !== name && !String(x.name).startsWith('ZZ')).slice(0, 10);
-  api('GET', '/api/similar?name=' + encodeURIComponent(name) + '&dir=' + encodeURIComponent(dir || ''))
+  api('GET', '/api/similar?name=' + encodeURIComponent(name) + '&dir=' + encodeURIComponent(dir || ''), null, { quiet: true })
     .then((r) => { paintRelated((r && r.ok && (r.items || []).length) ? r.items : fallback); })
     .catch(() => paintRelated(fallback));
 }
@@ -808,6 +824,7 @@ function paintMeAccount() {
     if (le) le.textContent = logged ? '退出后可以用另一个账号登录' : '登录后观看记录跟着账号走';
     const mi = loginBtn.querySelector('.mi');
     if (mi) mi.textContent = logged ? '↩' : '👤';
+    loginBtn.classList.toggle('danger', logged);
   }
   if (av) {
     if (ME_AVATAR && /^data:image\//i.test(ME_AVATAR)) {
@@ -1278,9 +1295,11 @@ function paintSourceInfo(s) {
   const bits = [];
   // 顶栏只给用户看得懂的档位，不再挂 2048×1152 这种调试参数；完整参数还在画质说明里
   const h = Number(s.height) || 0;
-  if (h >= 2000) bits.push('4K');
-  else if (h >= 1000) bits.push('1080P');
-  else if (h >= 700) bits.push('720P');
+  const w = Number(s.width) || 0;
+  // 电影常带上下黑边：1920×968 仍是 1080P，不能因为高度没过 1000 就标成 720P。
+  if (h >= 2000 || w >= 3800) bits.push('4K');
+  else if (h >= 1000 || w >= 1900) bits.push('1080P');
+  else if (h >= 700 || w >= 1200) bits.push('720P');
   else if (h) bits.push(h + 'P');
   bits.push(s.hdr && s.hdr !== 'sdr' ? String(s.hdr).toUpperCase() : 'SDR');
   if (s.dolbyVision) bits.push('杜比视界');
@@ -1610,6 +1629,7 @@ function onlyUnsupportedAudio() {
   return list.every((t) => /^A_(DTS|TRUEHD)/i.test(String(t.codec || '')));
 }
 function preferredMode() {
+  if (window.__pForceFile) return 'file';
   const f = playModePref();
   const userPicked = (() => { try { return localStorage.getItem('wb-play-mode-user') === f; } catch (e) { return false; } })();
   if (f === 'file' && userPicked && canPlayFile()) return 'file';
@@ -2755,7 +2775,7 @@ async function loadTracks(pc) {
   const req = ++pTrackReq;
   pTracksPc = pc; pTracks = null; pTracksLoading = true;
   try {
-    const r = await api('GET', '/api/play/tracks?pc=' + encodeURIComponent(pc));
+    const r = await api('GET', '/api/play/tracks?pc=' + encodeURIComponent(pc), null, { quiet: true });
     if (req === pTrackReq && pTracksPc === pc) pTracks = r && r.ok ? r : { ok: false, tracks: [] };
   } catch (e) {
     if (req === pTrackReq && pTracksPc === pc) pTracks = { ok: false, tracks: [] };
@@ -2782,7 +2802,7 @@ async function loadSubList(pc) {  if (!pc) return;
   buildSubMenu();
   let got = null;
   try {
-    const r = await api('GET', '/api/subtitle/list?pc=' + encodeURIComponent(reqPc));
+    const r = await api('GET', '/api/subtitle/list?pc=' + encodeURIComponent(reqPc), null, { quiet: true });
     got = (r && r.list) || [];
   } catch (e) { got = []; }
   // 请求回来时已经切到别的集：这一批字幕作废，不能盖到新集上
@@ -2821,7 +2841,7 @@ async function syncSubGuard() {
   pSubGuard.loading = true;
   try {
     const q = '/api/subtitle/guard?pc=' + encodeURIComponent(pc) + '&title=' + encodeURIComponent(curShowTitle());
-    const r = await api('GET', q, null, { noRetry: true, timeoutMs: 6000 });
+    const r = await api('GET', q, null, { noRetry: true, timeoutMs: 6000, quiet: true });
     if (String(pCurPc || '') !== pc) { pSubGuard.loading = false; return null; }
     if (r && r.ok) pSubGuard = r;
   } catch (e) { /* 守护状态拿不到不影响播放 */ }
@@ -2834,7 +2854,7 @@ function askSubGuard(pc) {
   if (!k || SUB_GUARD_ASKED.has(k)) return;
   SUB_GUARD_ASKED.add(k);
   const title = curShowTitle();
-  api('POST', '/api/subtitle/guard/priority', { pc: k, title }, { timeoutMs: 12000 })
+  api('POST', '/api/subtitle/guard/priority', { pc: k, title }, { timeoutMs: 12000, quiet: true })
     .then(() => syncSubGuard()).catch(() => { SUB_GUARD_ASKED.delete(k); });
 }
 function stopSubWatch() {
@@ -2851,7 +2871,7 @@ function startSubWatch(pc) {
   subWatchTimer = setInterval(async () => {
     if (String(pCurPc || '') !== subWatchPc || Date.now() > deadline) { stopSubWatch(); return; }
     try {
-      const r = await api('GET', '/api/subtitle/list?pc=' + encodeURIComponent(subWatchPc), null, { noRetry: true, timeoutMs: 10000 });
+      const r = await api('GET', '/api/subtitle/list?pc=' + encodeURIComponent(subWatchPc), null, { noRetry: true, timeoutMs: 10000, quiet: true });
       const list = (r && r.list) || [];
       const hit = list.find((x) => x && x.auto);
       if (!hit) return;
@@ -3834,7 +3854,7 @@ async function playItem(id, dir, title, opt) {
   } catch (e) { /* 忽略 */ }
   try {
     const fast = preferredMode() === 'direct' ? '&fast=1' : '';
-    const r = await api('GET', '/api/play/info?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || '') + fast);
+    const r = await api('GET', '/api/play/info?id=' + encodeURIComponent(id) + '&dir=' + encodeURIComponent(dir || '') + '&name=' + encodeURIComponent(title || '') + fast);
     // 选集先落地：即使这一集转不了码，也要能点别的集，不能连选集都是空的
     pEpsList = sortEps(r.episodes || []);
     pIntroDuration = Number(r.duration) || 0;
@@ -3875,8 +3895,14 @@ async function playItem(id, dir, title, opt) {
         beginTitle = cleanDisplayTitle((pCurItem && pCurItem.name) || title || '') + ' · ' + epLabel(ep.name || ep.n, idx, true);
       }
     }
+    if (r.fileOnly) {
+      beginPc = defaultPc;
+      beginTitle = cleanDisplayTitle((pCurItem && pCurItem.name) || title || r.title || '');
+    }
     pCurPc = beginPc || pCurPc;
+    if (r.fileOnly) window.__pForceFile = true;
     if (pCurPc) loadByPc(pCurPc, beginTitle, false);
+    if (r.fileOnly) setTimeout(() => { window.__pForceFile = false; }, 1500);
     renderEps();
     ensureIntroAuto();
   } catch (e) {
@@ -5126,7 +5152,7 @@ function pollIntroAuto(key) {
   pIntroPollT = setTimeout(async () => {
     try {
       if (pIntroKey !== key) return;
-      const r = await api('GET', '/api/intro?key=' + encodeURIComponent(key));
+      const r = await api('GET', '/api/intro?key=' + encodeURIComponent(key), null, { quiet: true });
       if (r && r.status === 'ready') { applyIntroData(r.data); return; }
       if (r && r.status === 'running') { pollIntroAuto(key); return; }
     } catch (e) { /* 忽略 */ }
@@ -5149,7 +5175,7 @@ async function ensureIntroAuto() {
   pOutroDonePc = '';
   pSkipDonePc = '';
   try {
-    const r = await api('GET', '/api/intro?key=' + encodeURIComponent(key));
+    const r = await api('GET', '/api/intro?key=' + encodeURIComponent(key), null, { quiet: true });
     if (r && r.status === 'ready' && r.data) { applyIntroData(r.data); return; }
     if (r && r.status === 'running') { pollIntroAuto(key); return; }
   } catch (e) { /* 继续走扫描 */ }
@@ -9164,6 +9190,9 @@ function renderSearchIdle() {
   res.innerHTML = searchIdleHtml();
   bindSearchIdle();
 }
+// 首次直接进「找片」时，页面是静态 HTML，不会走 tab 切换；这里补一次，
+// 让「试试 / 最近」真正出现，而不是一大块只有一句话的空白卡片。
+setTimeout(() => { try { renderSearchIdle(); } catch (e) { /* 忽略 */ } }, 400);
 function searchSkeletonHtml() {
   return '<div class="sklist">' + Array.from({ length: 4 }, () => '<div class="skrow"><i></i><span><b></b><em></em></span></div>').join('') + '</div>';
 }

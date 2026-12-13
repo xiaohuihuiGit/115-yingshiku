@@ -152,7 +152,7 @@
   <div class="card" id="card-res" data-view="find" data-find-sec="search">
     <h2>搜索结果 <span class="hint" id="resCount"></span></h2>
     <div class="fbar" id="fbar"></div>
-    <div id="results"><div class="empty">输入片名开始搜索</div></div>
+    <div id="results"><div class="empty"><b>输入片名开始搜索</b><span>库内结果即时出现；库里没有，再点上面的「全网找」</span></div></div>
   </div>
 
   <div class="card" id="card-ai" data-view="find" data-find-sec="ai">
@@ -462,16 +462,16 @@
       <div class="me-links">
         <button id="hdrFav" class="me-link"><span class="mi">★</span><span class="mtext"><b>我的收藏</b><em>收藏的片子都在这里，随时接着看</em></span><span class="mchev">›</span></button>
         <button id="meSettings" class="me-link"><span class="mi">⚙</span><span class="mtext"><b>设置</b><em>播放、字幕、线路等偏好</em></span><span class="mchev">›</span></button>
-        <button id="meScrape" class="me-link owner-only"><span class="mi">🖼</span><span class="mtext"><b>补海报</b><em>给缺海报、缺评分的片子补齐</em></span><span class="mchev">›</span></button>
         <button id="meQueue" class="me-link"><span class="mi">⬇</span><span class="mtext"><b>下载队列</b><em>看进度，失败的任务在这里重试</em></span><span class="mchev">›</span></button>
-        <button id="meSecurity" class="me-link owner-only"><span class="mi">🔒</span><span class="mtext"><b>安全与账号</b><em>密码、回收站彻底删除密钥</em></span><span class="mchev">›</span></button>
-        <button id="meLogin" class="me-link"><span class="mi">👤</span><span class="mtext"><b>登录</b><em>登录后观看记录跟着账号走</em></span><span class="mchev">›</span></button>
+        <button id="meScrape" class="me-link owner-only"><span class="mi">🖼</span><span class="mtext"><b>补海报</b><em>给缺海报、缺评分的片子补齐</em></span><span class="mchev">›</span></button>
         <button id="meAccounts" class="me-link owner-only"><span class="mi">👥</span><span class="mtext"><b>账号管理</b><em>家庭成员、权限和普通管理员</em></span><span class="mchev">›</span></button>
-        <button id="meDailySet" class="me-link owner-only"><span class="mi">📅</span><span class="mtext"><b>每日热门设置</b><em>每天几点跑、下多少、从哪找</em></span><span class="mchev">›</span></button>
-        <button id="meSubSet" class="me-link owner-only"><span class="mi">🔁</span><span class="mtext"><b>追更设置</b><em>多久查一次新集、是否自动下载</em></span><span class="mchev">›</span></button>
+        <button id="meSecurity" class="me-link owner-only"><span class="mi">🔒</span><span class="mtext"><b>安全与账号</b><em>密码、回收站彻底删除密钥</em></span><span class="mchev">›</span></button>
         <button id="mePrivate" class="me-link owner-only"><span class="mi">🔐</span><span class="mtext"><b>私人片库</b><em>只给自己或指定账号看的片子</em></span><span class="mchev">›</span></button>
         <button id="meAi" class="me-link"><span class="mi">✦</span><span class="mtext"><b>AI 找片</b><em>说一句话，库里没有再去网上找</em></span><span class="mchev">›</span></button>
+        <button id="meDailySet" class="me-link owner-only"><span class="mi">📅</span><span class="mtext"><b>每日热门设置</b><em>每天几点跑、下多少、从哪找</em></span><span class="mchev">›</span></button>
+        <button id="meSubSet" class="me-link owner-only"><span class="mi">🔁</span><span class="mtext"><b>追更设置</b><em>多久查一次新集、是否自动下载</em></span><span class="mchev">›</span></button>
         <a class="me-link" href="/v3.html"><span class="mi">3.0</span><span class="mtext"><b>控制台 3.0</b><em>系统体检、字幕、推荐、用户与备份</em></span><span class="mchev">›</span></a>
+        <button id="meLogin" class="me-link"><span class="mi">👤</span><span class="mtext"><b>登录</b><em>登录后观看记录跟着账号走</em></span><span class="mchev">›</span></button>
       </div>
     </div>
 
@@ -1388,7 +1388,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=62530c6548fd" defer></script>
+  <script src="/js/app.build.js?v=b33749432427" defer></script>
 </body>
 </html>
 

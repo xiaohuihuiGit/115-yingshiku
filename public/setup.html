@@ -48,6 +48,7 @@
 <div class="wrap">
   <h1>资源站登录</h1>
   <div class="sub">只需登录一次，之后助手自动保持会话。账号密码只存在你本机，不会外传。</div>
+  <div class="sub" style="margin-top:-10px;font-size:12.5px">资源站官网偶尔会 502/维护，登录报这个错不是账号问题，等它恢复再试；已入库影片照常播放。</div>
 
   <div class="card">
     <div class="state" id="state">检查状态中…</div>
@@ -150,6 +151,8 @@ $('#go').onclick = async () => {
     } else if (r.needCaptcha) {
       say(r.msg || '需要点选验证码', 'err');
       await loadCaptcha();
+    } else if (r.upstreamDown) {
+      say(r.msg || '资源站官网暂时 502/维护，等它恢复再登录；已入库影片播放不受影响。', 'err');
     } else {
       say('登录失败：' + (r.msg || '未知错误'), 'err');
     }

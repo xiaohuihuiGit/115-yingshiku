@@ -719,19 +719,20 @@ function pickMainFile(vids) {
 // 「片名 / 版本 / 正片.mkv」或者「片名 / BDMV / STREAM / xxx.m2ts」。
 // 这里用带预算的深度优先往下翻：最多列 6 个目录、每层最多 3 个子目录，
 // 既能把正片挖出来，又不会因为一次点击打出一堆 115 请求。
-async function deepVideos(cid, budget = 6) {
+async function deepVideos(cid, budget = 6, deadline = 0) {
   const stack = [String(cid)];
   const seen = new Set();
   let left = budget;
   let iso = null;
   while (stack.length && left > 0) {
+    if (deadline && Date.now() > deadline) throw new Error('115 目录读取超时');
     const cur = stack.pop();
     if (!cur || seen.has(cur)) continue;
     seen.add(cur);
     left -= 1;
     let rows;
     try {
-      rows = await N.listAll(cur, { urgent: true, gap: 120 });
+      rows = await N.listAll(cur, { urgent: true, gap: 120, retry: 0, timeout: 5000 });
     } catch (e) {
       const cachedDir = DAVDIRS.get({ id: cur, isDir: true });
       const cachedPick = DAVCACHE.list({ id: cur, isDir: true });
@@ -766,7 +767,63 @@ function friendlyN115(e) {
   if (/405|<!doctype|Unexpected token '<'|接口繁忙|限流/i.test(s)) {
     return '115 网盘接口暂时被限流了（405），不是片子被删；等几分钟再点重试，别连续刷新';
   }
+  if (/超时|timed out|timeout/i.test(s)) {
+    return '115 目录读取超时了，可能是网盘接口被限流；等 1 分钟再点重试，别连续刷新';
+  }
   return s || '播放地址暂时取不到';
+}
+
+// 115 的目录接口被限流时，播放不能跟着一起卡死。
+// 这里优先用已经落盘的子文件清单（WebDAV/STRM 缓存、缺字幕扫描结果）直接拿 pickcode，
+// 这样电影这类「目录里就一个正片」的条目完全不用再问 115 列表接口。
+function cachedFolderVideos(cid) {
+  const key = String(cid || '');
+  if (!key) return [];
+  const map = new Map();
+  const add = (name, pc, size) => {
+    const n = String(name || '');
+    const p = String(pc || '');
+    if (!p || !isVidName(n)) return;
+    const s = Number(size) || 0;
+    const old = map.get(p);
+    if (!old || s > old.s) map.set(p, { n, pc: p, s });
+  };
+  try {
+    DAVDIRS.get({ id: key, isDir: true }).forEach((x) => add(x.name, x.pc, x.size));
+  } catch (e) { /* 缓存读不到就继续用下一份 */ }
+  try {
+    DAVCACHE.list({ id: key, isDir: true }).forEach((x) => add(x.name, x.pc, x.size));
+  } catch (e) { /* 缓存读不到就继续用下一份 */ }
+  try {
+    const items = require('./lib/subtitle-finder').missing().items || [];
+    items.forEach((x) => {
+      if (String(x.cid || x.folderCid || '') === key) add(x.name, x.pc, x.size);
+    });
+  } catch (e) { /* 缺字幕清单读不到不影响播放 */ }
+  return Array.from(map.values())
+    .filter((x) => x.s > 30 * 1024 * 1024)
+    .map((x) => ({ fid: 'cached', n: x.n, pc: x.pc, s: x.s }));
+}
+
+// 比 /files 目录接口更抗限流的一条路：按片名走 115 搜索，结果里带
+// 文件 fid、父目录 cid 和 pickcode。只留「父目录正好是这个条目 cid」的视频，
+// 既不会串到网盘别处的同名文件，也能一次拿到整季选集。
+async function searchFolderVideos(cid, name) {
+  const key = String(cid || '');
+  if (!key || !name) return [];
+  const clean = String(name)
+    .replace(/[（(]\s*(?:19|20)\d{2}\s*[）)]/g, ' ')
+    .replace(/\b(?:4K|8K|1080P|2160P|720P|WEB-?DL|BluRay|HDR|DV|HEVC|H\.?26[45]|10bit|60FPS)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const q = clean || String(name).trim();
+  if (!q) return [];
+  let rows = [];
+  try {
+    rows = await N.searchFiles(q, 100, { retry: 0, timeout: 6000 });
+  } catch (e) { return []; }
+  const hit = rows.filter((x) => x.isFile && String(x.cid || '') === key);
+  return pickEpisodes(hit);
 }
 
 // 条目可能是文件（fid）也可能是文件夹（cid）：文件夹就进去挑第一集
@@ -790,7 +847,29 @@ async function resolvePlayTarget(id, dirHint, nameHint) {
       }
       // 文件夹：id 本身就是 115 的 cid，直接列这一层拿第一集
       if (cached.isDir) {
-        const vids = await deepVideos(String(key));
+        const isMovie = /^(电影|4K原盘电影)$/.test(String(cached.dir || ''));
+        // 电影一般目录里就一个正片，先用本地缓存/缺字幕清单里的 pickcode，
+        // 不再为了拿第一集去等 115 的目录接口；剧集仍先列目录，保证选集完整。
+        let vids = cachedFolderVideos(key);
+        const oneFile = vids.length === 1 && !/(?:S\d{1,2}\s*E|EP?|第)\s*0*\d{1,4}/i.test(String(vids[0].n || ''));
+        if (!isMovie && !oneFile) vids = [];
+        // 115 的目录接口被限流时，按片名搜索通常还能用；结果带父目录 cid，
+        // 只认这个条目下面的文件，能一次拿全整季，也能绕开 /files 的 20 秒超时。
+        if (!vids.length) vids = await searchFolderVideos(key, cached.name);
+        if (!vids.length) {
+          try {
+            vids = await deepVideos(String(key), 4, Date.now() + 8000);
+          } catch (e) {
+            // 已知是库里的文件夹时，不再回退去扫四个分类目录：
+            // 那样只会把 115 的 20 秒超时再放大 4 倍，最后还是 500。
+            throw new Error(friendlyN115(e));
+          }
+        }
+        if (!vids.length) vids = cachedFolderVideos(key);
+        if (!vids.length) throw new Error('这个条目里没有能在线转码的视频文件（纯 ISO 镜像 115 不给在线播放）');
+        try {
+          DAVDIRS.set({ id: key, isDir: true }, vids.map((x) => ({ name: x.n, pc: x.pc, size: x.s })));
+        } catch (e) { /* 缓存写不进去不影响这次播放 */ }
         const main = pickMainFile(vids);
         if (main && main.pc) {
           const out = {
@@ -806,6 +885,30 @@ async function resolvePlayTarget(id, dirHint, nameHint) {
         }
       }
     } catch (e) { directError = e; /* 直接定位不成功就回退到旧的按分类查找 */ }
+  }
+
+  // 影视库缓存里没有这个条目、但前端把片名带过来了：先按片名搜一次。
+  // 搜索接口和 /files 目录接口不是同一条链路，目录被限流时它通常还能用。
+  if (nameHint) {
+    const vids = await searchFolderVideos(key, nameHint);
+    if (vids.length) {
+      try {
+        DAVDIRS.set({ id: key, isDir: true }, vids.map((x) => ({ name: x.n, pc: x.pc, size: x.s })));
+      } catch (e) { /* 写入失败不影响本次播放 */ }
+      const main = pickMainFile(vids) || vids[0];
+      if (main && main.pc) {
+        const out = {
+          pc: String(main.pc),
+          name: nameHint + (vids.length > 1 ? ' · ' + main.n : ''),
+          dir: dirHint || '',
+          size: Number(main.s) || 0,
+          episodes: epsOf(vids),
+          at: Date.now(),
+        };
+        PLAY_CACHE.set(key, out);
+        return out;
+      }
+    }
   }
 
   // 兜底：影视库缓存里没有这个条目时，才按分类目录逐个找
@@ -4225,7 +4328,7 @@ Object.assign(routes, require('./lib/routes/media')({
 Object.assign(routes, require('./lib/routes/play')({
   N, PLAY_M3U8, PLAY_DIRECT, warmPlaylist, playUrl, edgeDirectUrl, sourceMeta, resolvePlayTarget,
   is115PlayUrl, rewritePlaylist, directList, edgeBase, edgeUrl,
-  audit, actorOf, ipOf, PRIVATE,
+  audit, actorOf, ipOf, PRIVATE, friendlyN115,
 }));
 // ---------------- 下载与任务（lib/routes/grab.js）：一键入库 / 入库并播 / 云下载归档 / 队列维护 ----------------
 Object.assign(routes, GRAB({

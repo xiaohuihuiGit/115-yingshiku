@@ -1,15 +1,15 @@
 {
-  "version": "3.0.1",
+  "version": "3.0.2",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-13",
-  "notes": "3.0.1：3.0 正式并入——AI 找片回到首页「找片」分区，控制台去掉预览身份并统一入口，「我的」新增控制台 3.0/私人片库/AI 找片；旧预览页、旧控制台入口和 public/.bak 残余归档，不再被 7788 直接访问；顺手修我的页 scrapeTimer 初始化、海报缓存被代码备份误清、控制台版本号写死 3.0.0、手机 AI 表单换行。",
-  "size": 8555521,
-  "sha256": "9f7c4c0079ca868908c87abf07e0c989b5dca481042b0e844d125dfee7b78c21",
+  "notes": "3.0.2：播放稳定性与 UI 收口。修 115 目录接口限流导致文件夹影片无法起播：新增按片名搜索 115、父目录 cid 精确匹配和 pickcode 缓存兜底，目录读取 8 秒硬截止；同文件夹多版本自动换源，没有转码流时原画 Range 兜底。同步修播放器加载按钮、1080P 标签、手机详情海报/全网找/找片空态/我的入口，以及资源站 502 登录提示。18 部抽样 18/18 可播，27 项测试和 healthcheck 17 项通过。",
+  "size": 8564214,
+  "sha256": "cd80d3a0b5854e02e9ff1900b3220c2c234e1790c9e59526b8528ee72520340b",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.1/115-yingshiku-3.0.1.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.1/115-yingshiku-3.0.1.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.1/115-yingshiku-3.0.1.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.1.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.2/115-yingshiku-3.0.2.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.2/115-yingshiku-3.0.2.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.2/115-yingshiku-3.0.2.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.2.zip"
   ]
 }

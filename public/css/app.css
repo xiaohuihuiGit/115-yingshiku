@@ -235,6 +235,8 @@
   .tag.r{background:var(--danger-soft);color:var(--danger)}
   .tag.n{background:var(--card2);color:var(--sub)}
   .empty{padding:1.6rem 1rem;color:var(--sub);font-size:.9rem;text-align:center}
+  .empty b{display:block;color:var(--txt);font-size:1rem;margin-bottom:.3rem}
+  .empty span{display:block;line-height:1.65}
   /* 分类做成单行横滑，不再换行吃掉两行首屏 */
   .tabs{display:flex;gap:.35rem;padding:.5rem .8rem;border-bottom:1px solid var(--line);flex-wrap:nowrap;align-items:center;overflow-x:auto;scrollbar-width:none}
   .tabs::-webkit-scrollbar{display:none}
@@ -262,6 +264,11 @@
   .qp-item .ghost{background:var(--card2);border-color:var(--line)}
   .qp-item .ghost:hover{background:var(--hover)}
   .qp-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  @media (max-width:760px){
+    .qp-stack{bottom:calc(4.15rem + env(safe-area-inset-bottom,0px));padding:0 .5rem;gap:.35rem}
+    .qp-item{max-width:100%;font-size:.8rem;gap:.42rem;padding:.48rem .5rem .48rem .7rem;border-radius:10px}
+    .qp-item .sm,.qp-item .ghost.sm{padding:.3rem .5rem;font-size:.76rem;border-radius:.38rem}
+  }
   @media (min-width:821px){ .qp-stack{bottom:1.2rem} }
   .toast{position:fixed;left:50%;bottom:5.2rem;transform:translateX(-50%);background:var(--card);color:var(--txt);padding:.6rem 1.1rem;border-radius:.6rem;font-size:.9rem;opacity:0;transition:opacity .18s ease, bottom .18s ease;pointer-events:none;z-index:9;max-width:min(90vw,40rem);text-align:center;border:1px solid var(--line);box-shadow:0 12px 30px -14px rgba(0,0,0,.28)}
   .toast.on{opacity:1;animation:toastIn .34s var(--ease-spring) both}
@@ -475,8 +482,10 @@
   .detail::before{content:"";position:fixed;inset:0;background:rgba(0,0,0,.72);pointer-events:none;z-index:0}
   .detail.on{display:flex}
   .detail.on::before{animation:veilIn .2s ease both}
-  .dbox{position:relative;z-index:1;width:min(920px,100%);background:var(--card);border:1px solid var(--line);border-radius:.9rem;padding:1.2rem 1.3rem 2.2rem;box-shadow:0 24px 60px -18px rgba(0,0,0,.75)}
-  .dx{position:absolute;right:.8rem;top:.8rem;width:2.75rem;height:2.75rem;display:inline-flex;align-items:center;justify-content:center;background-color:rgba(12,14,18,.5);background-image:linear-gradient(145deg,rgba(255,255,255,.22),rgba(255,255,255,.03) 55%,rgba(255,255,255,.08));border:1px solid rgba(255,255,255,.36);color:#fff;font-size:1rem;font-weight:600;line-height:1;cursor:pointer;padding:0;border-radius:.6rem;backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);box-shadow:0 8px 22px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.24);transition:background-color .2s,border-color .2s,transform .15s}
+  .dbox{position:relative;z-index:1;width:min(920px,100%);background:var(--card);border:1px solid var(--line);border-radius:.9rem;padding:1.2rem 1.3rem 2.2rem;box-shadow:0 24px 60px -18px rgba(0,0,0,.75);overflow:hidden}
+  .dbox::before{content:"";position:absolute;left:0;right:0;top:0;height:210px;background-image:var(--dcover);background-size:cover;background-position:center 28%;filter:blur(26px) saturate(1.2);opacity:.16;pointer-events:none}
+  .dbox>*{position:relative;z-index:1}
+  .dx{position:absolute;z-index:3;right:.8rem;top:.8rem;width:2.75rem;height:2.75rem;display:inline-flex;align-items:center;justify-content:center;background-color:rgba(12,14,18,.5);background-image:linear-gradient(145deg,rgba(255,255,255,.22),rgba(255,255,255,.03) 55%,rgba(255,255,255,.08));border:1px solid rgba(255,255,255,.36);color:#fff;font-size:1rem;font-weight:600;line-height:1;cursor:pointer;padding:0;border-radius:.6rem;backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);box-shadow:0 8px 22px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.24);transition:background-color .2s,border-color .2s,transform .15s}
   .dx:hover{background-color:rgba(255,255,255,.18);border-color:rgba(255,255,255,.52)}
   .dx:active{background-color:rgba(255,255,255,.24);transform:scale(.985)}
   .dmain{display:flex;gap:1.2rem}
@@ -526,14 +535,14 @@
   .dsec h3{font-size:.92rem;margin:0 0 .6rem;color:var(--txt)}
   .deps{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.45rem;max-height:11rem;overflow:auto}
   .dep{padding:.42rem .5rem;border-radius:.35rem;background:var(--card2);border:1px solid var(--line);font-size:.8rem;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}  .dep:hover{border-color:var(--accent);color:var(--accent)}
-  .drel{display:flex;gap:.7rem;overflow-x:auto;padding-bottom:.9rem}
+  .drel{display:flex;gap:.7rem;overflow-x:auto;padding-bottom:.9rem;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;mask-image:linear-gradient(90deg,#000 calc(100% - 1.8rem),transparent);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 1.8rem),transparent)}
   .drel .rc{width:104px;flex:none;cursor:pointer}
   .drel .rc img{width:100%;border-radius:.4rem;aspect-ratio:2/3;object-fit:cover;background:var(--card2)}
   .drel .rc .rn{font-size:.76rem;margin-top:.3rem;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   /* ---------- 继续观看 ---------- */
   .crow{padding:.6rem .9rem .2rem}
   .crow .ctitle{font-size:.85rem;font-weight:600;margin-bottom:.4rem;color:var(--sub)}
-  .crow .cwrap{display:flex;gap:.7rem;overflow-x:auto;padding-bottom:.5rem;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+  .crow .cwrap{display:flex;gap:.7rem;overflow-x:auto;padding-bottom:.5rem;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;mask-image:linear-gradient(90deg,#000 calc(100% - 1.6rem),transparent);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 1.6rem),transparent)}
   .ccard{width:116px;flex:none;cursor:pointer;position:relative;scroll-snap-align:start}
   .ccard .cthumb{position:relative;border-radius:.45rem;overflow:hidden;background:var(--card2);aspect-ratio:16/9}
   .ccard .cthumb img{width:100%;height:100%;object-fit:cover;display:block}
@@ -545,8 +554,9 @@
   @media (max-width:640px){
     .detail{padding:0}
     .dbox{border-radius:0;min-height:100%;width:100%;padding:1rem .9rem 1.6rem}
+    .dbox::before{height:150px;opacity:.12}
     .dmain{flex-direction:column;gap:.8rem}
-    .dposter{width:130px;margin:0 auto}
+    .dposter{width:min(42vw,170px);margin:0 auto}
     .dside h2{font-size:1.05rem}
     .dsyn{max-height:none}
     /* 手机详情用整页滚动：选集不再塞进 11rem 的小滚动框，避免只看到前几集、
@@ -1120,6 +1130,8 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   .me-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(17.5rem,1fr));gap:.55rem;padding:.8rem .9rem}
   .me-link{display:flex;align-items:center;gap:.7rem;background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:.55rem;padding:.72rem .8rem;font-family:inherit;cursor:pointer;text-align:left;min-width:0;transition:transform .24s var(--ease-spring),border-color .18s,background .18s}
   .me-link:hover{border-color:var(--accent-line);background:rgba(255,255,255,.035)}
+  .me-link.danger b{color:#d9534f}
+  .me-link.danger .mi{color:#d9534f;background:rgba(217,83,79,.1)}
   .me-link:active{transform:scale(.97)}
   .me-link .mi{width:2rem;height:2rem;flex:none;display:flex;align-items:center;justify-content:center;border-radius:.5rem;background:rgba(255,255,255,.055);font-size:1rem}
   .me-link .mtext{min-width:0;flex:1}
@@ -2942,4 +2954,45 @@ body.pm-mobile .pslow{position:fixed;left:50%;top:50%;width:min(92vw,26rem);tran
    手机横屏也可能超过 900px，所以 pointer:coarse 再兜一层；大触屏笔记本不受影响。 */
 @media (max-width:900px), (pointer:coarse) and (max-width:1100px){
   .tv-entry{ display:none !important }
+}
+
+/* ===== 20261213 播放器加载卡：深色播放器里不能出现白底按钮 =====
+   pslow 本身是深色玻璃，但按钮继承了浅色主题的 --card，导致一整排白块，
+   在黑色播放器里像另一个网页弹进来。这里统一成深色幽灵按钮。 */
+.pwrap .pslow button{
+  background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.16);
+  color:#e8eaed;
+  box-shadow:none;
+}
+.pwrap .pslow button:hover{
+  background:rgba(255,255,255,.15);
+  border-color:rgba(255,255,255,.28);
+}
+.pwrap .pslow button.sm{
+  padding:.42rem .82rem;
+  font-size:.83rem;
+  border-radius:.45rem;
+}
+.pwrap .pslow #pSlow115{
+  background:var(--accent);
+  border-color:var(--accent);
+  color:#fff;
+}
+
+/* 手机上「全网找」是搜索框的补充动作，不该再占一整行当主按钮 */
+@media (max-width:760px){
+  .hdr-search .search #goWeb{
+    flex:0 0 auto;
+    margin-left:auto;
+    min-height:auto;
+    padding:.18rem .06rem;
+    border:0;
+    background:transparent;
+    color:var(--accent);
+    font-size:.8rem;
+    font-weight:500;
+    line-height:1.5;
+  }
+  .hdr-search .search #goWeb:hover{background:transparent;color:var(--accent-strong,#2f6fed)}
 }
