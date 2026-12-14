@@ -1,15 +1,15 @@
 {
-  "version": "3.0.4",
+  "version": "3.0.5",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-14",
-  "notes": "3.0.4：修在线更新装完后页面无限刷新；电视台播放器新增换台按钮，可直接选频道不用退出；更新后同步本机版本清单，手机端顶栏与换台面板重排。只覆盖程序文件，data 全部保留。",
-  "size": 8570820,
-  "sha256": "aa4c313a9d049387f9e0b5b63dc742acf4665df03d9f382e524648648b74c35a",
+  "notes": "3.0.5：每日推荐与自动入库判重改成读全量离线任务，历史任务多了以后不再重复提交、不再被 115 同名任务挡回。只覆盖程序文件，data 全部保留。",
+  "size": 8571944,
+  "sha256": "0a47b99536712450fdb1e4d5a1432b23bf59656652c7007cd48aeec7bf0ebadc",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.4/115-yingshiku-3.0.4.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.4/115-yingshiku-3.0.4.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.4/115-yingshiku-3.0.4.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.4.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.5/115-yingshiku-3.0.5.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.5/115-yingshiku-3.0.5.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.5/115-yingshiku-3.0.5.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.5.zip"
   ]
 }

@@ -2516,14 +2516,8 @@ async function makeDailyPlan(opts = {}) {
   } catch (e) { /* 忽略 */ }
   // 115 离线任务里已经有的也算“已有”：以前只查库里/台账，任务还在下载时
   // 会被再次选中，提交后 115 回“任务已存在”，白白占掉候选名额。
-  // 任务可能超过 100 条，翻两页把尾部也算进来。
-  try {
-    for (const p of [1, 2]) {
-      const ot = await N.offlineTasks(p, 100).catch(() => ({ tasks: [] }));
-      (ot.tasks || []).forEach((x) => pushName(x.name));
-      if ((ot.tasks || []).length < 100) break;
-    }
-  } catch (e) { /* 忽略 */ }
+  // 必须读全量（历史任务可达几百条），只翻两页会让后半段老片漏进候选池。
+  try { (await allOfflineTasks()).forEach((x) => pushName(x.name)); } catch (e) { /* 取不到就退回其它查重来源 */ }
   const libNames = ownedNames.map((n) => HOT.norm(C.cleanTitle(n)));
   const idx = libIndex();
   let ownedSkip = 0;
@@ -3005,14 +2999,9 @@ async function dailyRun(opts = {}) {
     const todayNames = new Set(existing.map((r) => nmKey(r.pText || r.finalName || r.title || '')));
     // 115 的“任务已存在”是按种子 hash 判的，光按片名查重挡不住；
     // 先把当前离线任务 hash 取回来，命中就不再重复提交。
+    // 同样要读全量：历史任务远超 200 条时，只翻两页会漏判、白提交一次再被 115 拒。
     const taskHashes = new Set();
-    try {
-      for (const p of [1, 2]) {
-        const tl = await N.offlineTasks(p, 100).catch(() => ({ tasks: [] }));
-        (tl.tasks || []).forEach((t) => { if (t.hash) taskHashes.add(String(t.hash).toLowerCase()); });
-        if ((tl.tasks || []).length < 100) break;
-      }
-    } catch (e) { /* 取不到就退回原有查重 */ }
+    try { (await allOfflineTasks()).forEach((t) => { if (t.hash) taskHashes.add(String(t.hash).toLowerCase()); }); } catch (e) { /* 取不到就退回片名查重 */ }
     for (const item of plan) {
       if (used >= quota) break;
       if (log.added.length >= 60) break;
