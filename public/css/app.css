@@ -2047,14 +2047,14 @@ input[type=password],input[type=tel]{padding:.7rem .9rem;border:1px solid var(--
 input[type=password]:focus,input[type=tel]:focus{border-color:var(--accent)}
 
 .fl{position:relative;display:block;flex:0 0 auto;min-width:0}
-.fl>input{padding:1.02rem .62rem .32rem;font-size:.88rem;line-height:1.32;text-align:left;letter-spacing:normal;
+.fl>input{padding:1.3rem .62rem .34rem;font-size:.88rem;line-height:1.32;text-align:left;letter-spacing:normal;
   border:1px solid var(--line);border-radius:.45rem;background:var(--bg);color:var(--txt);outline:none;
   font-family:inherit;width:100%;transition:border-color .14s}
 .fl>input:focus{border-color:var(--accent)}
 .fl>label{position:absolute;left:.66rem;top:.6rem;font-size:.88rem;line-height:1.2;font-weight:400;margin:0;color:var(--sub);
   pointer-events:none;display:block;max-width:calc(100% - 1.1rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   transform-origin:left center;transition:transform .14s ease,color .14s ease}
-.fl>input:focus+label,.fl>input:not(:placeholder-shown)+label{transform:translateY(-.46rem) scale(.76);color:var(--accent)}
+.fl>input:focus+label,.fl>input:not(:placeholder-shown)+label{transform:translateY(-.48rem) scale(.76);color:var(--accent)}
 .fl-help{font-size:.74rem;color:var(--sub);line-height:1.55;margin:0 0 .1rem}
 /* 并排的框才按比例分宽度；竖排容器（.src-add）里别被拉成一根高柱子 */
 .row2>.fl,.ditem>.fl{flex:1 1 8rem}

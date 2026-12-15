@@ -1,15 +1,15 @@
 {
-  "version": "3.0.6",
+  "version": "3.0.7",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-15",
-  "notes": "3.0.6：海报改成从模糊到清晰，详情加加载骨架，设置里的更新下载多了真实进度条，电视台起播的转圈换成扫光条。只覆盖程序文件，data 全部保留。",
-  "size": 8577449,
-  "sha256": "83db00cfc2eb5b39abdbc1593da31e173a21313eb462c79e7744f46776afbc0a",
+  "notes": "3.0.7：修输入框里字段名和输入内容贴太近的问题——登录页标签与数字间距 3.7px→9px，设置页 13 个同款输入框 3.5px→7.3px，框高同步加高。只改样式，data 全部保留。",
+  "size": 8578822,
+  "sha256": "19f26371110c81f354524562f480e1226277475b6e80f27a9d6816f12bad4dc4",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.6/115-yingshiku-3.0.6.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.6/115-yingshiku-3.0.6.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.6/115-yingshiku-3.0.6.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.6.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.7/115-yingshiku-3.0.7.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.7/115-yingshiku-3.0.7.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.7/115-yingshiku-3.0.7.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.7.zip"
   ]
 }
