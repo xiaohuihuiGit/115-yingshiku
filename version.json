@@ -1,15 +1,15 @@
 {
-  "version": "3.0.9",
+  "version": "3.0.10",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-15",
-  "notes": "3.0.9：直播全屏能换台了——全屏改整层进全屏，右上角带频道名和上一个/换台/下一个/退出全屏，鼠标停 2.6 秒自动淡出；全屏里可开换台面板，Esc 只退全屏不关播放。",
-  "size": 8584063,
-  "sha256": "050cf363879ca554f06b17af23329b3422660f12f8d8794598a919597163ab50",
+  "notes": "3.0.10：直播页按钮全部挪到画面底部，和看电影一致——顶栏只留返回和频道名，换台/上一个/下一个/全屏在视频下方；全屏控制条也贴底，不压原生进度条。另修登录态：登录令牌存本地、请求头续 cookie，手机内置浏览器不再每次打开都要重登。",
+  "size": 8587237,
+  "sha256": "d8dcd3c271b5cf2bc6e3c4b79e835ba5adb2b84da99eaad1d9ddf7483bef45fb",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.9/115-yingshiku-3.0.9.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.9/115-yingshiku-3.0.9.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.9/115-yingshiku-3.0.9.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.9.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.10/115-yingshiku-3.0.10.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.10/115-yingshiku-3.0.10.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.10/115-yingshiku-3.0.10.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.10.zip"
   ]
 }

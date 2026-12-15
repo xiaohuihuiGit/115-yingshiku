@@ -4032,9 +4032,18 @@ function cookieOf(req, name) {
   const m = raw.match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
   return m ? decodeURIComponent(m[1]) : '';
 }
+// 会话令牌：cookie 优先，其次请求头 x-hub-token。
+// 手机内置浏览器 / 换入口时 cookie 经常存不住，前端把同一个签名令牌存在 localStorage，
+// 每次请求带在头上，登录态就不会因为「cookie 丢了」而要求重登。
+function tokenOf(req) {
+  const c = cookieOf(req, 'hub_session');
+  if (c) return c;
+  const h = String(req.headers['x-hub-token'] || '').trim();
+  return h || '';
+}
 // 当前登录的「注册用户」（不是老的管理员访问密码）
 function currentUser(req) {
-  const t = cookieOf(req, 'hub_session');
+  const t = tokenOf(req);
   if (!t) return null;
   return USERS.verifyToken(t) || null;
 }
@@ -4077,7 +4086,7 @@ function isAdminReq(req) {
   // 以前本机直连直接 return true，导致同一台电脑上登录普通账号、或者旧会话失效后，
  // 后台仍按管理员/管理员放行。
   const st = ACCESS.state();
-  const t = cookieOf(req, 'hub_session');
+  const t = tokenOf(req);
   // 访问密码是管理员自己设的「公用钥匙」，仍按管理员级别放行
   if (st.enabled && t && t === st.token) return true;
   const me = currentUser(req);
@@ -4094,7 +4103,7 @@ function authed(req) {
   // 什么都没设（没密码也没账号）：以前是「局域网随便进」，等于同一 Wi-Fi 的人都能看。
   // 现在只让本机进，其他人必须先设密码或建账号。
   if (!st.enabled && !hasUsers) return false;
-  const t = cookieOf(req, 'hub_session');
+  const t = tokenOf(req);
   if (st.enabled && t && t === st.token) return true;
   return !!currentUser(req);
 }
@@ -4283,7 +4292,7 @@ function memoApi(fn, ttl, skipCache) {
 Object.assign(routes, require('./lib/routes/auth')({
   ACCESS, USERS, MAIL, SEC: SECW,
   audit, auditTail, auditRead, actorOf, readSystemLogs,
-  ipOf, currentUser, authed, isLocal, ipScope, isHttps,
+  ipOf, currentUser, authed, isLocal, ipScope, isHttps, tokenOf,
   ALLOW_PUBLIC, isAdminReq, isOwnerReq,
   regTooMany, bumpReg, tooMany, bumpFail, clearFail,
   deviceOf, GEO, ownerOf, saveOwnerProfile,
@@ -4429,7 +4438,7 @@ routes['GET /api/cloud/pending'] = memoApi(routes['GET /api/cloud/pending'], 300
 // owner.json 里登记的 uid = 超级管理员；其它 admin = 普通管理员（审账号、删片、看队列）。
 function isOwnerReq(req) {
   // 老「访问密码」登录没有用户身份，但它是管理员自己的钥匙，按超级管理员看
-  const t = cookieOf(req, 'hub_session');
+  const t = tokenOf(req);
   const st = ACCESS.state();
   if (st.enabled && t && t === st.token) return true;
   const me = currentUser(req);
@@ -4444,7 +4453,7 @@ function isOwnerReq(req) {
 // 私人片库比普通 owner 开关更严：老「访问密码」是公用钥匙，家人也可能知道，
 // 不能凭它看 owner 藏起来的片。只认 owner.json 里那个账号，或本机无会话直连。
 function isPrivateOwnerReq(req) {
-  const t = cookieOf(req, 'hub_session');
+  const t = tokenOf(req);
   const me = currentUser(req);
   if (!me) return !t && isLocal(req);
   try {

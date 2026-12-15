@@ -17,6 +17,10 @@ const $ = (s) => document.querySelector(s);
    以前标签里写死 value="5120"/"4"/"6" 这类老默认值，要等 /api/daily、/api/settings
    回来才纠正：中间那一下显示的是「远古缓存」，看着像设置被改回去了。 */
 const BOOT = (window.__BOOT__ && typeof window.__BOOT__ === 'object') ? window.__BOOT__ : {};
+// 登录令牌：手机上内置浏览器经常把 cookie 清掉，登录时同一份签名令牌存到这里，
+// 每个请求带在 x-hub-token 头上，服务端认它并把 cookie 续回去，就不用反复登录。
+function hubToken() { try { return localStorage.getItem('hub_token') || ''; } catch (e) { return ''; } }
+function hubTokenClear() { try { localStorage.removeItem('hub_token'); } catch (e) {} }
 function gbTextOf(gb) {
   const g = Math.max(1, Math.round(Number(gb) || 0));
   return g >= 1024 ? (g / 1024).toFixed(g % 1024 ? 1 : 0) + ' TB' : g + ' GB';
@@ -25,7 +29,7 @@ function gbTextOf(gb) {
 (function markOwner() {
   const set = (v) => { document.body.dataset.owner = v ? '1' : '0'; };
   try {
-    fetch('/api/auth/state', { credentials: 'include' })
+    fetch('/api/auth/state', { credentials: 'include', headers: hubToken() ? { 'x-hub-token': hubToken() } : {} })
       .then((r) => r.json()).then((s) => set(!!(s && s.owner))).catch(() => set(true));
   } catch (e) { set(true); }
 })();
@@ -87,8 +91,9 @@ const api = async (m, p, b, opts) => {
     try {
       const ctrl = new AbortController();
       timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      const tk = hubToken();
       const r = await fetch(p, {
-        method: m, headers: { 'Content-Type': 'application/json' },
+        method: m, headers: tk ? { 'Content-Type': 'application/json', 'x-hub-token': tk } : { 'Content-Type': 'application/json' },
         body: b ? JSON.stringify(b) : undefined, signal: ctrl.signal, credentials: 'include',
       });
       clearTimeout(timer); timer = null;
@@ -12942,6 +12947,7 @@ $('#meLogin').onclick = async () => {
   if (logged) {
     if (!confirm('退出登录？退出后可以用另一个账号登录。')) return;
     await api('POST', '/api/auth/logout').catch(() => {});
+    hubTokenClear();
     location.href = '/login.html';
     return;
   }

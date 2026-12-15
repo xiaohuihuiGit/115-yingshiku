@@ -124,6 +124,8 @@
         signal: ctrl.signal,
       }).then((x) => x.json());
       if (r.ok) {
+        // 登录令牌也存一份：手机内置浏览器有时存不住 cookie，首页会拿它把登录态续回来
+        try { if (r.token) localStorage.setItem('hub_token', r.token); } catch (e) {}
         // 登录过期被踢回来时，回到原来那一页，别总丢回首页
         const q = new URLSearchParams(location.search).get('next') || '';
         location.replace(q.startsWith('/') && !q.startsWith('//') ? q : '/');

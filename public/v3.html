@@ -267,7 +267,7 @@
   let last = null;
 
   async function get(url, opt) {
-    const r = await fetch(url, Object.assign({ credentials: 'include', headers: { 'Accept': 'application/json' } }, opt || {}));
+    const r = await fetch(url, Object.assign({ credentials: 'include', headers: Object.assign({ 'Accept': 'application/json' }, (function(){try{var t=localStorage.getItem('hub_token');return t?{'x-hub-token':t}:{};}catch(e){return {};}})()) }, opt || {}));
     const txt = await r.text();
     let j = null;
     try { j = JSON.parse(txt); } catch (e) { throw new Error('接口返回的不是 JSON（HTTP ' + r.status + '）'); }
@@ -432,7 +432,7 @@
   let PRIV = false;
 
   async function api(url, opt) {
-    const r = await fetch(url, Object.assign({ credentials: 'include', headers: { 'Accept': 'application/json' } }, opt || {}));
+    const r = await fetch(url, Object.assign({ credentials: 'include', headers: Object.assign({ 'Accept': 'application/json' }, (function(){try{var t=localStorage.getItem('hub_token');return t?{'x-hub-token':t}:{};}catch(e){return {};}})()) }, opt || {}));
     const txt = await r.text();
     let j = null;
     try { j = JSON.parse(txt); } catch (e) { throw new Error('接口返回的不是 JSON（HTTP ' + r.status + '）'); }

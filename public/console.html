@@ -430,7 +430,7 @@
     return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(/\//g, '-');
   }
   function api(path, opt) {
-    return fetch(path, Object.assign({ credentials: 'same-origin', cache: 'no-store' }, opt || {}))
+    return fetch(path, Object.assign({ credentials: 'same-origin', cache: 'no-store', headers: Object.assign({}, (function(){try{var t=localStorage.getItem('hub_token');return t?{'x-hub-token':t}:{};}catch(e){return {};}})()) }, opt || {}))
       .then(function (r) { return r.json().catch(function () { return { ok: false, msg: 'HTTP ' + r.status }; }); });
   }
   function postJson(path, body) {

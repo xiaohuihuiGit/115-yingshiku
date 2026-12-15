@@ -105,7 +105,7 @@ button:disabled{opacity:.5;cursor:default}.msg{font-size:13px;color:var(--sub);m
 const $ = (id) => document.getElementById(id);
 function setMsg(el, text, ok) { el.textContent = text || ''; el.className = 'msg ' + (ok === true ? 'ok' : ok === false ? 'bad' : ''); }
 async function api(path, method, body) {
-  const r = await fetch(path, { method: method || 'GET', credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(path, { method: method || 'GET', credentials: 'same-origin', headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, (function(){try{var t=localStorage.getItem('hub_token');return t?{'x-hub-token':t}:{};}catch(e){return {};}})()), body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401) { location.href = '/login.html?next=' + encodeURIComponent('/ecosystem.html'); throw new Error('需要登录'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.msg || ('HTTP ' + r.status));
