@@ -1,15 +1,15 @@
 {
-  "version": "3.0.7",
+  "version": "3.0.8",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-15",
-  "notes": "3.0.7：修输入框里字段名和输入内容贴太近的问题——登录页标签与数字间距 3.7px→9px，设置页 13 个同款输入框 3.5px→7.3px，框高同步加高。只改样式，data 全部保留。",
-  "size": 8578822,
-  "sha256": "19f26371110c81f354524562f480e1226277475b6e80f27a9d6816f12bad4dc4",
+  "notes": "3.0.8：一次把顶栏与卡片的对齐全修了——工具按钮统一 35.2px、四段间距统一 16px、片名占两行且与信息行留 6px、网格横竖间距统一、继续观看右侧渐隐加宽、播放键与收藏星同尺寸、手机切找片不再跳高。只改样式。",
+  "size": 8581635,
+  "sha256": "0c2bd24fd1c1f581341d89ecc2ec66a1073705a5c32e23f6d37341199164e634",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.7/115-yingshiku-3.0.7.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.7/115-yingshiku-3.0.7.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.7/115-yingshiku-3.0.7.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.7.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.8/115-yingshiku-3.0.8.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.8/115-yingshiku-3.0.8.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.8/115-yingshiku-3.0.8.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.8.zip"
   ]
 }
