@@ -198,6 +198,11 @@
   }
   .loading[hidden]{display:none}
   .spin{width:34px;height:34px;border:2px solid rgba(255,255,255,.16);border-top-color:var(--accent2);border-radius:50%;animation:spin .85s linear infinite}
+  /* 起播这几秒不转圈：一根细条从左扫到右，配频道名，比一个孤零零的圈更像“在连” */
+  .ldbar{display:block;width:min(300px,60vw);height:3px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
+  .ldbar b{display:block;width:38%;height:100%;border-radius:99px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.92),transparent);animation:ldSweep 1.15s ease-in-out infinite}
+  @keyframes ldSweep{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}
   .loading b{font-size:15px}
   .loading em{color:var(--dim);font-size:12px;font-style:normal}
   .p-error{
@@ -321,7 +326,7 @@
   </div>
   <div class="stage">
     <video id="video" controls playsinline preload="auto"></video>
-    <div class="loading" id="loading"><span class="spin"></span><b id="loadTitle">正在连接频道…</b><em id="loadSub">高清优先，稍等两秒</em></div>
+    <div class="loading" id="loading"><span class="ldbar" aria-hidden="true"><b></b></span><b id="loadTitle">正在连接频道…</b><em id="loadSub">高清优先，稍等两秒</em></div>
     <div class="p-error" id="pError" hidden>
       <b>这条线路没连上</b>
       <span id="pErrText">公开直播源偶尔会忙，换一条线路再试。</span>
@@ -379,8 +384,11 @@
     var q2 = (ch.qualities || []).find(Boolean);
     return q2 ? String(q2).toUpperCase() : '高清';
   }
-  function setLoading(title, sub){
+  function setLoading(title, sub, done){
     loading.hidden = false;
+    // 已经连上了就别再扫光，扫光只代表“还在连”
+    var lb = loading.querySelector('.ldbar');
+    if (lb) lb.style.display = done ? 'none' : '';
     loadTitle.textContent = title || '正在连接频道…';
     loadSub.textContent = sub || '高清优先，稍等两秒';
   }
@@ -587,7 +595,7 @@
       var p = video.play();
       if (p && p.catch) p.catch(function(){
         if (my !== srcToken) return;
-        setLoading('频道已经连上', '浏览器拦了自动播放，点一下画面就有声音');
+        setLoading('频道已经连上', '浏览器拦了自动播放，点一下画面就有声音', true);
       });
     }
 

@@ -437,7 +437,10 @@ function openDetail(id, dir, name) {
   }
   $('#dTitle').textContent = name || '—';
   $('#dTags').innerHTML = '';
-  $('#dSyn').textContent = '正在读取资料…';
+  // 等接口那一下别只留一句字：先摆三条灰条，形状跟简介一样，回来再换成真字
+  $('#dSyn').classList.add('loading');
+  $('#dSyn').innerHTML = '<div class="dsk" aria-hidden="true"><i></i><i></i><i></i></div>';
+  $('#dSyn').setAttribute('aria-label', '正在读取资料');
   $('#dCrew').innerHTML = '';
   $('#dEpsSec').style.display = 'none';
   $('#dRelSec').style.display = 'none';
@@ -459,7 +462,7 @@ function openDetail(id, dir, name) {
   loadDetailBundle(id, dir, name).then((b) => {
     if (seq !== detailSeq) return;
     const r = b.detail;
-    if (!r || !r.ok) { $('#dSyn').textContent = (r && r.msg) || '资料读取失败'; return; }
+    if (!r || !r.ok) { $('#dSyn').classList.remove('loading'); $('#dSyn').textContent = (r && r.msg) || '资料读取失败'; return; }
     const m = r.meta || {};
     if (m.img) {
       const posterUrl = '/api/poster?u=' + encodeURIComponent(m.img);
@@ -489,7 +492,8 @@ function openDetail(id, dir, name) {
     paintDetailSeasons(m.seasons, id);
     const syn = $('#dSyn');
     const introTxt = String(m.intro || m.comment || '').trim();
-    syn.classList.remove('open');
+    syn.classList.remove('open', 'loading');
+    syn.removeAttribute('aria-label');
     // 豆瓣有些冷门条目没有简介。以前这里直接隐藏，右侧会空掉一大块；
     // 现在给一句占位，让用户知道是资料源没给，不是页面坏了。
     syn.textContent = introTxt || '暂无简介（资料源没有提供这部片的介绍）';
@@ -6916,17 +6920,29 @@ function updPaint(s) {
   const cur = $('#updCur'), st = $('#updState'), go = $('#updGo'), tip = $('#updTip');
   if (!st) return;
   if (cur) cur.textContent = (s && s.current) || '—';
+  // 下载那条只认服务端给的百分比；没有进度就整条藏起来，不做“假装在走”的动画
+  const ubar = $('#updBar');
+  const paintBar = (pct) => {
+    if (!ubar) return;
+    if (pct == null) { ubar.hidden = true; return; }
+    ubar.hidden = false;
+    const fill = ubar.firstElementChild;
+    if (fill) fill.style.width = Math.max(0, Math.min(100, Number(pct) || 0)) + '%';
+  };
   const p = (s && s.progress) || {};
   if (p.phase === 'downloading') {
     st.textContent = '正在下载 ' + (p.percent || 0) + '%';
+    paintBar(p.percent || 0);
     if (tip) tip.textContent = p.msg || '下载中，别关这个页面就行。';
     if (go) go.style.display = 'none';
     return;
   }
   if (p.phase === 'staging') {
     st.textContent = '正在解压校验…';
+    paintBar(100);
     return;
   }
+  paintBar(null);
   if (p.phase === 'error') {
     st.textContent = '下载失败';
     if (go) { go.style.display = ''; go.textContent = '重试下载'; go.dataset.mode = 'download'; }
@@ -13434,5 +13450,70 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
   set();
   try { new ResizeObserver(set).observe(bar); } catch (e) { /* 老浏览器退化成只算一次 */ }
   window.addEventListener('resize', set, { passive: true });
+})();
+
+/* ===== 20261215 · 海报从模糊到清晰 =====
+   图还没到的时候先给一团糊的轮廓，到了再收清楚；比一下子砸出来柔和。
+   只处理“晚到”的图：已经在缓存里、插入时就完整的图直接放行，不闪一下糊的。
+   用 MutationObserver + 捕获阶段的 load 事件兜住所有后插入的海报，不用逐个渲染点去改。 */
+(function posterReveal() {
+  if (window.__posterRevealOn) return;
+  window.__posterRevealOn = 1;
+  const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const SEL = 'img[src*="/api/poster"],img.poster';
+  // 只给“快进屏幕”的图挂模糊，剩下的等滚近了再说，免得一屏四百张全挂 filter
+  let io = null;
+  if ('IntersectionObserver' in window) {
+    io = new IntersectionObserver((ents) => {
+      for (let i = 0; i < ents.length; i++) {
+        if (!ents[i].isIntersecting) continue;
+        const img = ents[i].target;
+        io.unobserve(img);
+        arm(img);
+      }
+    }, { rootMargin: '320px 0px' });
+  }
+  const fade = (img) => {
+    if (!img || img.classList.contains('rv-on')) return;
+    img.classList.add('rv-on');
+    setTimeout(() => { img.classList.remove('rv', 'rv-on'); }, 780);
+  };
+  const mark = (img) => {
+    if (!img || img.tagName !== 'IMG' || img.dataset.rvQueued) return;
+    if (!img.matches(SEL)) return;
+    img.dataset.rvQueued = '1';
+    // 只有快进屏幕的图才挂模糊：一屏 400 张全挂 filter，老机器/手机容易卡
+    if (io) io.observe(img); else arm(img);
+  };
+  const arm = (img) => {
+    if (!img || img.dataset.rvDone) return;
+    img.dataset.rvDone = '1';
+    if (reduce) return;
+    // 缓存里已经有图：不糊，直接出来。只有“还在路上”的图才走模糊过渡。
+    if (img.complete && img.naturalWidth) return;
+    img.classList.add('rv');
+    // 兜底：图片请求卡死、load/error 都不来时，6 秒后也得把模糊撤掉，不能一直糊着
+    setTimeout(() => { if (!img.classList.contains('rv-on')) img.classList.remove('rv', 'rv-on'); }, 6000);
+    img.addEventListener('load', () => fade(img), { once: true });
+    img.addEventListener('error', () => fade(img), { once: true });
+  };
+  const scan = (node) => {
+    if (!node) return;
+    if (node.nodeType === 1 && node.tagName === 'IMG') { mark(node); return; }
+    if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) return;
+    const list = node.querySelectorAll ? node.querySelectorAll(SEL) : null;
+    if (list) for (let i = 0; i < list.length; i++) mark(list[i]);
+  };
+  scan(document);
+  document.addEventListener('load', (e) => { if (e.target && e.target.tagName === 'IMG') mark(e.target); }, true);
+  try {
+    new MutationObserver((muts) => {
+      for (let i = 0; i < muts.length; i++) {
+        const m = muts[i];
+        if (m.type === 'attributes') { mark(m.target); continue; }
+        for (let j = 0; j < m.addedNodes.length; j++) scan(m.addedNodes[j]);
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+  } catch (e) { /* 老浏览器：只处理首屏那一批 */ }
 })();
 
