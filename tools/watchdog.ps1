@@ -7,6 +7,7 @@ $wlog = Join-Path $logs 'watchdog.log'
 $node = Join-Path $PSScriptRoot 'node.exe'
 if (-not (Test-Path -LiteralPath $node)) { $node = 'node' }
 $notifier = Join-Path $root 'tools\notify-mail.js'
+$pauseFile = Join-Path $root 'data\watchdog.paused'
 
 $createdNew = $false
 $mutex = New-Object System.Threading.Mutex($true, 'Global\Hub115Watchdog', [ref]$createdNew)
@@ -88,6 +89,7 @@ $lastDownMailAt = [datetime]::MinValue
 $restartFails = 0
 
 while ($true) {
+  if (Test-Path -LiteralPath $pauseFile) { $fail = 0; Start-Sleep -Seconds 5; continue }
   if (-not (TestHub)) {
     $fail++
     WriteLog ('probe failed, count=' + $fail)

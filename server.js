@@ -81,6 +81,17 @@ const META = require('./lib/meta');
 const SCRAPE = require('./lib/scrape');
 const PROG = require('./lib/progress');
 const PATHS = require('./lib/paths');
+
+// 进程兜底：单个请求里漏掉的 Promise 异常不能把整个服务带走（Node 22 默认会直接退出）。
+// 只记日志不退出；真正的根因仍要修，日志落在 data/logs/crash.log。
+function crashLog(kind, err) {
+  try {
+    const line = new Date().toISOString() + ' [' + kind + '] ' + ((err && err.stack) || err) + '\n';
+    fs.appendFileSync(PATHS.p('logs', 'crash.log'), line);
+  } catch (e) { /* 日志写不了也不能再抛 */ }
+}
+process.on('unhandledRejection', (reason) => { crashLog('unhandledRejection', reason); });
+process.on('uncaughtException', (err) => { crashLog('uncaughtException', err); });
 const DISC = require('./lib/discovery');
 const SUBQ = require('./lib/subtitle-auto');
 const SUBGUARD = require('./lib/subtitle-guard');
