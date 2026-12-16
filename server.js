@@ -113,8 +113,10 @@ function stampOf(d) {
   const wrap = (level, file) => {
     const orig = console[level] ? console[level].bind(console) : console.log.bind(console);
     return function () {
-      try { append(file, stampOf(new Date()) + ' ' + util.format.apply(util, arguments)); } catch (e) { /* 忽略 */ }
-      return orig.apply(null, arguments);
+      var args = arguments;
+      try { append(file, stampOf(new Date()) + ' ' + util.format.apply(util, args)); } catch (e) { /* 忽略 */ }
+      // 标准输出管道可能被关掉（比如控制台窗口被关），写不出去不能当成异常把服务带走
+      try { return orig.apply(null, args); } catch (e) { /* EPIPE 等忽略 */ }
     };
   };
   console.log = wrap('log', 'server.log');

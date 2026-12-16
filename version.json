@@ -1,15 +1,15 @@
 {
-  "version": "3.0.12",
+  "version": "3.0.13",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-16",
-  "notes": "3.0.12：日志面板统一倒序（最新在最前），每行带年月日时间 YYYY-MM-DD HH:MM:SS；运行日志由进程自己打时间戳写入 server.log 不再滞后；启动脚本重定向改到 server-stdout.log 避免覆盖。",
-  "size": 8593227,
-  "sha256": "03c4b4973c7701a854cb70f7c2a5ad95a15f920c9062f84f54645d943b9af1c6",
+  "notes": "3.0.13：console.log 写标准输出管道被关（EPIPE: broken pipe）时不再抛未捕获异常、不再打断调用方后续代码，服务照常运行，日志照常写文件。",
+  "size": 8593946,
+  "sha256": "77131d72dcc427ca53f40b8e48a2aab4b55ae8eb5126b3878b78367c5ae5f795",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.12/115-yingshiku-3.0.12.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.12/115-yingshiku-3.0.12.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.12/115-yingshiku-3.0.12.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.12.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.13/115-yingshiku-3.0.13.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.13/115-yingshiku-3.0.13.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.13/115-yingshiku-3.0.13.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.13.zip"
   ]
 }
