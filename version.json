@@ -1,15 +1,15 @@
 {
-  "version": "3.0.11",
+  "version": "3.0.12",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-16",
-  "notes": "3.0.11：修服务反复挂掉（未捕获 Promise 异常直接杀进程、/api/storage 同步扫描把服务卡 5~10 秒）；看门狗支持暂停并每 5 分钟自检；桌面控制台加状态条与 启动/停止/重启 按钮，服务没起不再干等 90 秒。",
-  "size": 8590327,
-  "sha256": "0c1d2ea671365dacc812c395946f4642b8bda65ade24496a54a914cb0a76e2c2",
+  "notes": "3.0.12：日志面板统一倒序（最新在最前），每行带年月日时间 YYYY-MM-DD HH:MM:SS；运行日志由进程自己打时间戳写入 server.log 不再滞后；启动脚本重定向改到 server-stdout.log 避免覆盖。",
+  "size": 8593227,
+  "sha256": "03c4b4973c7701a854cb70f7c2a5ad95a15f920c9062f84f54645d943b9af1c6",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.11/115-yingshiku-3.0.11.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.11/115-yingshiku-3.0.11.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.11/115-yingshiku-3.0.11.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.11.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.12/115-yingshiku-3.0.12.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.12/115-yingshiku-3.0.12.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.12/115-yingshiku-3.0.12.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.12.zip"
   ]
 }

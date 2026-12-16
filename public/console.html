@@ -202,7 +202,7 @@
   }
   .lg { display: flex; align-items: baseline; gap: 8px; padding: 3px 12px; font: 12px/1.6 var(--mono); color: #b9c2ce; }
   .lg:hover { background: rgba(255,255,255,.035); cursor: default; }
-  .lg .t { flex: none; color: var(--dim2); font-size: 11px; width: 58px; }
+  .lg .t { flex: none; color: var(--dim2); font-size: 11px; width: 132px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .lg .c { flex: none; font-size: 10.5px; padding: 0 5px; border-radius: 4px; line-height: 16px; border: 1px solid transparent; }
   .lg .c.err { color: #ffb3b3; background: rgba(255,122,122,.12); border-color: rgba(255,122,122,.28); }
   .lg .c.warn { color: #ffd993; background: rgba(242,181,68,.12); border-color: rgba(242,181,68,.28); }
@@ -245,7 +245,7 @@
     .row .v.mono { white-space: normal; word-break: break-all; }
     .logbar input[type="search"] { width: 100%; flex: 1 1 120px; }
     .logbody { height: 46vh; }
-    .lg .t { width: 48px; }
+    .lg .t { width: 132px; }
   }
 </style>
 </head>
@@ -466,7 +466,7 @@
     var online = !!(s && (s.space || s.counts || s.n115));
     var boot = $('boot');
     boot.className = 'runline' + (online ? '' : ' bad');
-    boot.innerHTML = '<b>' + (online ? '服务运行中' : '服务没响应') + '</b>' + (online ? (' · ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })) : (' · ' + ((s && s.msg) || '状态接口没返回')));
+    boot.innerHTML = '<b>' + (online ? '服务运行中' : '服务没响应') + '</b>' + (online ? (' · ' + fmtTime(new Date())) : (' · ' + ((s && s.msg) || '状态接口没返回')));
 
     var n115 = (s && s.n115) || {};
     var sp = (s && s.space) || {};
@@ -837,18 +837,24 @@
     if (/(^|\s)WARN(ING)?\b|警告|超时|重试|retry/i.test(s)) return 'warn';
     return 'info';
   }
-  function shortTime(x) {
-    if (!x) return '';
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  // 统一时间：本地时间「YYYY-MM-DD HH:MM:SS」；传 ISO 字符串 / 时间戳 / Date 都行
+  function fmtTime(x) {
+    if (!x && x !== 0) return '';
+    var d = (x instanceof Date) ? x : new Date(x);
+    if (!isNaN(d.getTime())) {
+      return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+    }
     var t = String(x);
-    var m = t.match(/T(\d{2}:\d{2}:\d{2})/);
-    if (m) return m[1];
+    var m = t.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})[ T](\d{1,2}:\d{2}:\d{2})/);
+    if (m) return m[1] + '-' + pad2(m[2]) + '-' + pad2(m[3]) + ' ' + m[4];
     m = t.match(/(\d{1,2}:\d{2}:\d{2})/);
-    return m ? m[1] : t.slice(-8);
+    return m ? m[1] : t;
   }
   function parseAccess(line) {
     var c = String(line || '').split('\t');
     if (c.length < 5) return { t: '', raw: line };
-    return { t: shortTime(c[0]), ip: c[1], method: c[2], path: c[3], code: c[4], ms: c[5] || '', raw: line };
+    return { t: fmtTime(c[0]), ip: c[1], method: c[2], path: c[3], code: c[4], ms: c[5] || '', raw: line };
   }
   function rowHtml(it) {
     return '<div class="lg ' + (it.lv || '') + '"' + (it.copy ? ' data-copy="' + esc(it.copy) + '"' : '') + '>' +
@@ -876,7 +882,11 @@
           if (!g.lines.length) return;
           rows.push({ m: '<span style="color:#6b7688">— ' + esc(g.name) + ' · ' + fmtBytes(g.bytes) + ' · ' + g.lines.length + ' 行 —</span>' });
           g.lines.forEach(function (line) {
-            rows.push({ lv: levelOf(line), m: esc(line), copy: line });
+            var s = String(line);
+            var mm = s.match(/^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})\s?([\s\S]*)$/);
+            var tm = mm ? mm[1].replace('T', ' ') : '';
+            var body = mm ? mm[2] : s;
+            rows.push({ t: tm, lv: levelOf(body), m: esc(body), copy: s });
           });
         });
         return { rows: rows, at: Date.now(), bytes: groups.reduce(function (a, g) { return a + (g.bytes || 0); }, 0) };
@@ -885,7 +895,8 @@
       p = api('/api/logs?lines=' + Math.min(300, n)).then(function (d) {
         if (!d || !d.ok) return { err: (d && d.msg) || '读取失败' };
         var one = (d.access || { lines: [] });
-        var rows = one.lines.map(function (line) {
+        // 接口按文件顺序返回（旧→新），这里倒过来：最新的在最前面
+        var rows = one.lines.slice().reverse().map(function (line) {
           var a = parseAccess(line);
           if (!a.path) return { lv: 'info', m: esc(line), copy: line };
           var bad = Number(a.code) >= 400;
@@ -902,14 +913,15 @@
     } else if (L.tab === 'account') {
       p = api('/api/logs/account?limit=' + Math.min(300, n)).then(function (d) {
         if (!d || !d.ok) return { err: (d && d.msg) || '读取失败' };
-        var rows = (d.items || []).slice().reverse().map(function (x) {
+        // 账号日志接口本身已按最新在前返回，这里不再反转
+        var rows = (d.items || []).map(function (x) {
           var act = String(x.action || '');
           var lv = /fail|block|deny|错误|失败|拒绝/i.test(act + ' ' + (x.detail || '')) ? 'warn' : 'info';
           var kind = /^(login|logout|register|pass)/i.test(act) ? 'login'
             : /^play/i.test(act) ? 'play'
             : /(download|offline|settle|queue|strm|dav)/i.test(act) ? 'download' : 'admin';
           return {
-            t: shortTime(x.at), lv: lv, tag: act.slice(0, 10) || '日志', kind: kind,
+            t: fmtTime(x.at), lv: lv, tag: act.slice(0, 10) || '日志', kind: kind,
             m: esc([x.name || x.user || '', x.detail || '', x.device || x.geo || x.ip || ''].filter(Boolean).join(' · ')),
             copy: [x.at, x.ip, act, x.detail].filter(Boolean).join('\t')
           };
@@ -919,15 +931,16 @@
     } else {
       p = api('/api/logs/player?lines=' + Math.min(500, n)).then(function (d) {
         if (!d || !d.ok) return { err: (d && d.msg) || '读取失败' };
+        // 播放日志接口本身已按最新在前返回，这里不再反转
         var rows = (d.items || []).map(function (x) {
           var bad = Number(x.status) >= 400;
           return {
-            t: shortTime(x.at), lv: bad ? 'err' : (x.status === 206 ? 'info' : 'warn'),
+            t: fmtTime(x.at), lv: bad ? 'err' : (x.status === 206 ? 'info' : 'warn'),
             tag: String(x.status || ''), r: (x.ms || 0) + 'ms',
             m: '<span class="k">' + esc(x.client || '播放器') + '</span> ' + esc(x.method) + ' ' + esc(x.route) + ' ' + esc(fname(x.path)),
             copy: [x.at, x.ip, x.method, x.status, x.ms + 'ms', x.client, x.path].join('\t')
           };
-        }).reverse();
+        });
         return { rows: rows, at: Date.now(), bytes: d.bytes || 0 };
       });
     }
@@ -956,7 +969,7 @@
       box.innerHTML = rows.map(rowHtml).join('');
     }
     $('logStats').textContent = L.tab === 'run' ? '系统运行' : L.tab === 'access' ? 'HTTP 访问' : L.tab === 'account' ? '账号与操作' : '播放 / STRM';
-    $('logFoot').textContent = (L.bytes ? fmtBytes(L.bytes) + ' · ' : '') + rows.length + ' / ' + (L.data || []).length + ' 行' + (L.at ? ' · ' + new Date(L.at).toLocaleTimeString('zh-CN') : '') + (L.tab === 'player' ? ' · 单文件上限 10MB' : '');
+    $('logFoot').textContent = (L.bytes ? fmtBytes(L.bytes) + ' · ' : '') + rows.length + ' / ' + (L.data || []).length + ' 行' + (L.at ? ' · ' + fmtTime(L.at) : '') + (L.tab === 'player' ? ' · 单文件上限 10MB' : '');
     Array.prototype.forEach.call($('logTabs').querySelectorAll('button'), function (b) { b.classList.toggle('on', b.getAttribute('data-log') === L.tab); });
     Array.prototype.forEach.call($('logLevels').querySelectorAll('button'), function (b) { b.classList.toggle('on', (b.getAttribute('data-lv') || '') === L.lv); });
     Array.prototype.forEach.call($('logTypes').querySelectorAll('button'), function (b) { b.classList.toggle('on', (b.getAttribute('data-type') || '') === L.type); });

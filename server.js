@@ -92,6 +92,36 @@ function crashLog(kind, err) {
 }
 process.on('unhandledRejection', (reason) => { crashLog('unhandledRejection', reason); });
 process.on('uncaughtException', (err) => { crashLog('uncaughtException', err); });
+
+// 统一时间戳：本地时间「YYYY-MM-DD HH:MM:SS」（日志每行都要带年月日时间）
+function stampOf(d) {
+  const x = d instanceof Date ? d : new Date(d || Date.now());
+  const p = (n) => String(n).padStart(2, '0');
+  return x.getFullYear() + '-' + p(x.getMonth() + 1) + '-' + p(x.getDate()) + ' ' + p(x.getHours()) + ':' + p(x.getMinutes()) + ':' + p(x.getSeconds());
+}
+// 控制台输出统一打时间戳并落盘：普通日志 → data/logs/server.log，错误 → data/logs/server.err.log。
+// 不管是看门狗、桌面控制台还是 start-hidden.vbs 拉起，系统日志面板读到的都是当前进程的日志，且每行都有年月日时间。
+(function teeConsole() {
+  const util = require('util');
+  const append = (file, line) => {
+    try {
+      const p = PATHS.p('logs', file);
+      try { if (fs.statSync(p).size > 8 * 1024 * 1024) fs.renameSync(p, p + '.1'); } catch (e) { /* 第一次写 / 正被占用 */ }
+      fs.appendFileSync(p, line + '\n');
+    } catch (e) { /* 日志写不了也不能拖垮主流程 */ }
+  };
+  const wrap = (level, file) => {
+    const orig = console[level] ? console[level].bind(console) : console.log.bind(console);
+    return function () {
+      try { append(file, stampOf(new Date()) + ' ' + util.format.apply(util, arguments)); } catch (e) { /* 忽略 */ }
+      return orig.apply(null, arguments);
+    };
+  };
+  console.log = wrap('log', 'server.log');
+  console.info = wrap('info', 'server.log');
+  console.warn = wrap('warn', 'server.log');
+  console.error = wrap('error', 'server.err.log');
+})();
 const DISC = require('./lib/discovery');
 const SUBQ = require('./lib/subtitle-auto');
 const SUBGUARD = require('./lib/subtitle-guard');
@@ -4584,10 +4614,14 @@ function readSystemLogs(lines = 120) {
     try {
       const p = PATHS.p('logs', file);
       if (!fs.existsSync(p)) return { key, name, lines: [], bytes: 0 };
-      const size = fs.statSync(p).size;
+      const st = fs.statSync(p);
+      const size = st.size;
       const start = Math.max(0, size - 512 * 1024);
       const all = fs.readFileSync(p).slice(start).toString('utf8').split(/\r?\n/).filter((x) => x.trim() !== '');
-      return { key, name, lines: all.slice(-n).reverse(), bytes: size };
+      // 旧日志行（升级前 stdout 重定向写的）没有时间戳：统一补上文件最后写入时间，保证每行都有年月日时间
+      const fallback = stampOf(st.mtime);
+      const stamped = all.map((x) => (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(x) ? x : fallback + ' ' + x));
+      return { key, name, lines: stamped.slice(-n).reverse(), bytes: size };
     } catch (e) {
       return { key, name, lines: [], bytes: 0, err: e.message };
     }

@@ -10,7 +10,7 @@ rc = sh.Run("cmd /c netstat -ano | findstr :7788 | findstr LISTENING >nul", 0, T
 If rc <> 0 Then
   sh.Environment("Process")("NO_OPEN") = "1"
   sh.CurrentDirectory = root
-  cmd = q & "node" & q & " server.js > " & q & root & "\data\logs\server.log" & q & " 2> " & q & root & "\data\logs\server.err.log" & q
+  cmd = q & "node" & q & " server.js > " & q & root & "\data\logs\server-stdout.log" & q & " 2> " & q & root & "\data\logs\server-stdout.err.log" & q
   sh.Run "cmd /c " & cmd, 0, False
   For i = 0 To 24
     WScript.Sleep 500
