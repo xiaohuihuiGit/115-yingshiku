@@ -8,10 +8,30 @@ $node = Join-Path $PSScriptRoot 'node.exe'
 if (-not (Test-Path -LiteralPath $node)) { $node = 'node' }
 $notifier = Join-Path $root 'tools\notify-mail.js'
 $pauseFile = Join-Path $root 'data\watchdog.paused'
+$hb = Join-Path $root 'data\watchdog.heartbeat'
 
 $createdNew = $false
 $mutex = New-Object System.Threading.Mutex($true, 'Global\Hub115Watchdog', [ref]$createdNew)
-if (-not $createdNew) { exit }
+if (-not $createdNew) {
+  # Another watchdog exists. If its heartbeat is older than 2 minutes it is stuck: kill it and take over.
+  $stale = $true
+  try {
+    if (Test-Path -LiteralPath $hb) {
+      $age = ((Get-Date) - (Get-Item -LiteralPath $hb).LastWriteTime).TotalSeconds
+      if ($age -lt 120) { $stale = $false }
+    }
+  } catch {}
+  if (-not $stale) { exit }
+  try {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
+      Where-Object { $_.CommandLine -match 'watchdog\.ps1' -and $_.ProcessId -ne $PID } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  } catch {}
+  Start-Sleep -Seconds 2
+  $createdNew = $false
+  $mutex = New-Object System.Threading.Mutex($true, 'Global\Hub115Watchdog', [ref]$createdNew)
+  if (-not $createdNew) { exit }
+}
 
 function WriteLog($msg) {
   $line = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $msg
@@ -89,6 +109,7 @@ $lastDownMailAt = [datetime]::MinValue
 $restartFails = 0
 
 while ($true) {
+  try { Set-Content -LiteralPath $hb -Value (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') -Encoding ascii } catch {}
   if (Test-Path -LiteralPath $pauseFile) { $fail = 0; Start-Sleep -Seconds 5; continue }
   if (-not (TestHub)) {
     $fail++
@@ -109,9 +130,11 @@ while ($true) {
       if (TestHub) {
         MarkRecovered
       }
+    } else {
+      Start-Sleep -Seconds 5
     }
   } elseif ($fail -gt 0) {
     MarkRecovered
   }
-  Start-Sleep -Seconds 20
+  if ($fail -eq 0) { Start-Sleep -Seconds 20 }
 }
