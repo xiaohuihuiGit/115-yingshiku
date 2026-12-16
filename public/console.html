@@ -463,6 +463,10 @@
   }
 
   function renderStatus(s) {
+    // 服务刚起来时 /api/status 先回本地快照（pending），云上的空间/额度在后台查；这里自动重试直到拿到
+    if (s && s.pending) {
+      if (!renderStatus._t) renderStatus._t = setTimeout(function () { renderStatus._t = 0; api('/api/status').then(renderStatus, function () {}); }, 1500);
+    } else if (renderStatus._t) { clearTimeout(renderStatus._t); renderStatus._t = 0; }
     var online = !!(s && (s.space || s.counts || s.n115));
     var boot = $('boot');
     boot.className = 'runline' + (online ? '' : ' bad');
@@ -481,11 +485,16 @@
       paintKpi('kspace', total && usedPct >= 85 ? 'warn' : '', fmtGB(used) + ' <small>/ ' + fmtGB(total) + '</small>', '已用 ' + usedPct.toFixed(1) + '% · 剩余 ' + fmtGB(remain));
       var sb = $('kspaceBar'); if (sb) sb.style.width = usedPct.toFixed(1) + '%';
     } else {
-      paintKpi('kspace', '', '—', '正在读取 115 空间…');
+      // 没拿到空间数据：有报错就写明原因，否则显示读取中并过几秒自己再取一次
+      var spErr = s && (s.spaceError || s.statusError);
+      paintKpi('kspace', '', '—', spErr ? ('读取失败：' + spErr) : '正在读取 115 空间…');
       var sb0 = $('kspaceBar'); if (sb0) sb0.style.width = '0%';
+      if (!spErr && !renderStatus._t) {
+        renderStatus._t = setTimeout(function () { renderStatus._t = 0; api('/api/status').then(renderStatus, function () {}); }, 2000);
+      }
     }
     var offRemain = (typeof off.remain === 'number') ? fmtGB(off.remain) : String(off.remain || '—');
-    paintKpi('koff', (off.quota && off.quota >= 2900) ? 'warn' : '', offRemain + ' <small>剩余</small>', '并发 ' + (off.running || 0) + ' / 配额 ' + (off.quota || 0) + (off.quotaTotal ? ' / 总 ' + off.quotaTotal : ''));
+    paintKpi('koff', (off.quota && off.quota >= 2900) ? 'warn' : '', offRemain + ' <small>剩余</small>', '并发 ' + (off.running || 0) + ' / 配额 ' + (off.quota || 0) + (off.quotaTotal ? ' / 总 ' + off.quotaTotal : '') + (s && s.offlineError && off.quota == null ? (' · 额度读取失败：' + s.offlineError) : ''));
 
     var list = [];
     // 网盘 / 空间 / 离线额度 上面四个指标块已经写了，这里不再重复，只留网络这一组
@@ -498,7 +507,7 @@
       list.push(['局域网加密', state.https || '未开启', state.https ? 'mono' : 'warn']);
       list.push(['Tailscale', ((n.ts || [])[0] || {}).url || '未装/未连', 'mono dim']);
       list.push(['自发现', (n.discovery && n.discovery.listening) ? ('UDP ' + n.discovery.port + ' 在听') : '没绑上', (n.discovery && n.discovery.listening) ? 'ok' : 'warn']);
-      list.push(['端口', n.port ? (n.port + (n.https && n.https.port ? ' / ' + n.https.port : '')) : '—', 'mono dim']);
+      list.push(['端口', n.port ? (n.port + '（HTTP）' + (n.https && n.https.port ? ' / ' + n.https.port + '（HTTPS 加密）' : '')) : '—', 'mono dim']);
       var tn = n.tunnel || {};
       list.push(['公网域名', tn.url ? tn.url.replace(/^https?:\/\//, '') : '没配', tn.url ? 'mono' : 'dim']);
       list.push(['隧道', tn.url ? (tn.alive ? '在线' : '没连上') : '没配', tn.url ? (tn.alive ? 'ok' : 'warn') : 'dim']);
@@ -1062,6 +1071,11 @@
   };
 
   refresh().catch(function (e) { $('boot').textContent = '读取失败：' + e.message; });
+  // 页面开着时每 30 秒自动刷新一次状态（空间、离线额度、下载队列等），不用手动点刷新
+  setInterval(function () {
+    if (document.hidden) return;
+    api('/api/status').then(renderStatus, function () {});
+  }, 30000);
 })();
 </script>
 </body>

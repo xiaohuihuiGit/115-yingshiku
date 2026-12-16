@@ -1,15 +1,15 @@
 {
-  "version": "3.0.14",
+  "version": "3.0.15",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-16",
-  "notes": "3.0.14：看门狗加心跳接管（旧看门狗卡死 2 分钟自动接管）、探活失败 5 秒复测、连续 2 次失败立刻拉起；计划任务每 1 分钟自检拉起看门狗。",
-  "size": 8595203,
-  "sha256": "395d36b77455f7b43dd94acdd041ae48b984b1ef0b1ff10052bbee175b6e2314",
+  "notes": "3.0.15：控制台网盘空间/离线额度 pending 自动重试并显示失败原因；页面每 30 秒自动刷新状态；端口标注 7788（HTTP）/ 7789（HTTPS 加密）。",
+  "size": 8596653,
+  "sha256": "506e9dce418b911c820c51180490f08d63831fe481b9f8a29b90cc4306a654d7",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.14/115-yingshiku-3.0.14.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.14/115-yingshiku-3.0.14.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.14/115-yingshiku-3.0.14.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.14.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.15/115-yingshiku-3.0.15.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.15/115-yingshiku-3.0.15.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.15/115-yingshiku-3.0.15.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.15.zip"
   ]
 }
