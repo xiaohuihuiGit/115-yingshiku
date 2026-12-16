@@ -1,15 +1,15 @@
 {
-  "version": "3.0.15",
+  "version": "3.0.16",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-16",
-  "notes": "3.0.15：控制台网盘空间/离线额度 pending 自动重试并显示失败原因；页面每 30 秒自动刷新状态；端口标注 7788（HTTP）/ 7789（HTTPS 加密）。",
-  "size": 8596653,
-  "sha256": "506e9dce418b911c820c51180490f08d63831fe481b9f8a29b90cc4306a654d7",
+  "notes": "3.0.16：整包备份不再把 data/backups（21 万个碎小文件）和 data/cache（约 1GB 可重建缓存）打进包，打包从超时失败变成 1 分 43 秒完成；失败原因写清楚、自动清理失败残留；data/db 清理 1 万个历史锁临时碎文件；隧道启动默认改 QUIC。",
+  "size": 8598908,
+  "sha256": "1dd73e3344c4faf3b016303a2497e2a8bc9d2f37c94388cb2b294f1b09548799",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.15/115-yingshiku-3.0.15.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.15/115-yingshiku-3.0.15.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.15/115-yingshiku-3.0.15.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.15.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.16/115-yingshiku-3.0.16.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.16/115-yingshiku-3.0.16.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.16/115-yingshiku-3.0.16.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.16.zip"
   ]
 }
