@@ -1,9 +1,9 @@
 {
   "name": "115影视库前端",
-  "version": "3.0.5-cb1ae52ac16e",
-  "hash": "cb1ae52ac16e",
+  "version": "3.0.17-ead7a3dba435",
+  "hash": "ead7a3dba435",
   "source": "public/js/app.js",
   "output": "public/js/app.build.js",
-  "bytes": 682249,
-  "builtAt": "2026-12-15T13:22:13.052Z"
+  "bytes": 684251,
+  "builtAt": "2026-12-17T08:23:10.585Z"
 }

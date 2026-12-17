@@ -739,7 +739,14 @@
     .daily-detail{align-items:flex-end;padding:0}
     .dd-card{width:100%;max-height:78vh;border-radius:1rem 1rem 0 0;padding:1.15rem 1.1rem 1.2rem}
   }
-  @media (max-width:760px){#dailyBox .daily-planlist{grid-template-columns:1fr;max-height:none}}
+  #dailyBox .waiting-box{width:100%;min-width:0;margin-top:.65rem;border-top:1px solid var(--line);padding:.8rem .55rem}
+  #dailyBox .waitbar{display:flex;align-items:baseline;gap:.55rem;flex-wrap:wrap;padding:0 .25rem .5rem;font-size:.84rem;color:var(--sub)}
+  #dailyBox .waitbar b{font-size:.92rem;color:var(--txt)}
+  #dailyBox .waitlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+  #dailyBox .dwait-item{display:flex;flex-direction:column;gap:.22rem;padding:.6rem .7rem;border:1px solid var(--line2);border-radius:.5rem;background:rgba(255,255,255,.02);min-width:0}
+  #dailyBox .dwait-item .nm{font-size:.92rem;font-weight:600;line-height:1.35;white-space:normal;overflow:visible;text-overflow:clip;flex:1 1 auto}
+  #dailyBox .dwait-item .sz{display:block;font-size:.76rem;line-height:1.5;color:var(--sub);white-space:normal;overflow:visible;text-overflow:clip;flex:none}
+  @media (max-width:760px){#dailyBox .daily-planlist,#dailyBox .waitlist{grid-template-columns:1fr;max-height:none}}
   /* 手机上这一行太长会把整个页面撑出屏幕（右边被裁掉），改成上下两行 */
   @media (max-width:820px){
     .planlist div{display:block;padding:.5rem .75rem}

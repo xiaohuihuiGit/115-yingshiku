@@ -11759,6 +11759,9 @@ function renderDaily() {
   if (d.pending) {
     $('#dailyHint').innerHTML += ` <span style="color:var(--warn)">· ${d.pending} 条待彻底删除</span>`;
   }
+  if (d.waiting && d.waiting.count) {
+    $('#dailyHint').innerHTML += ` <span style="color:var(--sub)">· 等片源 ${d.waiting.count} 部</span>`;
+  }
 
   const t = d.taste || {};
   const words = Object.entries(t.terms || {}).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, v]) => k);
@@ -11825,6 +11828,28 @@ function renderDaily() {
         <span class="hint" id="dpCount"></span>
         <button class="ghost sm" id="dpNext" type="button">下一组 ›</button>
       </div>
+    </div>`;
+  }
+
+  const waiting = (d.waiting && Array.isArray(d.waiting.items)) ? d.waiting.items : [];
+  if (waiting.length) {
+    const wrows = waiting.map((x) => {
+      const why = x.why || '没搜到种子';
+      const days = Math.max(0, Number(x.waitedDays) || 0);
+      const waitTxt = days >= 1 ? `已等 ${days} 天` : '今天刚加入';
+      const tries = Number(x.tries) || 0;
+      const yr = x.year ? ` · ${esc(x.year)}` : '';
+      const rel = x.release ? ` · 上映 ${esc(String(x.release).slice(0, 10))}` : '';
+      const triesTxt = tries ? ` · 已搜 ${tries} 次` : '';
+      return `<div class="dwait-item">
+        <div class="dplan-top"><span class="nm">${esc(x.name)}</span><span class="dpbadge unknown">等片源</span></div>
+        <div class="sz">${esc(x.dir || '电影')}${yr}${rel}</div>
+        <div class="dpwhy">原因：${esc(why)} · ${waitTxt}${triesTxt}${x.onShow ? ' · 仍在院线' : ''}</div>
+      </div>`;
+    }).join('');
+    h += `<div class="planbox waiting-box">
+      <div class="waitbar"><b>等片源 ${waiting.length} 部</b><span>每天自动重搜一次，出源就自动补下；连续 30 天没资源自动移出</span></div>
+      <div class="waitlist">${wrows}</div>
     </div>`;
   }
 

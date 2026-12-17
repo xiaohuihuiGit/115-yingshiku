@@ -1,15 +1,15 @@
 {
-  "version": "3.0.16",
+  "version": "3.0.17",
   "channel": "stable",
   "minVersion": "",
-  "releasedAt": "2026-12-16",
-  "notes": "3.0.16：整包备份不再把 data/backups（21 万个碎小文件）和 data/cache（约 1GB 可重建缓存）打进包，打包从超时失败变成 1 分 43 秒完成；失败原因写清楚、自动清理失败残留；data/db 清理 1 万个历史锁临时碎文件；隧道启动默认改 QUIC。",
-  "size": 8598908,
-  "sha256": "1dd73e3344c4faf3b016303a2497e2a8bc9d2f37c94388cb2b294f1b09548799",
+  "releasedAt": "2026-12-17",
+  "notes": "3.0.17：每日推荐改造——新片/在映片搜不到种子不再当天丢掉，进「等片源」队列每天自动重试、出源自动补下、30 天无资源移出；查重按年份区分，2026 新版《悲惨世界》不再被 2012 老版误判已有；搜种子多试副标题/季数主干/简称；每日推荐页展示等片源信息。",
+  "size": 8607198,
+  "sha256": "2265ea3f2d144687bdc291460c7eac46e1317dbd46b691b8cf153f6aac24433c",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.16/115-yingshiku-3.0.16.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.16/115-yingshiku-3.0.16.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.16/115-yingshiku-3.0.16.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.16.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.17/115-yingshiku-3.0.17.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.17/115-yingshiku-3.0.17.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.17/115-yingshiku-3.0.17.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.17.zip"
   ]
 }

@@ -2463,28 +2463,58 @@ async function dailySearchProbe() {
   }
 }
 
-// 拿一个片名去搜，挑综合最优的种子
-async function bestTorrent(name, want4k) {
-  // 「仙逆 年番3」「终极名单 第二季」这类全名常常搜不到，退化成主标题再试
-  const base = String(name)
+// 推荐的年份：优先 year，其次上映日期 release，最后从片名里的 (2026) 取
+function itemYearOf(x) {
+  if (!x) return 0;
+  const y = Number(x.year) || 0;
+  if (y >= 1900 && y <= 2035) return y;
+  const rel = String(x.release || '').match(/(?:19|20)\d{2}/);
+  if (rel) {
+    const ry = Number(rel[0]);
+    if (ry >= 1900 && ry <= 2035) return ry;
+  }
+  const py = Number((C.parse(String(x.name || '')) || {}).year) || 0;
+  return py >= 1900 && py <= 2035 ? py : 0;
+}
+
+// 搜种子的候选片名写法：原名 → 去副标题 → 简称（复仇者联盟5 → 复联5）→ 去季数主干
+function torrentQueries(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return [];
+  const out = [];
+  const add = (s) => {
+    const v = String(s || '').replace(/[：:·\-—]+$/g, '').replace(/\s+/g, ' ').trim();
+    if (v.length >= 2 && !out.includes(v)) out.push(v);
+  };
+  const base = raw
     .replace(/第\s*[一二三四五六七八九十\d]+\s*季/g, '')
     .replace(/年番\s*\d+/g, '')
     .replace(/特别篇|剧场版|番外篇?/g, '')
     .trim();
-  const tries = base && base !== name ? [name, base] : [name];
+  const mainOnly = (s) => String(s || '').split(/\s*[：:]\s*|\s+[-—–]\s+/)[0].trim();
+  const short = (s) => String(s || '').replace(/复仇者联盟/g, '复联');
+  add(raw);
+  add(mainOnly(raw));
+  add(base);
+  add(mainOnly(base));
+  add(short(mainOnly(base)));
+  add(short(base));
+  return out.slice(0, 5);
+}
 
-  let list = [];
-  for (const q of tries) {
-    const r = await S.search(q, { limit: 80 }).catch(() => null);
-    const got = (r && r.items || []).filter((x) => x.kind !== 'pan' && x.magnet
-      && Number(x.size) >= MIN_DAILY_BYTES);
-    if (got.length) { list = got; break; }
-    await N.sleep(500);
-  }
-  if (!list.length) return null;
-
-  const qn = HOT.norm(C.cleanTitle(name));
-  const qb = HOT.norm(base || name);
+// 拿一个片名去搜，挑综合最优的种子
+async function bestTorrent(name, want4k, yearHint) {
+  const raw = String(name || '').trim();
+  const base = raw
+    .replace(/第\s*[一二三四五六七八九十\d]+\s*季/g, '')
+    .replace(/年番\s*\d+/g, '')
+    .replace(/特别篇|剧场版|番外篇?/g, '')
+    .trim();
+  const tries = torrentQueries(name);
+  if (!tries.length) return null;
+  const primary = new Set([HOT.norm(C.cleanTitle(raw)), HOT.norm(C.cleanTitle(base || raw))].filter(Boolean));
+  const allNorms = new Set([...primary, ...tries.map((q) => HOT.norm(C.cleanTitle(q))).filter(Boolean)]);
+  const wantYear = Number(yearHint) || 0;
   // 片名里的季数标记，避免把第一季当成最新季
   const seasonTag = (String(name).match(/第\s*([一二三四五六七八九十\d]+)\s*季|年番\s*(\d+)|S(?:eason)?\s*(\d{1,2})/i) || [])
     .slice(1).find(Boolean) || '';
@@ -2492,14 +2522,21 @@ async function bestTorrent(name, want4k) {
   const rate = (x) => {
     let s = 0;
     const main = HOT.norm(C.cleanTitle(x.title));
-    const raw = HOT.norm(x.title);
-    if (main === qn || main === qb) s += 100;
-    else if (main.startsWith(qn) || main.startsWith(qb) || qn.startsWith(main)) s += 55;
-    else if (!main.includes(qb)) s -= 45;
-    if (seasonTag && raw.includes(HOT.norm(seasonTag))) s += 30;
+    const rawTitle = HOT.norm(x.title);
+    if (primary.has(main)) s += 100;
+    else if (allNorms.has(main)) s += 75;
+    else if ([...allNorms].some((n) => main.startsWith(n) || n.startsWith(main))) s += 40;
+    else if (![...allNorms].some((n) => main.includes(n) || n.includes(main))) s -= 45;
+    if (seasonTag && rawTitle.includes(HOT.norm(seasonTag))) s += 30;
     if (x.sub) s += 25;
     if (want4k && (x.quality === '4K' || x.quality === 'REMUX')) s += 40;
     else if (x.quality === '1080P') s += 18;
+    // 同名片按年份避坑：要 2026 版就别把 2012 老版当新版下
+    if (wantYear) {
+      const ry = Number((C.parse(String(x.title || '')) || {}).year) || 0;
+      if (ry && ry === wantYear) s += 20;
+      else if (ry && ry !== wantYear) s -= 120;
+    }
     // 集数越全越好（「全76集」比「更新到12集」划算）
     const epm = String(x.title).match(/全\s*(\d{1,4})\s*[集话]/);
     if (epm) s += Math.min(20, Number(epm[1]) / 4);
@@ -2507,27 +2544,44 @@ async function bestTorrent(name, want4k) {
     s += Math.min(Number(x.seeders) || 0, 15);
     return s;
   };
-  list.sort((a, b) => rate(b) - rate(a));
-  // 护栏：只认主标题「前缀对得上」的结果，避免「谷雨」被下成「倾世锦鳞谷雨来」这种误匹配
+  // 护栏：只认主标题能对上的结果，避免「谷雨」被下成「倾世锦鳞谷雨来」这种误匹配
   const accept = (x) => {
     const main = HOT.norm(C.cleanTitle(x.title));
     if (!main) return false;
-    return main === qn || main.startsWith(qn) || qn.startsWith(main)
-      || main.startsWith(qb) || qb.startsWith(main);
+    const byName = allNorms.has(main) || [...allNorms].some((n) => main.startsWith(n) || n.startsWith(main));
+    if (!byName) return false;
+    if (wantYear) {
+      const ry = Number((C.parse(String(x.title || '')) || {}).year) || 0;
+      if (ry && ry !== wantYear) return false;
+    }
+    return true;
   };
-  return list.find(accept) || null;
+
+  // 先搜原名；原名搜不到或结果对不上，再试副标题/简称，不额外增加正常片的搜索次数
+  for (const q of tries) {
+    const r = await S.search(q, { limit: 80 }).catch(() => null);
+    const got = (r && r.items || []).filter((x) => x.kind !== 'pan' && x.magnet
+      && Number(x.size) >= MIN_DAILY_BYTES);
+    if (got.length) {
+      got.sort((a, b) => rate(b) - rate(a));
+      const hit = got.find(accept);
+      if (hit) return hit;
+    }
+    await N.sleep(500);
+  }
+  return null;
 }
 
 // 生成推荐清单（不下载）
 // 下载前最后一道查重：直接问 115「全盘有没有这部」（不限于影视库，
 // 所以你在网盘别处手动存过的也能查到），命中就跳过，不重复占空间
-async function ownedOnDisk(name) {
+async function ownedOnDisk(name, yearHint) {
   const kw = C.cleanTitle(String(name || '')).trim();
   if (!kw) return null;
   const hits = await N.searchFiles(kw, 40).catch(() => []);
   if (!hits.length) return null;
   const idx2 = DUP.buildIndex(hits.map((h) => ({ id: h.id, name: h.name, dir: '', size: 0 })));
-  const l = DUP.lookup(idx2, name);
+  const l = DUP.lookup(idx2, name, yearHint ? String(yearHint) : '');
   return l.level ? (l.hits[0] || null) : null;
 }
 
@@ -2543,24 +2597,37 @@ async function makeDailyPlan(opts = {}) {
   // 「已有的东西」不只是一张表：库里、回收站（刚删的别立刻又推回来）、
   // 正在下的队列、以及每日台账，全都要算，否则就会重复下、白占空间
   const ownedNames = [];
-  const pushName = (n) => { const v = String(n || '').trim(); if (v) ownedNames.push(v); };
-  (lib.items || []).forEach((x) => pushName(x.name));
-  (lib.trash || []).forEach((x) => pushName(x.name));
+  const ownedYears = new Map(); // 归一化片名 → 明确出现过的年份（同名不同年不算已有）
+  const pushName = (n, yearHint) => {
+    const v = String(n || '').trim();
+    if (!v) return;
+    ownedNames.push(v);
+    const key = HOT.norm(C.cleanTitle(v));
+    if (!key) return;
+    const built = Number((C.parse(v) || {}).year) || 0;
+    const hinted = Number(yearHint) || 0;
+    const y = (built >= 1900 && built <= 2035) ? built : ((hinted >= 1900 && hinted <= 2035) ? hinted : 0);
+    if (!y) return;
+    if (!ownedYears.has(key)) ownedYears.set(key, new Set());
+    ownedYears.get(key).add(String(y));
+  };
+  (lib.items || []).forEach((x) => pushName(x.name, x.year));
+  (lib.trash || []).forEach((x) => pushName(x.name, x.year));
   try {
     store.all().forEach((r) => {
       if (r.state === 'failed' || r.state === 'deleted') return;
-      pushName(r.finalName); pushName(r.pText); pushName(r.title);
+      pushName(r.finalName, r.year); pushName(r.title, r.year); pushName(r.pText, r.year);
     });
   } catch (e) { /* 忽略 */ }
   // 115 官方回收站里的（你刚删掉的）也别马上又推回来
   try {
     const ring = await N.rbList().catch(() => []);
-    (ring || []).forEach((x) => pushName(x.name));
+    (ring || []).forEach((x) => pushName(x.name, x.year));
   } catch (e) { /* 忽略 */ }
   // 115 离线任务里已经有的也算“已有”：以前只查库里/台账，任务还在下载时
   // 会被再次选中，提交后 115 回“任务已存在”，白白占掉候选名额。
   // 必须读全量（历史任务可达几百条），只翻两页会让后半段老片漏进候选池。
-  try { (await allOfflineTasks()).forEach((x) => pushName(x.name)); } catch (e) { /* 取不到就退回其它查重来源 */ }
+  try { (await allOfflineTasks()).forEach((x) => pushName(x.name, x.year)); } catch (e) { /* 取不到就退回其它查重来源 */ }
   const libNames = ownedNames.map((n) => HOT.norm(C.cleanTitle(n)));
   const idx = libIndex();
   let ownedSkip = 0;
@@ -2590,6 +2657,7 @@ async function makeDailyPlan(opts = {}) {
   // 整批候选都没有评分（比如退回站内、且站内不再带豆瓣分）时，就别按「没评分」扣分
   const anyRated = cands.some((x) => x.douban || x.imdb);
   const out = [];
+  const cinemaWaiting = []; // 在映新片：就算今天没搜到种子，也要稳稳留在「等片源」里
   const seen = new Set();
   for (const x of cands) {
     const k = HOT.norm(x.name);
@@ -2598,7 +2666,15 @@ async function makeDailyPlan(opts = {}) {
     // 用户关掉了某类（比如只看电影），就别推那类
     if (dirAllow && x.dir && !dirAllow.includes(x.dir)) continue;
     // 已有就别再下：库里 / 回收站 / 队列 / 台账 任一处有同名同季的都算
-    if (HOT.inLibrary(x, libNames) || DUP.lookup(idx, x.name).level) { ownedSkip++; continue; }
+    // 同名但年份明确对不上的（悲惨世界 2026 vs 2012）不算已有，交给下面正常推荐
+    const candYear = itemYearOf(x);
+    if (HOT.inLibrary(x, libNames, ownedYears) || DUP.lookup(idx, x.name, candYear ? String(candYear) : '').level) { ownedSkip++; continue; }
+    if (x.onShow && String(x.dir || '') === '电影' && x.name) {
+      cinemaWaiting.push({
+        name: x.name, year: candYear, release: x.release || '', dir: x.dir || '电影',
+        cover: x.cover || '', onShow: true, why: '院线在映，等片源',
+      });
+    }
     const ws = watch.statsOf(x.name);
     const watchedN = ws ? ws.watchers.size : 0;
     const finishedN = ws ? ws.finishers.size : 0;
@@ -2689,7 +2765,7 @@ async function makeDailyPlan(opts = {}) {
   }
 
   function freshBoost(x) {
-    const y = Number(x.year) || 0;
+    const y = itemYearOf(x);
     if (!y) return 0;
     const cy = new Date().getFullYear();
     if (y >= cy) return 12;
@@ -2726,6 +2802,7 @@ async function makeDailyPlan(opts = {}) {
     ownedSkip,
     repMeta: { ...repMeta, catMin: balanced.catMin, displayLimit },
     watchMeta: { accounts: watch.activeCount, coverage: watch.coverageCount, watchedSkip, repeatedSkip },
+    waiting: cinemaWaiting,
   };
 }
 
@@ -2942,6 +3019,8 @@ async function dailyRun(opts = {}) {
       DAY.saveRun({ ...log, status: 'error', finishedAt: Date.now() });
       return { ok: false, msg: log.error, ...log };
     }
+    // 等片源队列里超过 30 天的自动移出，避免名单越滚越大
+    try { log.waitingPruned = DAY.waitingPrune(30); } catch (e) { /* 忽略 */ }
     if (resume) {
       // 续跑：今天的批次已经有提交记录，不能重下一遍，也不能重新把上一批当“今天”清掉。
       // 计划额度只算还没释放的记录；实际体积和换源追加单独记，换源不重新扣 400GB。
@@ -2978,12 +3057,14 @@ async function dailyRun(opts = {}) {
       log.candidates = plan.length;
       log.ownedSkip = planRes.ownedSkip;
       log.rep = planRes.repMeta;
+      // 所有在映新片（包括没进今天 120 条候选的）都记进「等片源」，不靠每天重排碰运气
+      try { if (planRes.waiting && planRes.waiting.length) DAY.waitingSync(planRes.waiting); } catch (e) { /* 忽略 */ }
       DAY.setPlan(plan.slice(0, 60), { batch, ownedSkip: planRes.ownedSkip, rep: planRes.repMeta, watch: planRes.watchMeta });
     }
 
     if (opts.planOnly) {
-      DAY.setLastRun({ ...log, planOnly: true, status: 'done' });
-      return { ok: true, planOnly: true, ...log, plan: plan.slice(0, 60) };
+      DAY.setLastRun({ ...log, waitingCount: (DAY.waitingList ? DAY.waitingList().length : 0), planOnly: true, status: 'done' });
+      return { ok: true, planOnly: true, ...log, waitingCount: (DAY.waitingList ? DAY.waitingList().length : 0), plan: plan.slice(0, 60) };
     }
 
     // 续跑时保存的展示清单只有 60 条；如果今天还没凑满配额，再补一轮候选。
@@ -3010,6 +3091,7 @@ async function dailyRun(opts = {}) {
           candidates: log.candidates || 0, ownedSkip: log.ownedSkip || 0,
           quotaUsed: log.quotaUsed || 0, freeBefore: log.freeBefore || 0,
           note: log.note || '', resumedAt: log.resumedAt || 0,
+          waitingCount: (DAY.waitingList ? DAY.waitingList().length : 0),
         });
       } catch (e) { /* 进度写失败不阻断下载 */ }
     };
@@ -3045,24 +3127,75 @@ async function dailyRun(opts = {}) {
     // 同样要读全量：历史任务远超 200 条时，只翻两页会漏判、白提交一次再被 115 拒。
     const taskHashes = new Set();
     try { (await allOfflineTasks()).forEach((t) => { if (t.hash) taskHashes.add(String(t.hash).toLowerCase()); }); } catch (e) { /* 取不到就退回片名查重 */ }
-    for (const item of plan) {
+
+    // 等片源队列：每天先重试最多 12 部之前没搜到种子的新片/在映片（不占候选名额），出源就自动补下
+    const WAITING_RETRY_MAX = 12;
+    const cyNow = new Date().getFullYear();
+    const isFreshItem = (it) => !!(it && (it.onShow || it.isNew || itemYearOf(it) >= cyNow));
+    const waitingKeys = new Set((DAY.waitingList ? DAY.waitingList() : []).map((w) => nmKey(w.name)));
+    const rememberWaiting = (item, why) => {
+      const k = nmKey(item.name);
+      if (!k) return;
+      try {
+        if (waitingKeys.has(k)) {
+          DAY.waitingTouch(item.name, { why });
+        } else {
+          DAY.waitingAdd({
+            name: item.name, year: itemYearOf(item), release: item.release || '', dir: item.dir || '',
+            cover: item.cover || '', onShow: !!item.onShow, why,
+          });
+          waitingKeys.add(k);
+        }
+      } catch (e) { /* 等片源记录失败不影响主流程 */ }
+    };
+    const forgetWaiting = (name) => {
+      const k = nmKey(name);
+      if (!k || !waitingKeys.has(k)) return;
+      try { DAY.waitingTouch(name, { ok: true }); } catch (e) { /* 忽略 */ }
+      waitingKeys.delete(k);
+    };
+    const retryRows = (DAY.waitingList ? DAY.waitingList() : []).slice()
+      .sort((a, b) => (Number(a.tries) || 0) - (Number(b.tries) || 0) || (Number(a.addedAt) || 0) - (Number(b.addedAt) || 0))
+      .slice(0, WAITING_RETRY_MAX);
+    const queue = [];
+    const queued = new Set(plan.map((x) => nmKey(x.name)));
+    retryRows.forEach((w) => {
+      const k = nmKey(w.name);
+      if (!k || queued.has(k) || todayNames.has(k)) return;
+      queue.push({
+        ...w, _waiting: true, year: Number(w.year) || 0, release: w.release || '',
+        onShow: !!w.onShow, dir: w.dir || '电影',
+      });
+      queued.add(k);
+    });
+    plan.forEach((it) => {
+      queue.push(waitingKeys.has(nmKey(it.name)) ? { ...it, _waiting: true } : it);
+    });
+    log.waitingTried = 0;
+
+    for (const item of queue) {
       if (used >= quota) break;
       if (log.added.length >= 60) break;
       if (todayNames.has(nmKey(item.name))) {
         log.skipped.push({ name: item.name, why: '本批已经提交过' });
         continue;
       }
+      const candYear = itemYearOf(item);
+      const wasWaiting = !!item._waiting || waitingKeys.has(nmKey(item.name));
+      if (item._waiting) log.waitingTried = (log.waitingTried || 0) + 1;
       // 二次查重：直接问 115 全盘有没有这部（防止清单生成后你又手动存了/并发重复）
-      const exists = await ownedOnDisk(item.name);
+      const exists = await ownedOnDisk(item.name, candYear);
       if (exists) {
         log.skipped.push({ name: item.name, why: '库里已有（' + String(exists.name).slice(0, 40) + '）' });
         log.ownedSkip = (log.ownedSkip || 0) + 1;
+        forgetWaiting(item.name);
         continue;
       }
-      const best = await bestTorrent(item.name, item.quality === '4K');
+      const best = await bestTorrent(item.name, item.quality === '4K', candYear);
       await N.sleep(700);
       if (!best) {
         log.skipped.push({ name: item.name, why: '没搜到种子' });
+        if (wasWaiting || isFreshItem(item)) rememberWaiting(item, '没搜到种子');
         emptyStreak++;
         // 连续 5 部都空返回时再探一次真实的搜索链路：如果探针也空，
         // 说明不是这几部没资源，而是资源站挂了，继续跑 120 次只会浪费时间和配额。
@@ -3079,24 +3212,38 @@ async function dailyRun(opts = {}) {
       }
       emptyStreak = 0;
       const size = Number(best.size) || 0;
-      if (size > cap) { log.skipped.push({ name: item.name, why: '单个超 150G' }); continue; }
-      if (size && size < MIN_DAILY_BYTES) { log.skipped.push({ name: item.name, why: '文件太小（疑似样片/字幕）' }); continue; }
+      if (size > cap) {
+        log.skipped.push({ name: item.name, why: '单个超 150G' });
+        if (wasWaiting || isFreshItem(item)) rememberWaiting(item, '片源超 150G 整包上限');
+        continue;
+      }
+      if (size && size < MIN_DAILY_BYTES) {
+        log.skipped.push({ name: item.name, why: '文件太小（疑似样片/字幕）' });
+        if (wasWaiting || isFreshItem(item)) rememberWaiting(item, '只有小样/字幕包，等正片');
+        continue;
+      }
       if (size && used + size > quota) { log.skipped.push({ name: item.name, why: '超出今日配额' }); continue; }
       const bh = btihOf(best.magnet) || String(best.hash || '').toLowerCase();
       if (bh) {
         if (taskHashes.has(String(bh).toLowerCase())) {
           log.skipped.push({ name: item.name, why: '115 已有同名任务（同种子）' });
+          forgetWaiting(item.name);
           continue;
         }
         const prior = store.all().find((r) => String(r.hash || '').toLowerCase() === bh &&
           ['done', 'pending', 'downloading', 'settling'].includes(r.state));
         if (prior) {
           log.skipped.push({ name: item.name, why: '同一包已在队列或库里，不重复提交' });
+          forgetWaiting(item.name);
           continue;
         }
       }
       const g = await N.offlineAdd(best.magnet);
-      if (!g.ok) { log.skipped.push({ name: item.name, why: g.msg || '提交失败' }); continue; }
+      if (!g.ok) {
+        log.skipped.push({ name: item.name, why: g.msg || '提交失败' });
+        if (wasWaiting) rememberWaiting(item, g.msg || '115 提交失败，等下次再试');
+        continue;
+      }
       store.upsert({
         id: g.hash || best.hash,
         hash: g.hash || best.hash,
@@ -3121,6 +3268,7 @@ async function dailyRun(opts = {}) {
       log.totalSize = used;
       log.actualSize = (Number(log.actualSize) || 0) + size;
       todayNames.add(nmKey(item.name));
+      forgetWaiting(item.name);
       persist('running');
       await N.sleep(1300);
     }
@@ -3157,6 +3305,7 @@ async function dailyRun(opts = {}) {
       log.error = log.error || '整批候选都没有搜到可用种子，今天没有入库';
       log.shortReason = log.shortReason || '只凑到 0.0GB：资源站整批空返回，疑似会话失效或接口异常';
     }
+    log.waitingCount = (DAY.waitingList ? DAY.waitingList().length : 0);
     DAY.saveRun({ ...log, status: allEmpty ? 'error' : 'done', finishedAt: Date.now() });
     return { ok: !allEmpty, ...log };
   } catch (e) {
