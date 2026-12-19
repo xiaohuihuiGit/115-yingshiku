@@ -561,7 +561,7 @@ node tools\player-accept.js       # 播放器 28 项：电脑 1600 / 手机 390 
 - 部署包、安装器、自带 Node / ffmpeg / cloudflared 二进制均未包含，运行请自行准备 Node.js 18+。
 - 防误删：双击 `备份项目.bat` 会把代码备份到上一级 `backups/`（不含 `data/` 隐私数据）；建议再留一份 Git 远端或另一块硬盘的副本。
 - 问题与建议请提交到 [Issues](https://github.com/xiaohuihuiGit/115-yingshiku/issues)；提交前请先跑一遍 `node tests/json-safe.js` 与 `node tools/healthcheck.js`。
-- 想一起改代码：先看 [CONTRIBUTING.md](CONTRIBUTING.md)、[ROADMAP.md](ROADMAP.md) 和 [行为准则](CODE_OF_CONDUCT.md)，按 PR 模板提交更省事。
+- 想一起改代码：先看 [CONTRIBUTING.md](CONTRIBUTING.md)、[ROADMAP.md](ROADMAP.md) 和 [行为准则](CODE_OF_CONDUCT.md)，按 PR 模板提交更省事；第一次参与可以从 [good first issue](https://github.com/xiaohuihuiGit/115-yingshiku/labels/good%20first%20issue) 里挑一个。
 - 想晒自己的库、问玩法、写实测，去 [Discussions](https://github.com/xiaohuihuiGit/115-yingshiku/discussions)；提问前先搜一下有没有相同问题。
 
 ## 作者
