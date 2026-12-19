@@ -51,6 +51,7 @@ MAIL.load();
 const SECW = require('./lib/security-watch');
 const NOTIF = require('./lib/notif');
 const INTRO = require('./lib/intro');
+const INTRO_PRE = require('./lib/intro-prewarm');
 const AUTHOR = require('./lib/author');
 // 署名完整性：删掉/改掉 LICENSE、NOTICE 或作者段时，启动日志会明确提醒。
 try {
@@ -151,7 +152,18 @@ function saveLive(o) {
   try { fs.writeFileSync(LIVE_FILE, JSON.stringify({ ...o, stale: false })); } catch (e) { /* 忽略 */ }
 }
 function loadLive() {
-  try { return JSON.parse(fs.readFileSync(LIVE_FILE, 'utf8')); } catch (e) { return null; }
+  try {
+    const c = JSON.parse(fs.readFileSync(LIVE_FILE, 'utf8'));
+    // 旧缓存里混进了 59 个 .nfo 说明文件（被当成电影显示，点播放还报 500）；读出来先剔掉
+    if (c && Array.isArray(c.items)) {
+      const keep = (x) => x && (x.isDir || !SCRAPE.isSidecar(x.name));
+      const n0 = c.items.length;
+      c.items = c.items.filter(keep);
+      if (Array.isArray(c.trash)) c.trash = c.trash.filter(keep);
+      if (c.items.length !== n0) { try { saveLive(c); } catch (e) { /* 忽略 */ } }
+    }
+    return c;
+  } catch (e) { return null; }
 }
 
 // 进程启动先把上次的结果装进内存，页面一打开就是有内容的
@@ -159,6 +171,13 @@ try {
   const c = loadLive();
   if (c && Array.isArray(c.items)) { LIVE.cache = c; LIVE.at = Number(c.at) || 0; }
 } catch (e) { /* 忽略 */ }
+
+// 片头/片尾自动预热：所有剧集/动画（含每日推荐、自行新下载）后台排队识别，不等点开才扫
+INTRO_PRE.init({
+  INTRO, INTRO_CACHE, INTRO_JOBS, saveIntroCache,
+  baseUrl: () => 'http://127.0.0.1:' + PORT,
+  getLibrary: () => ((LIVE.cache && LIVE.cache.items) || []),
+});
 
 function liveAge() { return LIVE.at ? Date.now() - LIVE.at : Infinity; }
 function liveStale() { return LIVE.dirty || liveAge() > LIVE_TTL; }
@@ -3654,6 +3673,9 @@ async function readLive() {
       }
 
       rows.forEach((x) => {
+        // .nfo / .txt / 海报图 / 字幕 这些是原盘/资源附带的说明文件，不是片子：
+        // 以前直接塞进影视库，结果库里多出一堆「速度与激情10...nfo」，点开播放还 500。
+        if (x.fid && SCRAPE.isSidecar(x.n)) return;
         const fid = String(x.fid || x.cid);
         // 115 改名/移动后 id 可能变，用最终片名再兜一层
         const rec = recByFid[fid] || recByName[nmKey(x.n)];
@@ -3724,6 +3746,8 @@ async function readLive() {
     try { SUBQ.noteLibrary(out.items, prevItems); } catch (e) { console.log('[自动字幕] 排队失败：' + e.message); }
     // 剧集/动画：后台按集补字幕，用户点开时直接有现成的，不再等点按钮才搜
     try { SUBGUARD.noteLibrary(out.items); } catch (e) { console.log('[字幕守护] 排队失败：' + e.message); }
+    // 片头/片尾：不管存量、每日推荐还是刚下载的新片，都自动入队提前识别
+    try { INTRO_PRE.noteLibrary(out.items, prevItems); } catch (e) { console.log('[片头预热] 排队失败：' + e.message); }
     if (!failedDirs.length) {
       saveLive(out);
       const pruned = pruneStaleRecords(out);
@@ -4556,7 +4580,7 @@ Object.assign(routes, require('./lib/routes/paths')({
 // ---------------- 台账周边（lib/routes/library-extra.js）：相似片 / 片头 / 去重 / 统计重建 ----------------
 Object.assign(routes, require('./lib/routes/library-extra')({
   LIVE, loadLive, PATHS, nmKey, PORT,
-  INTRO, INTRO_JOBS, INTRO_CACHE, saveIntroCache,
+  INTRO, INTRO_JOBS, INTRO_CACHE, saveIntroCache, INTRO_PRE,
   ST, playhouse, DUP, SEC, preciseDelete, PRIVATE,
   isOwnerReq: isPrivateOwnerReq,
 }));
@@ -5059,6 +5083,9 @@ server.on('error', (e) => {
   process.exit(1);
 });
 server.listen(PORT, HOST, banner);
+
+// 服务起来后开始后台预热片头/片尾：全库剧集 + 每日推荐 + 新下载自动排队
+setTimeout(() => { try { INTRO_PRE.start(); } catch (e) { console.log('[片头预热] 启动失败：' + e.message); } }, 5000);
 
 // 安全告警待发队列：上次发信失败、或服务重启前没发出去的，起来后补发一次
 setTimeout(() => { SECW.flush().catch(() => {}); }, 10000);

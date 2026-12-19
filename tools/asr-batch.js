@@ -15,8 +15,18 @@ const path = require('path');
 const { execFile, execFileSync, spawn } = require('child_process');
 const { promisify } = require('util');
 const ROOT = path.join(__dirname, '..');
+const pathexec = require('path');
 const PATHS = require(path.join(ROOT, 'lib', 'paths'));
 const N = require(path.join(ROOT, 'lib', 'n115'));
+const EMBED = require(path.join(ROOT, 'lib', 'subtitle-embed'));
+// 直接命令行跑/守护进程拉起时，补上 mediakit-cli 需要的豆包办公运行时标识（从本地配置读，不写死）。
+try {
+  const _cfg = JSON.parse(fs.readFileSync(PATHS.p('config', 'asr.json'), 'utf8')) || {};
+  if (!process.env.DOUBAO_OFFICE_PLATFORM_APP_ID && _cfg.officeAppId) process.env.DOUBAO_OFFICE_PLATFORM_APP_ID = String(_cfg.officeAppId);
+  if (!process.env.DOUBAO_OFFICE_AGENT_NAME && _cfg.officeAgentName) process.env.DOUBAO_OFFICE_AGENT_NAME = String(_cfg.officeAgentName);
+  // 看门狗/控制台拉起的服务没有当前会话的鉴权环境变量，从本地配置兜底，避免识别全部报“未配置云端鉴权”
+  if (!process.env.DOUBAO_OFFICE_USER_ACCESS_TOKEN && _cfg.userAccessToken) process.env.DOUBAO_OFFICE_USER_ACCESS_TOKEN = String(_cfg.userAccessToken);
+} catch (e) { /* 没这份配置就按原环境跑 */ }
 const pexec = promisify(execFile);
 const CLI = path.join(ROOT, 'tools', '115driver', '115driver.exe');
 const FF = path.join(ROOT, 'tools', 'ffmpeg.exe');
@@ -40,7 +50,8 @@ function findMediakit() {
 const MK = findMediakit();
 const WORK = path.join(PATHS.p('cache'), 'asr');
 const PROGRESS = path.join(WORK, 'progress.json');
-const STATE = path.join(WORK, 'state.json');
+const STATE = process.env.ASR_STATE_FILE ? path.resolve(process.env.ASR_STATE_FILE) : path.join(WORK, 'state.json');
+const LOG = path.join(WORK, 'batch.log');
 
 // 让设置面板/字幕面板能看到进度：跑起来写 state.json，结束后标 idle
 let STATE_BASE = {};
@@ -58,6 +69,8 @@ const SUB_RE = /\.(srt|ass|ssa|vtt)$/i;
 function log(msg) {
   const line = new Date().toLocaleString('zh-CN', { hour12: false }) + '  ' + msg;
   console.log(line);
+  // 服务端用 stdio:'ignore' 起子进程，console.log 会丢；必须落盘，字幕守护才拿得到真实失败原因。
+  try { fs.mkdirSync(WORK, { recursive: true }); fs.appendFileSync(LOG, line + '\n', 'utf8'); } catch (e) {}
 }
 function cookieOf(c) { return 'UID=' + c.uid + '; CID=' + c.cid + '; SEID=' + (c.seid || c.se) + '; KID=' + c.kid; }
 
@@ -94,13 +107,16 @@ function fmt(sec) {
   return p2(h) + ':' + p2(m) + ':' + p2(s) + ',' + String(z).padStart(3, '0');
 }
 
-function toSrt(subs) {
+function toSrt(subs, addMs) {
+  addMs = Number(addMs) || 0;
   const out = [];
-  subs.forEach((it, i) => {
+  subs.forEach((it) => {
     const t = String(it.subtitle_text || '').trim();
     if (!t) return;
+    const st = Number(it.start_time) + addMs;
+    const et = Number(it.end_time || (Number(it.start_time) + 2000)) + addMs;
     out.push(String(out.length + 1));
-    out.push(fmt(it.start_time) + ' --> ' + fmt(it.end_time));
+    out.push(fmt(st) + ' --> ' + fmt(et));
     out.push(t);
     out.push('');
   });
@@ -130,7 +146,7 @@ function runAsr(mp3) {
 }
 
 async function queryTask(taskId) {
-  const r = await pexec(MK, ['shared', 'query-task', '--task-id', taskId, '--poll-complete'], { timeout: 30 * 60 * 1000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  const r = await pexec(MK, ['shared', 'query-task', '--task-id', taskId, '--poll-complete'], { timeout: 4 * 60 * 1000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   const raw = String(r.stdout || '');
   const j = JSON.parse(raw.slice(raw.indexOf('{')));
   if (!Array.isArray(j.subtitles) || !j.subtitles.length) throw new Error('识别结果为空');
@@ -196,7 +212,137 @@ async function listAll(remoteDir) {
   return out;
 }
 
+/* 单集直连模式（守护进程用）：
+ * 不查 115 目录（/files 被风控时也能跑），直接用 pickcode 拿原片直链，
+ * 经本机 Range 代理让 ffmpeg 抽音轨，识别完把 SRT 写进 data/cache/srt（播放器本地字幕源）。
+ * 这样不依赖上传接口，同目录家人/手机通过影视库服务照样能挂上字幕。 */
+function localStemOf(name) {
+  return path.basename(String(name || ''))
+    .replace(VID_RE, '')
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+    .replace(/[. ]+$/, '')
+    .trim();
+}
+
+async function submitWithRetry(file, label) {
+  let lastErr = null;
+  const backoff = [20000, 60000, 120000];
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try { return await runAsr(file); } catch (e) {
+      lastErr = e;
+      log('[识别重试 ' + attempt + '/4] ' + label + '：' + e.message);
+      if (attempt < 4) await new Promise((r) => setTimeout(r, backoff[attempt - 1] || 120000));
+    }
+  }
+  throw (lastErr || new Error('识别提交失败'));
+}
+
+// 电影/长片音轨 40MB+ 时 mediakit 申请上传地址会失败（实测 43MB 报“响应缺少 result”）。
+// 超过 24MB 就按时长切成 20 分钟一段分别识别，再把时间轴往后平移拼回一条完整字幕。
+async function transcribeAudio(mp3, label) {
+  const sz = fs.statSync(mp3).size;
+  const parts = [];
+  const base = path.basename(mp3, '.mp3');
+  const prefix = base + '.part-';
+  if (sz > 24 * 1024 * 1024) {
+    for (const f of fs.readdirSync(WORK)) {
+      if (f.startsWith(prefix) && f.endsWith('.mp3')) { try { fs.rmSync(path.join(WORK, f), { force: true }); } catch (e) {} }
+    }
+    await pexec(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-i', mp3, '-f', 'segment', '-segment_time', '1200', '-reset_timestamps', '1', '-c', 'copy', path.join(WORK, prefix + '%03d.mp3')], { timeout: 5 * 60 * 1000, windowsHide: true });
+    const segs = fs.readdirSync(WORK).filter((f) => f.startsWith(prefix) && f.endsWith('.mp3')).sort();
+    if (segs.length > 1) {
+      log('[分段识别] ' + label + '：' + segs.length + ' 段，每段 20 分钟');
+      for (let i = 0; i < segs.length; i++) parts.push({ file: path.join(WORK, segs[i]), offset: i * 1200 * 1000, label: label + ' 第' + (i + 1) + '/' + segs.length + '段' });
+    }
+  }
+  if (!parts.length) parts.push({ file: mp3, offset: 0, label });
+  const all = [];
+  try {
+    for (const part of parts) {
+      const taskId = await submitWithRetry(part.file, part.label);
+      log('[等待识别结果] ' + part.label);
+      let subs = [];
+      try { subs = await queryTask(taskId); } catch (e) {
+        if (!/识别结果为空/.test(String(e.message || ''))) throw e;
+      }
+      const before = all.length;
+      for (const s of subs) {
+        const st = Number(s.start_time) || 0;
+        const et = Number(s.end_time || (st + 2000)) || (st + 2000);
+        all.push(Object.assign({}, s, { start_time: st + part.offset, end_time: et + part.offset }));
+      }
+      log('[分段完成] ' + part.label + '：' + (all.length - before) + ' 句');
+    }
+  } finally {
+    for (const part of parts) {
+      if (part.file !== mp3) { try { fs.rmSync(part.file, { force: true }); } catch (e) {} }
+    }
+  }
+  return all;
+}
+
+async function runDirect(pc, name, title) {
+  const t0 = Date.now();
+  fs.mkdirSync(WORK, { recursive: true });
+  const cacheDir = PATHS.p('cache', 'srt');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const stem = localStemOf(name);
+  if (!stem) throw new Error('视频名为空');
+  const finalSrt = path.join(cacheDir, stem + '.srt');
+  let have = false;
+  try { have = fs.statSync(finalSrt).size > 200; } catch (e) { have = false; }
+  if (have) {
+    log('[跳过] 已有本地字幕 ' + path.basename(finalSrt));
+    setState({ running: false, state: 'idle', current: '', done: 1, total: 1 });
+    return finalSrt;
+  }
+  const p = readProgress();
+  p.done = p.done || {}; p.fail = p.fail || {};
+  setState({ running: true, state: 'running', remoteDir: '', total: 1, done: 0, current: name });
+  const ext = path.extname(name).toLowerCase() || '.mkv';
+  const mp3 = path.join(WORK, 'd-' + pc + '.mp3');
+  let haveAudio = false;
+  try { haveAudio = fs.statSync(mp3).size > 1024 * 1024; } catch (e) { haveAudio = false; }
+  if (haveAudio) {
+    log('[续用已抽好的音轨] ' + name + '（' + Math.round(fs.statSync(mp3).size / 1048576) + 'MB）');
+  } else {
+    log('[下载+抽音轨] ' + name);
+    const orig = await N.originalFile(pc);
+    if (!orig || !orig.ok || !orig.url) throw new Error('取原片直链失败：' + ((orig && orig.msg) || '115 没返回直链'));
+    const proxy = await EMBED.startProxy({ url: orig.url, cookie: orig.cookie, ua: orig.ua, ext });
+    try {
+      await pexec(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-i', proxy.url, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '64k', mp3], { timeout: 20 * 60 * 1000, windowsHide: true });
+    } finally {
+      proxy.close();
+    }
+  }
+  let sz = 0;
+  try { sz = fs.statSync(mp3).size; } catch (e) { sz = 0; }
+  if (sz < 200 * 1024) { try { fs.rmSync(mp3, { force: true }); } catch (e) {} throw new Error('抽出的音轨为空（' + sz + ' 字节）'); }
+  log('[识别] ' + name + '（音轨 ' + Math.max(1, Math.round(sz / 1048576)) + 'MB，已用时 ' + Math.round((Date.now() - t0) / 1000) + 's）');
+  let subs = [];
+  try {
+    subs = await transcribeAudio(mp3, name);
+  } catch (e) {
+    // 识别失败保留已抽好的音轨（20–45MB），守护重试时直接续用，不再重下整部 2GB 原片
+    throw e;
+  }
+  if (!subs.length) { try { fs.rmSync(mp3, { force: true }); } catch (e) {} throw new Error('识别结果为空'); }
+  fs.writeFileSync(finalSrt, '\ufeff' + toSrt(subs), 'utf8');
+  fs.rmSync(mp3, { force: true });
+  p.done[name] = Date.now(); delete p.fail[name]; writeProgress(p);
+  setState({ running: false, state: 'idle', current: '', done: 1, total: 1 });
+  log('[完成] ' + name + ' → data/cache/srt/' + stem + '.srt（' + subs.length + ' 句，' + Math.round((Date.now() - t0) / 1000) + 's）');
+  return finalSrt;
+}
+
 (async () => {
+  const directPc = String(process.env.ASR_PC || '').trim();
+  const directName = String(process.env.ASR_NAME || '').trim();
+  if (directPc && directName) {
+    await runDirect(directPc, directName, String(process.env.ASR_TITLE || ''));
+    return;
+  }
   let remoteDir = String(process.argv[2] || '').trim();
   const limit = Number(process.argv[3]) || 0;
   const only = String(process.argv[4] || '').trim();
@@ -204,7 +350,7 @@ async function listAll(remoteDir) {
   // 允许直接传目录 ID（设置面板只知道 cid）
   if (/^\d+$/.test(remoteDir)) {
     const ONLINE = require(path.join(ROOT, 'lib', 'subtitle-online'));
-    remoteDir = await ONLINE.resolveRemoteDir(remoteDir);
+    remoteDir = await ONLINE.resolveRemoteDir(remoteDir, { background: true });
     log('目录 ID 解析成：' + remoteDir);
   }
   fs.mkdirSync(WORK, { recursive: true });

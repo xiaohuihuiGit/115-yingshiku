@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261217-wait1">
+  <link rel="stylesheet" href="/css/app.css?v=20261219-audit1">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -167,7 +167,7 @@
       <button type="button" class="chip" data-ai-q="2024 年后的高分悬疑">2024 年后的高分悬疑</button>
       <button type="button" class="chip" data-ai-q="周星驰的喜剧">周星驰的喜剧</button>
     </div>
-    <div class="hint" id="aiNote" style="display:none"></div>
+    <div class="hint ai-note" id="aiNote" style="display:none"></div>
     <div class="ai-list" id="aiList"><div class="empty">说一句你想看什么。比如「适合全家看的科幻片」，我先从你自己的影视库里挑。</div></div>
   </div>
 
@@ -557,9 +557,8 @@
     <button data-sec="ovw" class="on">概览</button>
     <button data-sec="lib">媒体库</button>
     <button data-sec="media">找片与刮削</button>
-    <button data-sec="acct">账号与权限<span class="vn" id="vnAcct"></span></button>
-    <button data-sec="acc">访问与安全</button>
-    <button data-sec="dav">播放器</button>
+    <button data-sec="acct">账号与安全<span class="vn" id="vnAcct"></span></button>
+    <button data-sec="dav">播放器与投屏</button>
     <button data-sec="logs">日志<span class="vn" id="vnLog"></span></button>
   </nav>
   <div class="dbody">
@@ -668,6 +667,7 @@
 
     <div class="dgroup" data-sec="lib" id="storageGroup" data-noOwner="1">
       <div class="dlabel">存储与缓存 <span class="hint" id="storageState" style="color:var(--sub)"></span></div>
+      <div class="dsub">备份与恢复</div>
       <div class="dtip">这里只清本机的海报、刮削结果、字幕缓存、SRT 缓存、AI 临时文件和访问日志，<b>不会动影视库台账、收藏、账号密钥，也不会删 115 上的片子</b>。海报和元数据清掉后会自动重新补。</div>
       <div class="ditem"><span class="dk">本机占用</span><span class="dv" id="storageTotal">读取中…</span></div>
       <div class="ditem" style="align-items:flex-start;flex-wrap:wrap;gap:.25rem"><span class="dk">明细</span><span class="dv" id="storageBreak" style="font-size:.8rem;line-height:1.65">—</span></div>
@@ -707,6 +707,7 @@
         <select id="backupSelect" class="num" style="flex:1;min-width:9rem;max-width:15rem"></select>
         <button class="ghost sm" id="backupRestore">恢复</button>
       </div>
+      <div class="dsub">缓存上限与清理</div>
       <div class="ditem">
         <span class="dk">本机缓存总上限</span>
         <input type="number" id="cacheCapMB" class="num" min="50" max="10240" step="50" placeholder="1024" style="width:6rem"> MB
@@ -715,6 +716,7 @@
         <span class="dk">日志总缓存上限</span>
         <input type="number" id="logCapMB" class="num" min="2" max="200" step="1" placeholder="50" style="width:5rem"> MB
       </div>
+      <div class="dsub">字幕与识别缓存</div>
       <div class="ditem" style="align-items:flex-start;flex-wrap:wrap;gap:.35rem">
         <span class="dk">字幕目录</span>
         <input type="text" id="subtitleDir" class="num" placeholder="例如 F:\字幕库" style="flex:1;min-width:11rem;max-width:22rem">
@@ -837,7 +839,7 @@
       </div>
     </div>
 
-    <div class="dgroup" data-sec="acc" data-noOwner="1">
+    <div class="dgroup" data-sec="acct" data-noOwner="1">
       <div class="dlabel">远程访问</div>
       <div class="ditem"><span class="dk">本机</span><span class="durl" id="urlLocal" data-copy="1">—</span></div>
       <div class="ditem"><span class="dk">局域网</span><span class="durl" id="urlLan" data-copy="1">—</span></div>
@@ -846,8 +848,6 @@
       <div class="ditem"><span class="dk">已连设备</span><span id="tsPeers" style="color:var(--sub)">检测中…</span></div>
       <div class="ditem"><span class="dk">你这台设备</span><span id="tsFrom" style="color:var(--sub)">检测中…</span></div>
       <div class="ditem"><span class="dk">自发现</span><span id="discState" style="color:var(--sub)">检测中…</span></div>
-      <div class="ditem"><span class="dk">控制台 3.0</span><a class="durl" href="/v3.html" target="_blank" rel="noopener" style="text-decoration:none">打开（新标签页）</a></div>
-      <div class="ditem"><span class="dk">运行与日志</span><a class="durl" href="/console.html" target="_blank" rel="noopener" style="text-decoration:none">打开（新标签页）</a></div>
       <div class="ditem"><span class="dk">手机免安装</span><span class="durl" id="urlTunnel" data-copy="1">未开启</span></div>
       <div class="dtip" id="netTip">手机、公司电脑或任何网络，用「手机免安装」那一项显示的地址打开，输入访问密码即可。下面是本机维护用的备用地址。</div>
       <div class="dtip" id="remoteHelp" style="display:none"><span class="durl" id="urlTs2" data-copy="1"></span></div>
@@ -956,7 +956,7 @@
       </div>
     </div>
 
-    <div class="dgroup" data-sec="acc" data-noOwner="1">
+    <div class="dgroup" data-sec="acct" data-noOwner="1">
       <div class="dlabel">播放线路 / 边缘加速 <span class="hint" id="edgeState" style="color:var(--sub)">未开启</span></div>
       <div class="dtip">播放会自动选当前最快的线路，一般不用手动改；切换后下次播放生效。</div>
       <div class="ditem" style="margin:.2rem 0 .35rem">
@@ -1152,7 +1152,7 @@
       </div>
     </div>
 
-    <div class="dgroup" data-sec="acc">
+    <div class="dgroup" data-sec="acct">
       <div class="dlabel">说明</div>
       <div class="dtip">只操作自己的「影视库」目录和台账里记过的条目，不会清空 115 回收站，也不会碰你自己的文件。</div>
       <div class="ditem"><span class="dk">本地服务</span><span class="dv">127.0.0.1:7788</span></div>
@@ -1389,7 +1389,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=ead7a3dba435" defer></script>
+  <script src="/js/app.build.js?v=fdeb60de1d83" defer></script>
 </body>
 </html>
 

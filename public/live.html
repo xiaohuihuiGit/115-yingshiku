@@ -190,22 +190,26 @@
   .sw-empty{grid-column:1/-1;padding:34px 12px;text-align:center;color:var(--dim);font-size:13px}
 
   .stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;overflow:hidden}
-  .stage video{width:100%;height:100%;max-height:100%;object-fit:contain;background:#000}
-/* 全屏：隐藏页面顶栏和节目条，把画面交给 video；控制条浮在右上角，2.6 秒不动自动隐 */
-.player:fullscreen{background:#000}
-.player:fullscreen .p-top,.player:fullscreen .p-info{display:none}
-.player:fullscreen .stage{flex:1 1 auto;aspect-ratio:auto}
-/* 直播控制条和点播播放器统一：都在画面底部，不占顶栏 */
+  .stage video{width:100%;height:100%;max-height:100%;object-fit:contain;background:#000;cursor:pointer;outline:0}
+/* 全屏：整层 .player 进入全屏，隐藏页面顶栏和节目条；画面底部显示自定义直播控制条 */
+.player:fullscreen,.player:-webkit-full-screen,.player.pseudo-fs{background:#000}
+.player:fullscreen .p-top,.player:fullscreen .p-info,
+.player:-webkit-full-screen .p-top,.player:-webkit-full-screen .p-info,
+.player.pseudo-fs .p-top,.player.pseudo-fs .p-info{display:none}
+.player:fullscreen .stage,.player:-webkit-full-screen .stage,.player.pseudo-fs .stage{flex:1 1 auto;aspect-ratio:auto}
+.player.pseudo-fs{z-index:9999}
+/* 全屏控制条：频道名 + 播放/静音 + 上一个/换台/下一个 + 退出全屏，3.2 秒不动自动淡出 */
 .fsbar{
   position:absolute;left:0;right:0;bottom:0;z-index:120;display:flex;align-items:center;justify-content:flex-end;gap:8px;
-  padding:14px 18px 64px;pointer-events:none;
-  background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.26) 40%,rgba(0,0,0,.7) 100%);
+  padding:16px max(18px,env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));
+  pointer-events:none;
+  background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.3) 40%,rgba(0,0,0,.76) 100%);
   opacity:1;transition:opacity .2s ease;
 }
 .fsbar[hidden]{display:none}
 .fsbar.idle{opacity:0;pointer-events:none}
 .fsbar .fsname{
-  max-width:9em;padding:0 2px 0 6px;color:#eaf0fa;font-size:13px;font-weight:700;pointer-events:none;
+  max-width:11em;padding:0 6px 0 4px;color:#eaf0fa;font-size:13px;font-weight:700;pointer-events:none;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .fsbar button{
@@ -213,14 +217,18 @@
   background:rgba(255,255,255,.06);color:#dfe6f2;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;pointer-events:auto;backdrop-filter:blur(8px);
 }
 .fsbar button:hover{color:#fff;border-color:#4a566a;background:rgba(255,255,255,.12)}
+.fsbar button.icon{min-width:38px;padding:8px 10px;font-size:14px;line-height:1}
 .fsbar #fsSwitch{border-color:rgba(78,159,240,.58);background:rgba(78,159,240,.2);color:#eaf5ff}
 .fsbar #fsSwitch:hover{border-color:rgba(124,196,255,.85);background:rgba(78,159,240,.3)}
 @media (max-width:640px){
-  .fsbar{padding:10px 12px 78px;gap:6px}
+  .fsbar{padding:10px max(12px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));gap:6px}
   .fsbar button{padding:7px 9px}
+  .fsbar button.icon{min-width:34px;padding:7px 8px}
 }
 @media (max-width:480px){
   .fsbar .fsname{display:none}
+  .fsbar button span{display:none}
+  .fsbar #fsSwitch span{display:inline}
 }
   .loading{
     position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px;
@@ -351,13 +359,15 @@
     <span class="p-live"><i></i>直播</span>
   </div>
   <div class="stage">
-    <video id="video" controls playsinline preload="auto"></video>
+    <video id="video" playsinline preload="auto"></video>
     <div class="fsbar" id="fsBar" hidden aria-label="全屏控制">
       <span class="fsname" id="fsName">频道</span>
-      <button id="fsPrev" type="button" aria-label="上一个频道">‹ 上一个</button>
-      <button id="fsSwitch" type="button" aria-label="换台">☰ 换台</button>
-      <button id="fsNext" type="button" aria-label="下一个频道">下一个 ›</button>
-      <button id="fsExit" type="button" aria-label="退出全屏">退出全屏</button>
+      <button id="fsPlay" class="icon" type="button" aria-label="暂停">⏸</button>
+      <button id="fsMute" class="icon" type="button" aria-label="静音">🔊</button>
+      <button id="fsPrev" type="button" aria-label="上一个频道">‹ <span>上一个</span></button>
+      <button id="fsSwitch" type="button" aria-label="换台">☰ <span>换台</span></button>
+      <button id="fsNext" type="button" aria-label="下一个频道"><span>下一个</span> ›</button>
+      <button id="fsExit" type="button" aria-label="退出全屏">⛶ <span>退出全屏</span></button>
     </div>
     <div class="loading" id="loading"><span class="ldbar" aria-hidden="true"><b></b></span><b id="loadTitle">正在连接频道…</b><em id="loadSub">高清优先，稍等两秒</em></div>
     <div class="p-error" id="pError" hidden>
@@ -370,6 +380,8 @@
     <div class="p-now"><b id="pNow">节目单加载中…</b><span id="pNext"></span></div>
     <span class="p-quality" id="pQuality"></span>
     <div class="p-actions">
+      <button id="playPause" type="button" aria-label="暂停">⏸ <span>暂停</span></button>
+      <button id="mute" type="button" aria-label="静音">🔊 <span>声音</span></button>
       <button id="switch" type="button" aria-label="换台" aria-expanded="false" aria-controls="switcher">☰ <span>换台</span></button>
       <button id="prev" type="button" aria-label="上一个频道">‹ <span>上一个</span></button>
       <button id="next" type="button" aria-label="下一个频道"><span>下一个</span> ›</button>
@@ -405,6 +417,8 @@
   var loadTitle = $('#loadTitle'), loadSub = $('#loadSub'), pErrText = $('#pErrText');
   var pName = $('#pName'), pGroup = $('#pGroup'), pNow = $('#pNow'), pNext = $('#pNext'), pQuality = $('#pQuality');
   var switcher = $('#switcher'), swList = $('#swList'), swTabs = $('#swTabs'), swQ = $('#swQ');
+  var fsBar = $('#fsBar'), fsName = $('#fsName'), fsPlay = $('#fsPlay'), fsMute = $('#fsMute'), fsSwitch = $('#fsSwitch'), fsTimer = null;
+  var playPause = $('#playPause'), muteBtn = $('#mute');
   var returnFocus = null;
 
   function esc(s){
@@ -520,7 +534,11 @@
     if (switcher.hidden) return;
     switcher.hidden = true;
     $('#switch').setAttribute('aria-expanded', 'false');
-    if (refocus !== false) { try { $('#switch').focus({ preventScroll: true }); } catch (e) {} }
+    if (refocus !== false) {
+      var target = isFs() ? $('#fsSwitch') : $('#switch');
+      if (target) { try { target.focus({ preventScroll: true }); } catch (e) {} }
+    }
+    if (isFs()) showFsBar();
   }
 
   async function loadChannels(){
@@ -570,12 +588,15 @@
     pNext.textContent = '';
     hideError();
     setLoading('正在连接 ' + ch.name + '…', '高清优先，稍等两秒');
-    try { $('#close').focus({ preventScroll: true }); } catch (e) {}
+    syncPlayBtn(); syncMuteBtn();
+    if (isFs()) { try { fsSwitch.focus({ preventScroll: true }); } catch (e) {} showFsBar(); }
+    else { try { $('#close').focus({ preventScroll: true }); } catch (e) {} }
     loadEpg(ch);
     srcIdx = 0;
     playSource();
   }
   function closePlayer(fromHistory){
+    if (isFs()) exitFs();
     stopPlayback();
     closeSwitch(false);
     player.hidden = true;
@@ -764,37 +785,131 @@
   });
   $('#prev').onclick = function(){ step(-1); };
   $('#next').onclick = function(){ step(1); };
+  function syncPlayBtn(){
+    var paused = video.paused || video.ended;
+    var label = paused ? '播放' : '暂停';
+    var icon = paused ? '▶' : '⏸';
+    playPause.innerHTML = icon + ' <span>' + label + '</span>';
+    playPause.setAttribute('aria-label', label);
+    fsPlay.textContent = icon;
+    fsPlay.setAttribute('aria-label', label);
+  }
+  function syncMuteBtn(){
+    var muted = video.muted || video.volume === 0;
+    var label = muted ? '取消静音' : '静音';
+    var icon = muted ? '🔇' : '🔊';
+    muteBtn.innerHTML = icon + ' <span>' + (muted ? '静音' : '声音') + '</span>';
+    muteBtn.setAttribute('aria-label', label);
+    fsMute.textContent = icon;
+    fsMute.setAttribute('aria-label', label);
+  }
+  function togglePlay(){
+    if (video.paused || video.ended) {
+      var p = video.play();
+      if (p && p.catch) p.catch(function(){});
+    } else {
+      video.pause();
+    }
+  }
+  function toggleMute(){ video.muted = !video.muted; syncMuteBtn(); }
+  playPause.addEventListener('click', togglePlay);
+  muteBtn.addEventListener('click', toggleMute);
+  video.addEventListener('play', function(){ syncPlayBtn(); if (isFs()) showFsBar(); });
+  video.addEventListener('pause', function(){ syncPlayBtn(); if (isFs()) showFsBar(); });
+  video.addEventListener('ended', syncPlayBtn);
+  video.addEventListener('volumechange', syncMuteBtn);
+
+  function isFs(){
+    return document.fullscreenElement === player || document.webkitFullscreenElement === player || player.classList.contains('pseudo-fs');
+  }
   function showFsBar(){
-    if (!document.fullscreenElement) return;
+    if (!isFs()) return;
     fsBar.hidden = false; fsBar.classList.remove('idle');
     clearTimeout(fsTimer);
-    fsTimer = setTimeout(function(){ fsBar.classList.add('idle'); }, 2600);
+    fsTimer = setTimeout(function(){
+      if (!switcher.hidden || video.paused) return;
+      if (fsBar.matches && fsBar.matches(':hover')) return;
+      fsBar.classList.add('idle');
+    }, 3200);
   }
-  var fsBar = $('#fsBar'), fsName = $('#fsName'), fsTimer = null;
-  $('#fs').onclick = function(){
-    if (document.fullscreenElement) { document.exitFullscreen().catch(function(){}); return; }
-    if (player.requestFullscreen) { player.requestFullscreen().catch(function(){}); return; }
-    if (video.webkitEnterFullscreen) { try { video.webkitEnterFullscreen(); } catch (e) {} }
-  };
-  $('#fsPrev').onclick = function(){ step(-1); showFsBar(); };
-  $('#fsNext').onclick = function(){ step(1); showFsBar(); };
-  $('#fsSwitch').onclick = function(){ openSwitch(); };
-  $('#fsExit').onclick = function(){ if (document.fullscreenElement) document.exitFullscreen().catch(function(){}); };
-  document.addEventListener('fullscreenchange', function(){
-    if (document.fullscreenElement === player) { fsBar.hidden = false; showFsBar(); }
-    else { fsBar.hidden = true; fsBar.classList.add('idle'); clearTimeout(fsTimer); }
-  });
+  function hideFsBar(){
+    clearTimeout(fsTimer);
+    fsBar.hidden = true;
+    fsBar.classList.add('idle');
+  }
+  function fsChanged(){
+    if (isFs()) { fsBar.hidden = false; showFsBar(); }
+    else hideFsBar();
+  }
+  function exitFs(){
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      var ex = document.exitFullscreen || document.webkitExitFullscreen;
+      if (ex) { var r = ex.call(document); if (r && r.catch) r.catch(function(){}); }
+      return;
+    }
+    if (player.classList.contains('pseudo-fs')) {
+      player.classList.remove('pseudo-fs');
+      fsChanged();
+    }
+  }
+  function enterFs(){
+    if (isFs()) return;
+    var req = player.requestFullscreen || player.webkitRequestFullscreen;
+    if (req) {
+      try {
+        var r = req.call(player);
+        if (r && r.catch) r.catch(function(){ player.classList.add('pseudo-fs'); fsChanged(); });
+        return;
+      } catch (e) {}
+    }
+    player.classList.add('pseudo-fs'); fsChanged();
+  }
+  function toggleFs(){ if (isFs()) exitFs(); else enterFs(); }
+  $('#fs').onclick = toggleFs;
+  $('#fsExit').onclick = exitFs;
+  fsPlay.addEventListener('click', function(){ togglePlay(); if (isFs()) showFsBar(); });
+  fsMute.addEventListener('click', function(){ toggleMute(); if (isFs()) showFsBar(); });
+  $('#fsPrev').onclick = function(){ step(-1); if (isFs()) showFsBar(); };
+  $('#fsNext').onclick = function(){ step(1); if (isFs()) showFsBar(); };
+  fsSwitch.onclick = function(){ openSwitch(); if (isFs()) showFsBar(); };
+  document.addEventListener('fullscreenchange', fsChanged);
+  document.addEventListener('webkitfullscreenchange', fsChanged);
+  fsBar.addEventListener('mouseenter', function(){ clearTimeout(fsTimer); fsBar.classList.remove('idle'); });
+  fsBar.addEventListener('mouseleave', function(){ if (isFs()) showFsBar(); });
+  fsBar.addEventListener('pointerdown', function(){ clearTimeout(fsTimer); fsBar.classList.remove('idle'); });
   player.addEventListener('mousemove', showFsBar, { passive: true });
+  player.addEventListener('pointermove', showFsBar, { passive: true });
   player.addEventListener('touchstart', showFsBar, { passive: true });
+  var vClickTimer = null;
+  video.addEventListener('click', function(){
+    if (vClickTimer) clearTimeout(vClickTimer);
+    vClickTimer = setTimeout(function(){ vClickTimer = null; togglePlay(); }, 230);
+  });
+  video.addEventListener('dblclick', function(){
+    if (vClickTimer) { clearTimeout(vClickTimer); vClickTimer = null; }
+    toggleFs();
+  });
   document.addEventListener('keydown', function(e){
     if (player.hidden) return;
+    var tag = (e.target && e.target.tagName) || '';
+    var typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
     if (e.key === 'Escape') {
-      if (document.fullscreenElement) return;
+      if (player.classList.contains('pseudo-fs')) { e.preventDefault(); exitFs(); return; }
+      if (isFs()) return;
+      if (!switcher.hidden) { e.preventDefault(); closeSwitch(); return; }
       e.preventDefault();
-      if (!switcher.hidden) closeSwitch(); else closePlayer(false);
+      closePlayer(false);
+      return;
     }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    if (typing || !switcher.hidden) return;
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); step(-1); if (isFs()) showFsBar(); }
+    else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); step(1); if (isFs()) showFsBar(); }
+    else if (e.key === ' ' || e.key === 'Spacebar') {
+      var ae = document.activeElement;
+      if (ae === document.body || ae === video) { e.preventDefault(); togglePlay(); if (isFs()) showFsBar(); }
+    }
+    else if (e.key === 'm' || e.key === 'M') { toggleMute(); if (isFs()) showFsBar(); }
+    else if (e.key === 'f' || e.key === 'F') { toggleFs(); }
   });
   window.addEventListener('popstate', function(){
     var id = decodeURIComponent(String(location.hash || '').replace(/^#/, ''));

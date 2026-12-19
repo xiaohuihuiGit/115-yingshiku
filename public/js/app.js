@@ -1675,7 +1675,7 @@ let pIntroCal = Object.create(null);
 // 证据不够就只露出「跳过片头 / 跳过片尾」按钮，绝不靠猜。
 const AUTO_SKIP_FEATURE = true;
 const INTRO_AUTO_CONF = 0.6;
-const OUTRO_AUTO_CONF = 0.58;
+const OUTRO_AUTO_CONF = 0.46;
 
 const fmtT = (s) => {
   s = Math.max(0, Math.floor(Number(s) || 0));
@@ -2913,13 +2913,13 @@ async function probeSubOnline(pc) {
     const cnTitle = curShowTitle();
     const r = await api('POST', '/api/subtitle/auto', { pc: k, title: cnTitle }, { timeoutMs: 12000 });
     if (!r || r.ok === false) {
-      pSubAuto = { state: 'error', msg: (r && r.msg) || '字幕站没开起来，已转后台识别', name: '', pc: k };
+      pSubAuto = { state: 'error', msg: (r && r.msg) || '字幕站没开起来，已转后台准备字幕', name: '', pc: k };
       if (String(pCurPc || '') === k) buildSubMenu();
       askSubGuard(k);
       return;
     }
   } catch (e) {
-    pSubAuto = { state: 'error', msg: '字幕站这会儿连不上，已转后台识别', name: '', pc: k };
+    pSubAuto = { state: 'error', msg: '字幕站这会儿连不上，已转后台准备字幕', name: '', pc: k };
     if (String(pCurPc || '') === k) buildSubMenu();
     askSubGuard(k);
     return;
@@ -2927,7 +2927,12 @@ async function probeSubOnline(pc) {
   if (String(pCurPc || '') !== k) return;
   const got = await pollSubAuto(k, true);
   if (!got && String(pCurPc || '') === k) {
-    pSubAuto = { state: 'error', msg: '字幕站没找到本集，已转后台识别', name: '', pc: k };
+    const waiting = pSubAuto.state === 'queued' || pSubAuto.state === 'running';
+    pSubAuto = {
+      state: waiting ? 'queued' : 'error',
+      msg: waiting ? (pSubAuto.msg || '字幕正在后台准备，好了会自动挂上…') : '字幕站没找到本集，已转后台准备字幕',
+      name: '', pc: k,
+    };
     buildSubMenu();
     askSubGuard(k);
   }
@@ -3023,6 +3028,15 @@ function buildSubMenu() {
   const guardQueued = Number(gm.queued) || 0;
   const guardActive = !!gm.active;
   const guardBusy = guardActive || guardQueued > 0;
+  const guardPaused = !!(pSubGuard && pSubGuard.paused);
+  const pausedAt = (() => {
+    const ts = Number(pSubGuard && pSubGuard.pausedUntil) || 0;
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (!Number.isFinite(d.getTime())) return '';
+    const p2 = (n) => String(n).padStart(2, '0');
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  })();
   const asrRunning = pSubAsr.state === 'running';
   let html = '<div class="pmtop"><div class="pmh">字幕' + (allCount ? `<span class="pmcount">${allCount} 条</span>` : '') + '</div>'
     + '<button class="pmx" data-s="close" aria-label="关闭">×</button></div>';
@@ -3048,6 +3062,10 @@ function buildSubMenu() {
         emptyDesc = (pSubAsr.msg ? ('正在做 ' + pSubAsr.msg + '；') : '')
           + (pSubAsr.total ? ('本剧已完成 ' + pSubAsr.done + '/' + pSubAsr.total + ' 集；') : '')
           + (pSubAsr.sameEp === false ? '这一集补到后会自己挂上。' : '生成好会自动挂上。');
+      } else if (guardPaused) {
+        // 暂停状态必须排在“已排队”前面：否则队列停着还显示“后台自动补”，等于骗人。
+        emptyTitle = '后台字幕队列暂停中' + (pausedAt ? '（' + pausedAt + ' 恢复）' : '');
+        emptyDesc = '连续失败 ' + (Number(pSubGuard && pSubGuard.failStreak) || 0) + ' 次，先停下让识别服务缓一缓；现在可以用下面的「在线找中文字幕」马上试。';
       } else if (guardBusy) {
         emptyTitle = guardActive ? '后台正在补这部剧的字幕' : '这部剧已经排进后台字幕队列';
         emptyDesc = (guardQueued ? ('还有 ' + guardQueued + ' 集没补；') : '')
@@ -3056,9 +3074,6 @@ function buildSubMenu() {
       } else if (pSubGuard && pSubGuard.scanning) {
         emptyTitle = '后台正在整理全库字幕';
         emptyDesc = '先把缺字幕的剧集排出来，再一集一集补；这一步不需要你操作。';
-      } else if (pSubGuard && pSubGuard.paused) {
-        emptyTitle = '字幕队列暂时停了一下';
-        emptyDesc = '识别服务刚连续失败，后台会自动重试；已经补好的集不受影响。';
       }
       html += '<div class="pmgroup">字幕来源</div>'
         + `<div class="pmempty"><b>${esc(emptyTitle)}</b><span>${esc(emptyDesc)}</span></div>`;
@@ -3068,14 +3083,16 @@ function buildSubMenu() {
         html += '<div class="pmnote">内封字幕：' + emb.map((t) => esc(trackLabel(t))).join('、') + '（压在原文件里，网页端显示不了，下载后用播放器看才有）</div>';
       }
       html += `<div class="pmitem" data-s="find115"><span class="pmico">搜</span><span class="pmmain"><b>在 115 里找同名字幕</b><em>${pSubFind.busy ? '正在搜，稍等…' : '按片名搜 .srt / .ass，选中直接挂上'}</em></span><i class="pmcheck">${pSubFind.busy ? '…' : '›'}</i></div>`;
-      html += `<div class="pmitem" data-s="online"><span class="pmico">网</span><span class="pmmain"><b>${pSubAuto.state === 'running' ? '正在在线找字幕…' : (pSubAuto.state === 'done' ? '在线字幕已挂上' : '在线找中文字幕')}</b><em>${esc(pSubAuto.msg || '从字幕站按片名匹配，下好改名传回 115 同目录')}</em></span><i class="pmcheck">${pSubAuto.state === 'running' ? '…' : '›'}</i></div>`;
+      html += `<div class="pmitem" data-s="online"><span class="pmico">网</span><span class="pmmain"><b>${pSubAuto.state === 'running' ? '正在在线找字幕…' : (pSubAuto.state === 'done' ? '在线字幕已挂上' : (pSubAuto.state === 'queued' ? '正在准备字幕…' : '在线找中文字幕'))}</b><em>${esc(pSubAuto.msg || '从字幕站按片名匹配，下好改名传回 115 同目录')}</em></span><i class="pmcheck">${(pSubAuto.state === 'running' || pSubAuto.state === 'queued') ? '…' : '›'}</i></div>`;
       // 老番字幕站整站都没有（迪迦就是），给一条不靠外站的路：整季字幕包按集配
       html += `<div class="pmitem" data-s="batch"><span class="pmico">包</span><span class="pmmain"><b>用整季字幕包</b><em>把这一季的 .zip 放进 data\\subtitle-inbox，我按集号配到每一集</em></span><i class="pmcheck">›</i></div>`;
       // 字幕站整站都没有的老片：让本机语音识别自己出一份中文字幕（不靠外站）
       const asrEm = asrRunning
         ? ((pSubAsr.sameEp === false) ? ('后台正在补 ' + (pSubAsr.msg || '别的集') + '，这一集补到会自动挂') : ('正在识别' + (pSubAsr.total ? '（' + pSubAsr.done + '/' + pSubAsr.total + '）' : '') + (pSubAsr.msg ? ' · ' + pSubAsr.msg : '')))
-        : (guardBusy ? ('后台已排队' + (guardQueued ? (' ' + guardQueued + ' 集') : '') + '，不用再手动起') : '字幕站没有的片，用语音识别自己出中文，后台跑，一集几分钟');
-      html += `<div class="pmitem" data-s="asr"><span class="pmico">AI</span><span class="pmmain"><b>${asrRunning ? '正在识别生成字幕…' : (guardBusy ? '后台自动补字幕已开启' : 'AI 识别生成字幕')}</b><em>${esc(asrEm)}</em></span><i class="pmcheck">${asrRunning ? '…' : '›'}</i></div>`;
+        : (guardPaused
+          ? ('后台队列暂停中' + (pausedAt ? ('，' + pausedAt + ' 恢复') : '') + '；先点上面「在线找中文字幕」马上试')
+          : (guardBusy ? ('后台已排队' + (guardQueued ? (' ' + guardQueued + ' 集') : '') + '，不用再手动起') : '字幕站没有的片，用语音识别自己出中文，后台跑，一集几分钟'));
+      html += `<div class="pmitem" data-s="asr"><span class="pmico">AI</span><span class="pmmain"><b>${asrRunning ? '正在识别生成字幕…' : ((guardBusy && !guardPaused) ? '后台自动补字幕已开启' : 'AI 识别生成字幕')}</b><em>${esc(asrEm)}</em></span><i class="pmcheck">${asrRunning ? '…' : '›'}</i></div>`;
       if (pSubFind.items.length) {
         html += '<div class="pmgroup">搜到的字幕（点一下直接用）</div>';
         html += pSubFind.items.map((s, i) => `<div class="pmitem" data-f="${i}"><span class="pmico">${esc(subBadge(s.name))}</span><span class="pmmain"><b>${esc(s.name)}</b><em>${s.size ? (s.size / 1048576).toFixed(1) + ' MB' : '115 文件'}</em></span><i class="pmcheck">›</i></div>`).join('');
@@ -3206,6 +3223,14 @@ async function runSubAsr() {
   const cid = String((pCurItem && pCurItem.parentCid) || '');
   if (!cid && !pCurPc) return toast('先点进某一集再试');
   if (pSubGuard && pSubGuard.mine && (pSubGuard.mine.active || Number(pSubGuard.mine.queued) > 0)) {
+    if (pSubGuard.paused) {
+      const ts = Number(pSubGuard.pausedUntil) || 0;
+      const d = ts ? new Date(ts) : null;
+      if (d && Number.isFinite(d.getTime())) {
+        askSubGuard(pCurPc);
+        return toast('后台队列暂停到 ' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + '，先试「在线找中文字幕」');
+      }
+    }
     askSubGuard(pCurPc);
     return toast('后台已经在补这部剧，补好会自动挂上，不用再手动起');
   }
@@ -5023,10 +5048,19 @@ async function playItem(id, dir, title, opt) {
   // 现在片头/片尾由后台音频对比自动识别，这里不再学习任何拖动落点。
   function introTrusted(h, top) {
     if (!h) return null;
-    // 单集 byPc 结果没有 auto 字段时，不能默认当可信；以整剧投票结论兜底。
-    // 整剧结论是“只给按钮”时，任何单集都不得自动跳。
-    const auto = top && top.auto === false ? false
-      : (h.auto === true || h.auto === false ? h.auto : (top ? top.auto === true : false));
+    const isTail = h.outLen !== undefined;
+    const conf = Number(h.conf || 0);
+    const minConf = isTail ? OUTRO_AUTO_CONF : INTRO_AUTO_CONF;
+    let auto = h.auto === true && conf >= minConf;
+    // 旧缓存里单集可能被标成 auto:false，但整剧投票已经通过、位置就是同一段：
+    // 这种可以直接继承整剧结论，别让旧标记把自动跳过锁死。
+    if (!auto && top && top.auto === true && conf >= minConf) {
+      if (isTail) {
+        auto = Math.abs(Number(h.outLen) - Number(top.outLen)) <= Math.max(10, Number(top.outLen) * 0.2);
+      } else if (h.from !== undefined && top.from !== undefined) {
+        auto = Math.abs(Number(h.from) - Number(top.from)) <= 8 && Math.abs(Number(h.to) - Number(top.to)) <= 8;
+      }
+    }
     return Object.assign({}, h, { auto: !!auto });
   }
   function introHeadForPc() {
@@ -5223,8 +5257,10 @@ function calibrateIntroEpisode() {
   if (!key) return;
   const by = pIntroData.byPc || {};
   const cur = by[pCurPc];
-  const needHead = !(cur && cur.head && Number(cur.head.conf || 0) >= INTRO_AUTO_CONF);
-  const needTail = !(cur && cur.tail && Number(cur.tail.conf || 0) >= OUTRO_AUTO_CONF);
+  const trustHead = !!(cur && cur.head && introTrusted(cur.head, pIntroData.head).auto && Number(cur.head.conf || 0) >= INTRO_AUTO_CONF);
+  const trustTail = !!(cur && cur.tail && introTrusted(cur.tail, pIntroData.tail).auto && Number(cur.tail.conf || 0) >= OUTRO_AUTO_CONF);
+  const needHead = !trustHead;
+  const needTail = !trustTail;
   if (!needHead && !needTail) return;
   if (!pIntroData.head && !pIntroData.tail && !Object.keys(by).length) return;
   const calKey = key + '|' + pCurPc;
@@ -5760,8 +5796,13 @@ function openSet() {
   if (window.IS_OWNER) {
     loadDaily();
     loadDailyStatus();
-    [loadNet, loadAccess, loadSources, loadEdge, loadSecurity, loadDup, loadStorage, loadOps, loadPaths, loadDavConfig]
+    [loadNet, loadAccess, loadSources, loadEdge, loadSecurity, loadDup, loadStorage, loadPaths, loadDavConfig]
       .forEach((fn) => { try { fn(); } catch (e) { /* 忽略 */ } });
+    // /api/ops 要盘点日志和磁盘、/api/storage 要扫缓存和 60 份备份，都是同步重活；
+    // 以前一开设置就一起发，把并发的 /api/status 全堵在后面，概览一直停在「115 检测中… / 读取中…」。
+    // 现在只在真的切到对应分区时才拉。
+    if (CUR_SEC === 'acct') ensureOps();
+    if (CUR_SEC === 'lib') ensureStorage();
   }
   if (CUR_SEC === 'logs') Promise.resolve(usersP).then(() => loadLogs()).catch(() => {});
   // 版本号是异步拿的：打开设置时如果还是占位符，补拉一次状态，别让用户看到「—」。
@@ -5972,6 +6013,7 @@ function drawStorage(s) {
   if (typeof CUR_SEC !== 'undefined' && CUR_SEC === 'ovw') paintOverview();
 }
 async function loadStorage() {
+  STORAGE_LAST = Date.now();
   // 这一块只有超级管理员能看。以前非 owner 直接 return，导致「读取中…」永远不消失，
   // 看起来像接口卡住了；这里明确写成「仅超级管理员可查看」，别让人干等。
   const set = (id, txt) => { const el = $('#' + id); if (el) el.textContent = txt; };
@@ -6809,8 +6851,8 @@ $('#edgeCookie').onclick = async () => {
 /* ---------------- 设置分区导航 ---------------- */
 // 一级分区：概览 / 媒体库 / 找片与刮削 / 账号与权限 / 访问与安全 / 日志
 // 日志不再藏进「高级设置」，账号筛选（看全部 / 看某个号）就在日志页第一行
-const SET_SECS = ['ovw', 'lib', 'media', 'acct', 'acc', 'dav', 'logs'];
-const SET_SEC_OLD = { basic: 'ovw', media: 'media', acct: 'acct', adv: 'acc', net: 'acc', player: 'dav', webdav: 'dav', tools: 'logs', logs: 'logs' };
+const SET_SECS = ['ovw', 'lib', 'media', 'acct', 'dav', 'logs'];
+const SET_SEC_OLD = { basic: 'ovw', media: 'media', acct: 'acct', adv: 'acct', net: 'acct', acc: 'acct', player: 'dav', webdav: 'dav', tools: 'logs', logs: 'logs' };
 let CUR_SEC = 'ovw';
 try {
   const last = localStorage.getItem('wb-set-sec');
@@ -6832,7 +6874,6 @@ function applySetSec() {
     lib: !!window.IS_OWNER,
     media: !!window.IS_OWNER,
     acct: !!window.IS_OWNER,
-    acc: !!window.IS_OWNER,
     dav: !!window.IS_OWNER,
     logs: !!window.IS_ADMIN,
   };
@@ -6864,6 +6905,18 @@ function applySetSec() {
   });
   if (CUR_SEC === 'ovw') { paintOverview(); setTimeout(maybeAutoCheckUpdate, 400); }
 }
+let OPS_LAST = 0;
+function ensureOps() {
+  if (Date.now() - OPS_LAST < 30000) return;
+  OPS_LAST = Date.now();
+  try { loadOps(); } catch (e) { /* 忽略 */ }
+}
+let STORAGE_LAST = 0;
+function ensureStorage() {
+  if (Date.now() - STORAGE_LAST < 30000) return;
+  STORAGE_LAST = Date.now();
+  try { loadStorage(); } catch (e) { /* 忽略 */ }
+}
 function setSec(sec, focusSel) {
   // 老的深链还在传 basic/adv/net/tools，统一换算到新分区
   if (SET_SEC_OLD[sec]) sec = SET_SEC_OLD[sec];
@@ -6873,9 +6926,10 @@ function setSec(sec, focusSel) {
   replayPaneSwap(groups[0]);
   const body = document.querySelector('.dbody'); if (body) body.scrollTop = 0;
   if (sec === 'logs') { loadTools(); loadLogs(); }
-  if (sec === 'acc') loadAccess();
   if (sec === 'dav') loadDavConfig();
   if (sec === 'ovw') paintOverview();
+  if (sec === 'acct') ensureOps();
+  if (sec === 'lib') ensureStorage();
   if (focusSel) setTimeout(() => { const el = $(focusSel); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
 }
 // 概览里的「看日志 / 运行统计 / 源健康」：切到日志分区再滚到对应卡片
@@ -7158,7 +7212,7 @@ async function refreshPending(state, force) {
   window.ME_ID = (s && s.user && s.user.id) || '';
   document.body.dataset.owner = window.IS_OWNER ? '1' : '0';
   if (!window.IS_ADMIN && CUR_SEC === 'logs') CUR_SEC = 'ovw';
-  if (!window.IS_OWNER && ['lib', 'media', 'acct', 'acc', 'dav'].includes(CUR_SEC)) CUR_SEC = window.IS_ADMIN ? 'logs' : 'ovw';
+  if (!window.IS_OWNER && ['lib', 'media', 'acct', 'dav'].includes(CUR_SEC)) CUR_SEC = window.IS_ADMIN ? 'logs' : 'ovw';
   const logNav = $('#navLogs');
   if (logNav) logNav.style.display = window.IS_ADMIN ? '' : 'none';
   // 非管理员一开始就不该看到审批区（不用等他打开设置才纠正）
@@ -8099,11 +8153,18 @@ async function aiRun(web) {
     if (it.moods && it.moods.length) tags.push('感觉：' + it.moods.join('、'));
     if (it.ratingMin) tags.push(it.ratingMin + ' 分以上');
     if (it.yearMin) tags.push(it.yearMin + ' 年以后');
-    aiNote((d.msg || '') + (tags.length ? '（我理解成：' + tags.join(' · ') + '）' : ''));
+    const localN = (d.items || []).length, webN = (d.web || []).length;
+    let note = d.msg || '';
+    if (web && !webN && !localN) note = d.webTimeout ? '网上片源站这轮响应超时了，稍等几秒再试一次' : '这轮网上没搜到可用资源，稍等几秒再试一次';
+    else if (web && !webN && localN) note = `本地找到 ${localN} 部；${d.webTimeout ? '网上片源站超时了' : '这轮网上没搜到额外资源'}`;
+    aiNote(note + (tags.length ? '（我理解成：' + tags.join(' · ') + '）' : ''));
     const rows = [];
     (d.items || []).forEach((x) => rows.push(aiItemRow(x)));
     (d.web || []).forEach((x) => rows.push(aiWebRow(x)));
-    if ($('#aiList')) $('#aiList').innerHTML = rows.length ? rows.join('') : '<div class="empty">库里没有特别贴的。点「连同网上」再找一次，或者换个说法。</div>';
+    const emptyTxt = web
+      ? '这轮网上没搜到可用资源，可能是片源站响应慢，稍等几秒再点一次「连同网上」。'
+      : '库里没有特别贴的。点「连同网上」再找一次，或者换个说法。';
+    if ($('#aiList')) $('#aiList').innerHTML = rows.length ? rows.join('') : `<div class="empty">${esc(emptyTxt)}</div>`;
     bindAiRows();
   } catch (e) {
     aiNote(e.message || 'AI 找片暂时不可用', true);
@@ -10883,14 +10944,18 @@ function metaOf(name) {
   return { year, region: m.region || '', types: Array.isArray(m.types) ? m.types : [], rate };
 }
 const REGION_GROUP = {
-  大陆: ['中国', '中国大陆', '内地'],
-  港台: ['香港', '台湾', '中国香港', '中国台湾'],
+  大陆: ['中国大陆', '内地'],
+  港台: ['中国香港', '香港', '中国台湾', '台湾'],
   日韩: ['日本', '韩国'],
   欧美: ['美国', '英国', '法国', '德国', '意大利', '西班牙', '加拿大', '澳大利亚', '新西兰', '俄罗斯', '瑞典', '丹麦', '挪威', '荷兰', '比利时', '波兰', '爱尔兰', '奥地利', '瑞士', '芬兰', '葡萄牙', '希腊', '以色列', '巴西', '阿根廷', '墨西哥'],
 };
 function regionGroupOf(r) {
   if (!r) return '';
-  for (const [k, list] of Object.entries(REGION_GROUP)) if (list.some((x) => String(r).includes(x))) return k;
+  // 按空格/顿号拆开逐个匹配：不能用 includes('中国')，否则「中国香港」「中国台湾」会被算成大陆
+  const parts = String(r).split(/[\s、,，/|]+/).filter(Boolean);
+  for (const part of parts) {
+    for (const [k, list] of Object.entries(REGION_GROUP)) if (list.includes(part)) return k;
+  }
   return '其他';
 }
 // 筛选条件是否不是默认（用来显示「清空筛选」和区分「筛没了」与「库里没有」）
@@ -10994,6 +11059,7 @@ function libSig(x) {
   if (!x) return '';
   return [(x.items || []).length, (x.trash || []).length, (x.items || []).filter((i) => i.star).length, x.at || 0, x.rev || 0, x.stale ? 1 : 0].join('|');
 }
+const isSideItem = (x) => x && !x.isDir && /\.(nfo|txt|jpg|jpeg|png|webp|gif|srt|ass|ssa|vtt|sup|sub|idx|log|cue|url|dat|xml|json)$/i.test(String(x.name || ''));
 async function loadLibrary(fresh, silentBg) {
   // 跨境链路抖动时，先用上次存下的库把首页立刻铺满，不让访客盯着「加载中…」。
   // 影视库是全站共享的（和按账号分开的观看记录不同），缓存一份不会串号。
@@ -11004,6 +11070,8 @@ async function loadLibrary(fresh, silentBg) {
       const cached = raw && raw.data ? raw.data : raw;      // 兼容旧格式
       cacheAt = (raw && Number(raw.at)) || 0;
       if (cached && Array.isArray(cached.items) && cached.items.length) {
+        cached.items = cached.items.filter((x) => !isSideItem(x));
+        if (Array.isArray(cached.trash)) cached.trash = cached.trash.filter((x) => !isSideItem(x));
         LIB = cached; usedCache = true;
         if (cached.rev != null) lastLibRev = Number(cached.rev) || 0;
         renderLibrary();
@@ -11028,6 +11096,9 @@ async function loadLibrary(fresh, silentBg) {
   try {
     // 手动刷新实测十来秒，默认 15 秒就超时；这里给足 45 秒，并且超时后不自动再发一次
     const next = await api('GET', '/api/library/live' + (fresh ? '?fresh=1' : ''), undefined, fresh ? { timeoutMs: 45000, noRetry: true } : undefined);
+    // 服务端旧缓存里可能混着原盘附带的 .nfo / 字幕 / 小图（不是片子，点开还播不了）；前端也过滤一层，刷新页面立刻干净
+    if (Array.isArray(next.items)) next.items = next.items.filter((x) => !isSideItem(x));
+    if (Array.isArray(next.trash)) next.trash = next.trash.filter((x) => !isSideItem(x));
     const changed = usedCache || libSig(next) !== prev;
     LIB = next;
     LIB_SYNCED = true;
@@ -11817,7 +11888,7 @@ function renderDaily() {
         <div class="sz">${meta}${q}</div>
         ${repCount ? `<div class="dpwhy">${esc(repCount)}${rep.reason ? ' · ' + esc(rep.reason) : ''}</div>` : ''}
         ${watchTxt ? `<div class="dpwhy">${esc(watchTxt)}</div>` : ''}
-        <div class="dpfoot"><span class="dpopen">看详情 ›</span><b>${esc(x.score)} 分</b></div>
+        <div class="dpfoot"><span class="dpopen">看详情 ›</span><b>推荐指数 ${Math.round(Number(x.score) || 0)}</b></div>
       </div>`;
     }).join('');
     h += `<div class="planbox daily-planbox"><div class="okbar">推荐 ${plan.length} 条 · 按评论口碑和你的偏好排序${skipTxt}${repTxt}</div>
@@ -11942,7 +12013,7 @@ function openDailyDetail(i) {
       <div class="dd-kicker">每日推荐 · ${esc(x.dir || '其他')}</div>
       <h3>${esc(x.name)}</h3>
       <div class="dd-meta">${meta || '—'}</div>
-      <div class="dd-score"><b>${esc(x.score)} 分</b><span>${rep ? esc(rep.label || x.badge || '') : esc(x.badge || '')}</span></div>
+      <div class="dd-score"><b>推荐指数 ${Math.round(Number(x.score) || 0)}</b><span>${rep ? esc(rep.label || x.badge || '') : esc(x.badge || '')}</span></div>
       <div class="dd-sect"><b>为什么推荐</b><p>${esc((rep && rep.reason) || '按评论口碑和你的偏好排进今天这一批。')}</p></div>
       <div class="dd-sect"><b>口碑</b><p>${esc(repText)}</p></div>
       <div class="dd-actions">
@@ -13098,7 +13169,6 @@ async function loadSecurity() {
     return `${t}  ${String(x.ip || '').padEnd(15)} ${act}  ${x.detail || ''}`;
   }).join('\n');
   $('#secLog').textContent = log || '（还没有记录）';
-  loadOps();
 }
 $('#secKick').onclick = async () => {
   if (!confirm('让所有设备重新登录？\n包括：你自己的手机、公司电脑、以前用访问密码登录过的所有浏览器。\n它们会立刻打不开，需要重新输入密码或账号。')) return;

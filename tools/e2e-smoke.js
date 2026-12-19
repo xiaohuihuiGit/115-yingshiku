@@ -138,7 +138,7 @@ if (!EDGE) {
     const c=document.querySelector('#qClear'); if(c) c.style.display='none'; return 1})()`);
   await sleep(900);
 
-  // 设置：七个分区，切换后对应分组可见
+  // 设置：六个分区，切换后对应分组可见
   await ev(`document.querySelector('#setBtn').click(); return 1`);
   await sleep(500);
   const set0 = await ev(`(()=>{
@@ -147,15 +147,15 @@ if (!EDGE) {
     return {on:!!d&&d.classList.contains('on'), nav};
   })()`);
   check('设置抽屉打开', set0.on === true, JSON.stringify(set0.nav));
-  check('设置分区为七项', set0.nav.length === 7 && ['ovw','lib','media','acct','acc','dav','logs'].every((x)=>set0.nav.includes(x)), set0.nav.join(','));
-  await ev(`document.querySelector('#setNav button[data-sec="acc"]').click(); return 1`);
+  check('设置分区为六项', set0.nav.length === 6 && ['ovw','lib','media','acct','dav','logs'].every((x)=>set0.nav.includes(x)), set0.nav.join(','));
+  await ev(`document.querySelector('#setNav button[data-sec="acct"]').click(); return 1`);
   await sleep(500);
   const adv0 = await ev(`(()=>{
     const on=document.querySelector('#setNav button.on');
     const vis=[...document.querySelectorAll('.dbody > .dgroup[data-sec]')].filter((g)=>getComputedStyle(g).display!=='none').map((g)=>g.dataset.sec);
     return {active:on&&on.dataset.sec, vis};
   })()`);
-  check('访问与安全分区生效', adv0.active === 'acc' && adv0.vis.includes('acc'), 'active=' + adv0.active + ' / ' + adv0.vis.join(','));
+  check('账号与安全分区生效', adv0.active === 'acct' && adv0.vis.includes('acct'), 'active=' + adv0.active + ' / ' + adv0.vis.join(','));
   await ev(`document.querySelector('#setClose').click(); return 1`);
   await sleep(350);
 
