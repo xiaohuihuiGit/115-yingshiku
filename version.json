@@ -1,15 +1,15 @@
 {
-  "version": "3.0.17",
+  "version": "3.0.18",
   "channel": "stable",
   "minVersion": "",
-  "releasedAt": "2026-12-17",
-  "notes": "3.0.17：每日推荐改造——新片/在映片搜不到种子不再当天丢掉，进「等片源」队列每天自动重试、出源自动补下、30 天无资源移出；查重按年份区分，2026 新版《悲惨世界》不再被 2012 老版误判已有；搜种子多试副标题/季数主干/简称；每日推荐页展示等片源信息。",
-  "size": 8607198,
-  "sha256": "2265ea3f2d144687bdc291460c7eac46e1317dbd46b691b8cf153f6aac24433c",
+  "releasedAt": "2026-12-19",
+  "notes": "3.0.18：全库字幕守护 7 点就绪（内封字幕优先提取 + 语音识别兜底）、片头片尾全库自动预热 ver6、清理 .nfo 假条目、设置页与备份提速、窄屏/地区筛选/AI 找片/播放报错等巡检修复",
+  "size": 8651438,
+  "sha256": "cebebd51b75a8de99d65e618d9f881ccae9de0737972b0fbc57c47a4de1b5e10",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.17/115-yingshiku-3.0.17.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.17/115-yingshiku-3.0.17.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.17/115-yingshiku-3.0.17.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.17.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.18/115-yingshiku-3.0.18.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.18/115-yingshiku-3.0.18.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.18/115-yingshiku-3.0.18.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.18.zip"
   ]
 }
