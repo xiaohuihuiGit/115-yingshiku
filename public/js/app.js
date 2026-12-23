@@ -6614,7 +6614,14 @@ function updateBulk() {
 async function bulkAct(kind, on) {
   const ids = [...libSel];
   if (!ids.length) return;
-  if ((kind === 'del' || kind === 'purge') && !confirm(`确定${kind === 'purge' ? '彻底删除' : '移回收站'}选中的 ${ids.length} 项？`)) return;
+  const hasPrivate = ids.some((id) => {
+    const it = (LIB.items || []).concat(LIB.trash || []).find((x) => x.id === id);
+    return !!(it && it.private);
+  });
+  if ((kind === 'del' || kind === 'purge') && !confirm(
+    `确定${kind === 'purge' ? '彻底删除' : '移回收站'}选中的 ${ids.length} 项？`
+    + (hasPrivate ? `\n其中包含私人影片：${kind === 'purge' ? '彻底删除' : '移入回收站'}后也只有你能看到，管理员和其他成员都看不到。` : '')
+  )) return;
   let ok = 0;
   for (const id of ids) {
     const it = (LIB.items || []).concat(LIB.trash || []).find((x) => x.id === id);
@@ -9355,12 +9362,16 @@ function rowHtml(x, i) {
   const qpBtn = `<button class="ghost sm" data-qp="${i}" title="${isPan ? '转存后自动起播，不用管队列' : '入库后自动起播，不用管队列'}">⚡ ${isPan ? '转存并播' : '入库并播'}</button>`;
   // 夸克/百度/迅雷/天翼这类网盘只能展示，系统没法代转存：给「打开链接」，别给会失败的转存钮
   const panReadOnly = isPan && x.canSave === false;
+  const privBtn = (ME_PRIV && !isPan)
+    ? `<button class="ghost sm" data-priv="${i}" title="仅超级管理员可见：这条下载记录只有你能看到，归档后直接进入私人片库">🔒 私人入库</button>`
+    : '';
   const openBtn = `<a class="ghost sm" href="${esc(x.panUrl || '#')}" target="_blank" rel="noopener">打开链接</a>`;
   const btn = panReadOnly ? openBtn
     : playable
       ? `<button class="sm" data-lib="${i}" title="库里已有：${esc(hit.name || '')}${Number(hit.size) ? ' · ' + fmt(hit.size) : ''}；点播放的是库里这份，不是这条磁力">▶ 播库里已有${hit.res ? ' ' + esc(hit.res) : ''}</button>`
         + `<button class="ghost sm" data-i="${i}">仍要下</button>`
-      : `<button class="sm" data-i="${i}">${isPan ? '转存' : '入库'}</button>` + qpBtn;
+        + privBtn
+      : `<button class="sm" data-i="${i}">${isPan ? '转存' : '入库'}</button>` + qpBtn + privBtn;
   return `<div class="row">
     ${x.poster ? `<img class="poster" src="${esc(x.poster)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.style.display='none'">` : ''}
     <div class="grow">
@@ -9572,6 +9583,9 @@ function bindResultBtns() {
   });
   box.querySelectorAll('button[data-qp]').forEach((b) => {
     b.onclick = () => quickPlay(lastResults[+b.dataset.qp], b);
+  });
+  box.querySelectorAll('button[data-priv]').forEach((b) => {
+    b.onclick = () => grab(lastResults[+b.dataset.priv], b, { private: true });
   });
   box.querySelectorAll('button[data-gt]').forEach((b) => {
     b.onclick = () => {
@@ -9823,7 +9837,7 @@ function qpBanner(x) {
   el.className = 'qp-item';
   el.dataset.qp = String(x.id || x.title || '');
   const t = document.createElement('span');
-  t.textContent = `《${x.title}》可以看了`;
+  t.textContent = `《${x.title}》可以看了${x.private ? '（仅你可见）' : ''}`;
   const b = document.createElement('button');
   b.className = 'sm'; b.textContent = '▶ 播放';
   b.onclick = () => { playItem(String(x.itemId), String(x.dir || ''), String(x.title || '')); el.remove(); };
@@ -10168,29 +10182,34 @@ $('#results').addEventListener('keydown', (e) => {
   }
 });
 
-async function grab(item, btn) {
+async function grab(item, btn, opts) {
+  if (!item) return;
   const isPan = item.kind === 'pan';
-  const label = isPan ? '转存' : '入库';
+  const wantPrivate = !!(opts && opts.private) && !isPan;
+  const label = isPan ? '转存' : (wantPrivate ? '🔒 私人入库' : '入库');
   const dup = item.dup || null;
 
   // 重复只提醒、不拦：行内已经写了「库里已有…」，这一步不再弹窗二次确认
   const forced = !!dup;
 
   btn.disabled = true;
-  btn.textContent = isPan ? '提交中' : '提交中';
-
   btn.textContent = '提交中';
   try {
     const r = await api('POST', isPan ? '/api/grab-pan' : '/api/grab', {
       magnet: item.magnet, title: item.title, hash: item.hash, siteId: item.siteId,
       quality: item.quality, size: item.size, url: item.panUrl, numFiles: item.files || 0,
-      force: forced,
+      force: forced, ...(wantPrivate ? { private: true } : {}),
     });
     if (r.ok) {
       const p = r.preview || {};
-      toast(isPan ? '已转存'
-        : `已提交：${p.name || ''}${p.mode === 'pack' ? `（${p.episodes} 集）` : ''} → ${p.dir || ''}`);
-      btn.textContent = isPan ? '已转存' : '已提交';
+      if (wantPrivate) {
+        toast(`已提交私人入库：${p.name || ''}${p.mode === 'pack' ? `（${p.episodes} 集）` : ''} → 下载记录仅你可见，归档后自动进私人片库`,
+          { kind: 'ok', duration: 6000 });
+      } else {
+        toast(isPan ? '已转存'
+          : `已提交：${p.name || ''}${p.mode === 'pack' ? `（${p.episodes} 集）` : ''} → ${p.dir || ''}`);
+      }
+      btn.textContent = wantPrivate ? '已提交私人' : (isPan ? '已转存' : '已提交');
       loadQueue(); loadStatus();
     } else if (r.dup) {
       // 服务端也拦了一道，说明确实重复
@@ -10416,6 +10435,7 @@ async function loadQueue() {
       const live = RUNNING.includes(x.state);
       const pct = dl ? Math.max(0, Math.min(100, Math.round(Number(x.percent) || 0))) : 0;
       const failed = x.state === 'dl_failed' || x.state === 'settle_failed' || x.state === 'move_failed';
+      const privRec = !!x.private;
       const detail = qDetail(x, pct);
       // 卡住多久：服务端每次有进度都会刷新 progressAt；没有老记录时退回提交时间
       const since = Number(x.progressAt || x.taskAt || x.addedAt) || 0;
@@ -10446,7 +10466,9 @@ async function loadQueue() {
             ${x.episodes ? '<span class="tag g">' + x.episodes + ' 集</span>' : ''}
             ${x.mode === 'loose' && x.fileCount ? '<span class="tag n">整包 ' + x.fileCount + ' 文件</span>' : ''}
             ${x.dir ? '<span class="tag n">→ ' + esc(x.dir) + '</span>' : ''}
+            ${privRec ? '<span class="tag" title="私人影片的下载记录只有你能看到，管理员和普通成员都看不到">仅你可见</span>' : ''}
           </div>
+          ${privRec ? '<div class="qdetail" style="color:var(--accent)">私人影片：这条下载记录只有你能看到，管理员和普通成员都看不到</div>' : ''}
           ${detail ? `<div class="qdetail">${esc(detail)}</div>` : ''}
           ${live && switchText ? `<div class="qdetail" style="color:var(--ok)">${esc(switchText)}</div>` : ''}
           ${live && x.switchError ? `<div class="qdetail" style="color:var(--warn)">换源没完成：${esc(x.switchError)}</div>` : ''}
@@ -11070,8 +11092,10 @@ async function loadLibrary(fresh, silentBg) {
       const cached = raw && raw.data ? raw.data : raw;      // 兼容旧格式
       cacheAt = (raw && Number(raw.at)) || 0;
       if (cached && Array.isArray(cached.items) && cached.items.length) {
-        cached.items = cached.items.filter((x) => !isSideItem(x));
-        if (Array.isArray(cached.trash)) cached.trash = cached.trash.filter((x) => !isSideItem(x));
+        // 本地快照只存公共内容：私人影片和回收站里的私人记录可能属于上一个登录的 owner，
+        // 同一台设备换家人登录时绝不能从 localStorage 把这部分翻出来。
+        cached.items = cached.items.filter((x) => !isSideItem(x) && !x.private);
+        if (Array.isArray(cached.trash)) cached.trash = cached.trash.filter((x) => !isSideItem(x) && !x.private);
         LIB = cached; usedCache = true;
         if (cached.rev != null) lastLibRev = Number(cached.rev) || 0;
         renderLibrary();
@@ -11105,9 +11129,15 @@ async function loadLibrary(fresh, silentBg) {
     if (next.rev != null) lastLibRev = Number(next.rev) || 0;
     if (changed) { await mergeServerPosters(); renderLibrary(); if (DUPS) loadDup(); }
     else if (document.body.dataset.v === 'lib' && !SEARCH_ACTIVE && LIB.stale && LIB.msg) $('#notes').textContent = LIB.msg;
-    // 存一份给下次秒开；太大就跳过，别把 localStorage 占满
+    // 存一份给下次秒开；太大就跳过，别把 localStorage 占满。
+    // 私人影片/私人回收站记录不写进本机快照，避免同一浏览器换账号登录时泄露。
     try {
-      const s = JSON.stringify({ at: Date.now(), rev: Number(next.rev) || 0, data: next });
+      const pubCache = {
+        ...next,
+        items: (next.items || []).filter((x) => !x.private),
+        trash: (next.trash || []).filter((x) => !x.private),
+      };
+      const s = JSON.stringify({ at: Date.now(), rev: Number(next.rev) || 0, data: pubCache });
       if (s.length < 3 * 1024 * 1024) localStorage.setItem('wb-lib-cache', s);
     } catch (e) { /* 配额满不影响看片 */ }
     if (drawerEl.classList.contains('on')) drawSetInfo();
@@ -11195,7 +11225,7 @@ function openCardSheet(el, pos) {
   } else {
     btns.push(['播放', '', 'play']);
     btns.push([item.star ? '★ 取消收藏' : '☆ 加入收藏', '', 'star']);
-    if (ME_PRIV) btns.push([item.private ? '取消私人（放回公共库）' : '设为私人（家人看不到）', '', 'private']);
+    if (ME_PRIV) btns.push([item.private ? '取消私人（放回公共库）' : '设为私人（仅自己可见）', '', 'private']);
     if (canSub) btns.push(['订阅追更', '', 'sub']);
     btns.push(['移入回收站（可找回）', 'danger', 'del']);
   }
@@ -11247,7 +11277,8 @@ function openCardSheet(el, pos) {
       }
       if (k === 'del') {
         close();
-        if (!confirm(`把「${name}」移到回收站？\n之后可以随时找回。`)) return;
+        const privDel = item.private ? '\n这是私人影片：移入回收站后也只有你能看到，管理员和其他成员都看不到。' : '';
+        if (!confirm(`把「${name}」移到回收站？\n之后可以随时找回。${privDel}`)) return;
         const restore = optimisticHideCard(el, id);
         toast('正在移入回收站…', { sticky: true });
         try {
@@ -11428,12 +11459,17 @@ function renderLibrary(noPoster) {
   // 有筛选词时，先说「筛出几条」，别让人以为库里只剩这么多
   const filterTag = libQ ? `<span class="tag g">筛出 ${rows.length}</span> ` : '';
   const trashSize = (LIB.trash || []).reduce((a, x) => a + (x.size || 0), 0);
+  const privTrashCount = (LIB.trash || []).filter((x) => x.private).length;
   const rbSummary = $('#rbSummary');
   if (rbSummary) rbSummary.textContent = isTrash
     ? ((LIB.trash || []).length ? `${(LIB.trash || []).length} 项 · ${fmt(trashSize)}` : '空')
     : '—';
+  const rbHint = $('#rbHint');
+  if (rbHint) rbHint.textContent = (isTrash && privTrashCount)
+    ? `删除的条目先放这儿；其中 ${privTrashCount} 项是私人影片：只有你能看到，管理员和其他成员都看不到`
+    : '删除的条目先放这儿；到期后可找回，也可以彻底删掉';
   $('#libStat').innerHTML = filterTag + staleTag + (isTrash
-    ? `回收站 ${(LIB.trash || []).length} 项${trashSize ? ' · ' + fmt(trashSize) : ''}`
+    ? `回收站 ${(LIB.trash || []).length} 项${trashSize ? ' · ' + fmt(trashSize) : ''}${privTrashCount ? ` · 含 ${privTrashCount} 项私人影片（仅你可见）` : ''}`
     : isPrivate ? `私人片库 ${ownerPrivate.length} 项 · ${fmt(ownerPrivate.reduce((a, x) => a + (x.size || 0), 0))} · 只有你能看到`
     : isTool ? `本工具入库 ${toolCount} 项 · ${fmt(toolSize)}`
     : isDaily ? `每日推荐入库 ${dailyCount} 项 · ${fmt(dailySize)}`
@@ -11515,7 +11551,7 @@ function renderLibrary(noPoster) {
         <div class="pname">${esc(x.name)}</div>
         <div class="pmeta">
           <span class="tag n">${esc(x.dir)}</span>
-          ${x.private ? `<span class="tag ${x.privateOwner ? 'w' : 'g'}">${x.privateOwner ? '私人' : '共享'}</span>` : ''}
+          ${x.private ? `<span class="tag ${x.privateOwner ? 'w' : 'g'}" title="${isTrash ? '私人影片的回收站记录只有你能看到，管理员和其他成员都看不到' : ''}">${isTrash ? '🔒 私人 · 仅你可见' : (x.privateOwner ? '私人' : '共享')}</span>` : ''}
           ${x.size ? '<span>' + fmt(x.size) + '</span>' : ''}
           ${x.tracked ? '<span class="tag g">本工具</span>' : ''}
           ${x.auto ? '<span class="tag w">每日</span>' : ''}
@@ -11531,7 +11567,7 @@ function renderLibrary(noPoster) {
         <div class="t" title="${esc(x.name)}">${esc(x.name)}</div>
         <div class="m">
           <span class="tag n">${esc(x.dir)}</span>
-          ${x.private ? `<span class="tag ${x.privateOwner ? 'w' : 'g'}">${x.privateOwner ? '私人' : '共享'}</span>` : ''}
+          ${x.private ? `<span class="tag ${x.privateOwner ? 'w' : 'g'}" title="${isTrash ? '私人影片的回收站记录只有你能看到，管理员和其他成员都看不到' : ''}">${isTrash ? '🔒 私人 · 仅你可见' : (x.privateOwner ? '私人' : '共享')}</span>` : ''}
           <span>${dstr(x.time)}</span>
           ${x.size ? '<span>' + fmt(x.size) + '</span>' : ''}
           ${x.isDir ? '<span class="tag n">文件夹</span>' : ''}
@@ -11628,7 +11664,9 @@ function renderLibrary(noPoster) {
       const id = b.dataset.i;
       const dir = b.dataset.d || '';
       if (act === 'del') {
-        if (!confirm(`把「${name}」移到回收站？\n之后可以随时找回。`)) return;
+        const privRow = (LIB.items || []).find((x) => String(x.id) === String(id));
+        const privDel = privRow && privRow.private ? '\n这是私人影片：移入回收站后也只有你能看到，管理员和其他成员都看不到。' : '';
+        if (!confirm(`把「${name}」移到回收站？\n之后可以随时找回。${privDel}`)) return;
         b.disabled = true;
         const restore = optimisticHideCard(b, id);
         toast('正在移入回收站…', { sticky: true });

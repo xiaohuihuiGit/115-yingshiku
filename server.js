@@ -129,6 +129,7 @@ const DISC = require('./lib/discovery');
 const SUBQ = require('./lib/subtitle-auto');
 const SUBGUARD = require('./lib/subtitle-guard');
 const DLNA = require('./lib/dlna');
+const FOLDER_VIDEOS = require('./lib/folder-videos');
 
 const PORT = Number(process.env.PORT || 7788);
 // HTTPS 与 http 并存：证书存在才开，端口默认 7789，可用 HTTPS_PORT 改
@@ -413,6 +414,18 @@ async function settleByLibrary(rec, why) {
     note: why,
     dupClean: clean,
   });
+  if (rec && (rec.private === true || rec.privateOnly === true) && hit.id) {
+    try {
+      const pr = await PRIVATE.addSettled(rec, {
+        fid: hit.id, finalName: hit.name, dir: hit.dir,
+        mode: hit.isDir === false ? 'file' : 'dir',
+      }, hit.pickCode || hit.pickcode || '');
+      if (pr && pr.ok) console.log('[私人入库] 对账后已自动设为私人：', hit.name);
+      else console.log('[私人入库] 对账后自动设为私人失败：', hit.name, (pr && pr.msg) || '');
+    } catch (e) {
+      console.log('[私人入库] 对账后自动设为私人异常：', hit.name, e.message);
+    }
+  }
   // 离线列表里的任务记录顺手清掉，别让它一直挂在 115 那边
   if (rec.hash) { try { await N.offlineClear([rec.hash]); } catch (e) { /* 不影响 */ } }
   console.log('[对账]', rec.title, '→', hit.name, '（' + why + '）');
@@ -747,68 +760,101 @@ function warmPlaylist(url, pc) {
 // 秒播直连列表：把 115 给的 master 列表原样交还浏览器，但地址保留成绝对 CDN 链接。
 // 具体改写逻辑在 lib/hls-direct.js，STRM / 爆米花链路也复用同一份。
 
-// 文件夹里挑出可播的视频，并按集数排序（第 1 集在最前，广告片排最后）
-const isVidName = (n) => /\.(mp4|mkv|ts|m2ts|avi|mov|wmv|flv|webm|rmvb)$/i.test(String(n || ''));
-function pickEpisodes(rows) {
-  const epNum = (n) => {
-    const m = String(n).match(/(?:S\d{1,2}\s*E|EP?|第)\s*0*(\d{1,4})/i);
-    return m ? Number(m[1]) : null;
-  };
-  return (rows || [])
-    .filter((x) => x.fid && isVidName(x.n) && (Number(x.s) || 0) > 30 * 1024 * 1024)
-    .sort((a, b) => {
-      const x = epNum(a.n), y = epNum(b.n);
-      if (x != null && y != null) return x - y;
-      if (x != null) return -1;
-      if (y != null) return 1;
-      return String(a.n).localeCompare(String(b.n), 'zh');
-    });
-}
+// 文件夹里挑出可播的视频，并按集数排序（第 1 集在最前）
+const isVidName = FOLDER_VIDEOS.isVideoName;
+const pickEpisodes = FOLDER_VIDEOS.pickEpisodes;
 const epsOf = (vids) => vids
   .map((x) => ({ pc: String(x.pc || ''), name: String(x.n), size: Number(x.s) || 0 }))
   .filter((x) => x.pc);
 // 从一包里挑「正片」：有集数的按集序第 1 集；单片就取最大的那个。
-// 以前直接拿第一条，结果一包里的「更多无水印高清电影请访问…」小广告 mp4 排在了正片前面。
 function pickMainFile(vids) {
   const list = (vids || []).filter((x) => x && x.pc);
   if (!list.length) return null;
-  const numbered = list.filter((x) => /(?:S\d{1,2}\s*E|EP?|第)\s*0*\d{1,4}/i.test(String(x.n || '')));
+  const numbered = list.filter((x) => FOLDER_VIDEOS.epNumOf(x) != null);
   if (numbered.length > 1) return numbered[0];
   return list.slice().sort((a, b) => (Number(b.s) || 0) - (Number(a.s) || 0))[0] || list[0];
 }
 
-// 原盘（BDMV / AVCHD）和解压出来的碟片目录，正片常常埋两三层的子目录里：
-// 「片名 / 版本 / 正片.mkv」或者「片名 / BDMV / STREAM / xxx.m2ts」。
-// 这里用带预算的深度优先往下翻：最多列 6 个目录、每层最多 3 个子目录，
-// 既能把正片挖出来，又不会因为一次点击打出一堆 115 请求。
-async function deepVideos(cid, budget = 6, deadline = 0) {
-  const stack = [String(cid)];
+// 最近一次用「递归搜索」完整刷新过的时间：个别文件夹体积和实际文件对不上，
+// 刷新完不要再因为体积占比低而反复重拉 115。
+const FOLDER_FRESH = new Map();
+function folderIsFresh(key) {
+  const t = FOLDER_FRESH.get(String(key)) || 0;
+  return t && Date.now() - t < 10 * 60 * 1000;
+}
+function markFolderFresh(key) {
+  FOLDER_FRESH.set(String(key), Date.now());
+  while (FOLDER_FRESH.size > 500) FOLDER_FRESH.delete(FOLDER_FRESH.keys().next().value);
+}
+
+// 国漫/合集常见「片名 / S01E01 / 正片.mp4」：以前只翻到第一个子目录就返回，
+// 76 集只能读到 1 集。现在优先用 115 目录搜索一次拿全整棵树，失败再逐目录翻。
+async function deepVideos(cid, budget = 100, deadline = 0) {
+  const start = String(cid);
+  // 优先一枪打完：/files/search 带 cid 会递归返回整个目录树里的文件
+  if (typeof N.searchTree === 'function') {
+    try {
+      const tree = await N.searchTree(start, { timeout: 9000, maxPages: 30 });
+      let vids = pickEpisodes(tree);
+      if (vids.length) {
+        // 同名文件（如每集目录都叫 完美世界 1080P.mkv）补上父目录名再区分
+        const baseCount = new Map();
+        vids.forEach((v) => {
+          const b = String(v.n || '').replace(/^.*[\\/]/, '');
+          baseCount.set(b, (baseCount.get(b) || 0) + 1);
+        });
+        const needParent = vids.some((v) => !v.parent && baseCount.get(String(v.n || '').replace(/^.*[\\/]/, '')) > 1);
+        if (needParent) {
+          try {
+            const top = await N.listAll(start, { urgent: true, gap: 0, retry: 0, timeout: 5000 });
+            const map = new Map();
+            top.filter((x) => !x.fid && x.cid).forEach((x) => map.set(String(x.cid), String(x.n || '')));
+            vids = vids.map((v) => (!v.parent && map.has(String(v.cid)) ? { ...v, parent: map.get(String(v.cid)) } : v));
+            vids = pickEpisodes(vids); // 拿到父目录名后重新按集号排序
+          } catch (e) { /* 父目录名拿不到就按原名显示 */ }
+        }
+        vids = FOLDER_VIDEOS.labelEpisodes(vids);
+        markFolderFresh(start);
+        return vids;
+      }
+    } catch (e) { /* 搜索被限流就退回下面的逐目录翻 */ }
+  }
+  const stack = [{ cid: start, parent: '' }];
   const seen = new Set();
-  let left = budget;
+  const found = [];
+  const seenPc = new Set();
+  let left = Math.max(1, Number(budget) || 100);
   let iso = null;
   while (stack.length && left > 0) {
-    if (deadline && Date.now() > deadline) throw new Error('115 目录读取超时');
-    const cur = stack.pop();
-    if (!cur || seen.has(cur)) continue;
-    seen.add(cur);
+    if (deadline && Date.now() > deadline) break;
+    const cur = stack.shift();
+    if (!cur || !cur.cid || seen.has(cur.cid)) continue;
+    seen.add(cur.cid);
     left -= 1;
     let rows;
     try {
-      rows = await N.listAll(cur, { urgent: true, gap: 120, retry: 0, timeout: 5000 });
+      rows = await N.listAll(cur.cid, { urgent: true, gap: 80, retry: 0, timeout: 5000 });
     } catch (e) {
-      const cachedDir = DAVDIRS.get({ id: cur, isDir: true });
-      const cachedPick = DAVCACHE.list({ id: cur, isDir: true });
+      const cachedDir = DAVDIRS.get({ id: cur.cid, isDir: true });
+      const cachedPick = DAVCACHE.list({ id: cur.cid, isDir: true });
       const use = cachedDir.length ? cachedDir : cachedPick;
-      if (!use.length) throw e;
+      if (!use.length) continue;
       rows = use.map((f) => ({
         fid: 'cached',
         n: String(f.name || ''),
         pc: String(f.pc || ''),
-        s: Number(f.size) || 100 * 1024 * 1024,
+        s: Number(f.size) || 0,
+        parent: cur.parent,
       }));
     }
+    if (cur.parent) {
+      rows = rows.map((x) => (x && x.n && !x.parent ? { ...x, parent: cur.parent } : x));
+    }
     const direct = pickEpisodes(rows);
-    if (direct.length) return direct;
+    for (const v of direct) {
+      const pc = String(v.pc || '');
+      if (pc && !seenPc.has(pc)) { seenPc.add(pc); found.push(v); }
+    }
     // 整盘镜像兜底：交给 115 试一次在线转码，能放就赚了
     if (!iso) {
       iso = rows
@@ -818,7 +864,12 @@ async function deepVideos(cid, budget = 6, deadline = 0) {
     const subs = rows.filter((x) => !x.fid && x.cid);
     const rank = (n) => (/stream/i.test(n) ? 0 : /bdmv|video|正片|movie/i.test(n) ? 1 : 2);
     subs.sort((a, b) => rank(a.n) - rank(b.n));
-    subs.slice(0, 3).reverse().forEach((s) => stack.push(String(s.cid)));
+    // 所有子目录都排队，不再只取前 3 个（以前每集一个子目录的剧会漏掉绝大多数）
+    subs.forEach((s) => stack.push({ cid: String(s.cid), parent: String(s.n || cur.parent || '') }));
+  }
+  if (found.length) {
+    if (!stack.length && left > 0) markFolderFresh(start);
+    return FOLDER_VIDEOS.labelEpisodes(pickEpisodes(found));
   }
   return iso ? [iso] : [];
 }
@@ -845,7 +896,7 @@ function cachedFolderVideos(cid) {
   const add = (name, pc, size) => {
     const n = String(name || '');
     const p = String(pc || '');
-    if (!p || !isVidName(n)) return;
+    if (!p || !isVidName(n) || FOLDER_VIDEOS.isJunkVideo(n)) return;
     const s = Number(size) || 0;
     const old = map.get(p);
     if (!old || s > old.s) map.set(p, { n, pc: p, s });
@@ -862,9 +913,7 @@ function cachedFolderVideos(cid) {
       if (String(x.cid || x.folderCid || '') === key) add(x.name, x.pc, x.size);
     });
   } catch (e) { /* 缺字幕清单读不到不影响播放 */ }
-  return Array.from(map.values())
-    .filter((x) => x.s > 30 * 1024 * 1024)
-    .map((x) => ({ fid: 'cached', n: x.n, pc: x.pc, s: x.s }));
+  return Array.from(map.values()).map((x) => ({ fid: 'cached', n: x.n, pc: x.pc, s: x.s }));
 }
 
 // 比 /files 目录接口更抗限流的一条路：按片名走 115 搜索，结果里带
@@ -909,23 +958,27 @@ async function resolvePlayTarget(id, dirHint, nameHint) {
       }
       // 文件夹：id 本身就是 115 的 cid，直接列这一层拿第一集
       if (cached.isDir) {
-        const isMovie = /^(电影|4K原盘电影)$/.test(String(cached.dir || ''));
-        // 电影一般目录里就一个正片，先用本地缓存/缺字幕清单里的 pickcode，
-        // 不再为了拿第一集去等 115 的目录接口；剧集仍先列目录，保证选集完整。
-        let vids = cachedFolderVideos(key);
-        const oneFile = vids.length === 1 && !/(?:S\d{1,2}\s*E|EP?|第)\s*0*\d{1,4}/i.test(String(vids[0].n || ''));
-        if (!isMovie && !oneFile) vids = [];
-        // 115 的目录接口被限流时，按片名搜索通常还能用；结果带父目录 cid，
-        // 只认这个条目下面的文件，能一次拿全整季，也能绕开 /files 的 20 秒超时。
-        if (!vids.length) vids = await searchFolderVideos(key, cached.name);
+        const cachedVids = cachedFolderVideos(key);
+        let vids = cachedVids;
+        // 缓存只有 1 个视频、体积却远小于整个文件夹 => 旧缓存只读了第一层/第一个子目录，
+        // 必须用递归搜索重拉一次（国漫每集一个子目录、合集多个子文件夹都靠这一步补齐）
+        if (FOLDER_VIDEOS.cacheIncomplete(cachedVids, cached.size) && !folderIsFresh(key)) {
+          let fresh = [];
+          try { fresh = await deepVideos(String(key), 100, Date.now() + 15000); } catch (e) { /* 限流时先用旧缓存 */ }
+          if (!fresh.length && cached.name) {
+            try { fresh = await searchFolderVideos(key, cached.name); } catch (e) { /* 忽略 */ }
+          }
+          if (fresh.length > vids.length) vids = fresh;
+        }
         if (!vids.length) {
-          try {
-            vids = await deepVideos(String(key), 4, Date.now() + 8000);
-          } catch (e) {
+          try { vids = await deepVideos(String(key), 100, Date.now() + 15000); } catch (e) {
             // 已知是库里的文件夹时，不再回退去扫四个分类目录：
             // 那样只会把 115 的 20 秒超时再放大 4 倍，最后还是 500。
-            throw new Error(friendlyN115(e));
+            if (!cachedVids.length) throw new Error(friendlyN115(e));
           }
+        }
+        if (!vids.length && cached.name) {
+          try { vids = await searchFolderVideos(key, cached.name); } catch (e) { /* 忽略 */ }
         }
         if (!vids.length) vids = cachedFolderVideos(key);
         if (!vids.length) throw new Error('这个条目里没有能在线转码的视频文件（纯 ISO 镜像 115 不给在线播放）');
@@ -952,7 +1005,11 @@ async function resolvePlayTarget(id, dirHint, nameHint) {
   // 影视库缓存里没有这个条目、但前端把片名带过来了：先按片名搜一次。
   // 搜索接口和 /files 目录接口不是同一条链路，目录被限流时它通常还能用。
   if (nameHint) {
-    const vids = await searchFolderVideos(key, nameHint);
+    let vids = [];
+    try { vids = await deepVideos(key, 100, Date.now() + 15000); } catch (e) { vids = []; }
+    if (!vids.length) {
+      try { vids = await searchFolderVideos(key, nameHint); } catch (e) { vids = []; }
+    }
     if (vids.length) {
       try {
         DAVDIRS.set({ id: key, isDir: true }, vids.map((x) => ({ name: x.n, pc: x.pc, size: x.s })));
@@ -1291,6 +1348,7 @@ async function settle(rec, ctx) {
   }
 
   const r = await settlePack(rec, pk, ph);
+  const wantPrivate = !!(rec && (rec.private === true || rec.privateOnly === true));
   markLiveDirty(3000);
   const rec2 = store.upsert({
     id: rec.id,
@@ -1321,6 +1379,19 @@ async function settle(rec, ctx) {
       batch: rec.batch,
     });
   }
+  // 私人入库：归档一成功就自动写进私人片库，再塞影视库缓存；
+  // 不能等别人刷完缓存再设，否则私人影片会在公共影视库里短暂露出来。
+  if (r.moved && wantPrivate) {
+    try {
+      const pickCode = pk && pk.mode === 'file' && pk.items && pk.items[0]
+        ? (pk.items[0].pc || pk.items[0].pickCode || '') : '';
+      const pr = await PRIVATE.addSettled(rec, r, pickCode);
+      if (pr && pr.ok) console.log('[私人入库] 已自动设为私人：', r.finalName);
+      else console.log('[私人入库] 自动设为私人失败：', rec.title, (pr && pr.msg) || '未知原因');
+    } catch (e) {
+      console.log('[私人入库] 自动设为私人异常：', rec.title, e.message);
+    }
+  }
   // 归档成功就先把这条塞进影视库缓存：以前要等下一次全量重扫（或手动刷新）才显示，
   // 队列说「已入库」而影视库翻不到，就是这么来的
   if (r.moved) {
@@ -1348,7 +1419,7 @@ async function settle(rec, ctx) {
 
   // 去重：刚归档的这版，库里是不是本来就有？
   let dupInfo = null;
-  if (r.moved && r.fid && LIVE.cache) {
+  if (r.moved && r.fid && LIVE.cache && !wantPrivate) {
     const idx = DUP.buildIndex((LIVE.cache.items || []).filter((x) => String(x.id) !== String(r.fid)));
     const l = DUP.lookup(idx, r.finalName);
     if (l.level) {
@@ -3522,7 +3593,7 @@ function trashGC(keepMin) {
 }
 
 // 回收站过期条目
-async function trashPlan(ph, minutes) {
+async function trashPlan(ph, minutes, filterFn) {
   const keepMin = Number(minutes == null ? getSettings().trashKeepMin : minutes) || 1440;
   const keep = keepMin;
   const cid = await trashDir(ph);
@@ -3530,7 +3601,7 @@ async function trashPlan(ph, minutes) {
   const subs = await N.listAll(cid, { gap: 200 });
   const recByFid = {};
   store.all().forEach((r) => { if (r.fid) recByFid[String(r.fid)] = r; if (r.id) recByFid[String(r.id)] = r; });
-  const items = [];
+  let items = [];
   const now = Date.now() / 1000;
   for (const s of subs.filter((x) => !x.fid)) {
     const rows = await N.listAll(s.cid, { gap: 200 });
@@ -3544,13 +3615,14 @@ async function trashPlan(ph, minutes) {
     });
     await N.sleep(200);
   }
+  if (typeof filterFn === 'function') items = items.filter(filterFn);
   items.sort((a, b) => a.leftSec - b.leftSec);
   trashGC(keepMin);
   return { keep: keepMin, keepMin, items, expireCount: items.filter((x) => x.expire).length };
 }
 
-async function trashRun(ph, minutes) {
-  const p = await trashPlan(ph, minutes);
+async function trashRun(ph, minutes, filterFn) {
+  const p = await trashPlan(ph, minutes, filterFn);
   const out = [];
   const pass = SEC.getPass();
   // 有密钥时，先给 115 回收站拍个快照，之后只认「这一轮刚新增」的那几条，别误删库里其它东西
@@ -4032,7 +4104,7 @@ const routes = {
     getSettings, saveSettings, ST, favs, LIVE, nmKey,
     playhouse, runHeavy, cleanPlan, cleanRun, trashPlan, trashRun, pushLog, autoLibSet,
     MAINT,
-    isAdminReq, isOwnerReq, readLogs,
+    isAdminReq, isOwnerReq, readLogs, PRIVATE,
     audit, actorOf, ipOf,
   }),
 
@@ -4483,24 +4555,29 @@ function urlOf(ip) {
 
 // 远程访问要跨境绕一圈：状态接口每次都回源查 115 空间（本机就要 2~4 秒），
 // 叠加隧道延迟后手机首屏会一直干等。缓存 30 秒；掉线/异常结果不缓存，保证能及时提示。
-function memoApi(fn, ttl, skipCache) {
-  let at = 0, val = null, pending = null;
+function memoApi(fn, ttl, skipCache, keyOf) {
+  // keyOf 可按身份隔离缓存（含私人片库数据的接口不能让 owner 的响应被其他账号复用）
+  const slots = new Map();
   return async (...args) => {
-    if (val && Date.now() - at < ttl) return val;
-    if (pending) {
-      if (val) return val;
-      return pending;
+    const req = args[0];
+    const key = keyOf ? String(keyOf(req) || '') : '_';
+    let slot = slots.get(key);
+    if (!slot) { slot = { at: 0, val: null, pending: null }; slots.set(key, slot); }
+    if (slot.val && Date.now() - slot.at < ttl) return slot.val;
+    if (slot.pending) {
+      if (slot.val) return slot.val;
+      return slot.pending;
     }
-    pending = (async () => {
+    slot.pending = (async () => {
       try {
         const out = await fn(...args);
-        if (out && !(skipCache && skipCache(out))) { at = Date.now(); val = out; }
+        if (out && !(skipCache && skipCache(out))) { slot.at = Date.now(); slot.val = out; }
         return out;
-      } finally { pending = null; }
+      } finally { slot.pending = null; }
     })();
     // 有旧值就立刻回，后台慢慢刷新：外网不会因为一次 115 空间查询卡住整页
-    if (val) { pending.catch(() => {}); return val; }
-    return pending;
+    if (slot.val) { slot.pending.catch(() => {}); return slot.val; }
+    return slot.pending;
   };
 }
 // ---------------- 账号系统装配（lib/routes/auth.js） ----------------
@@ -4550,7 +4627,7 @@ Object.assign(routes, GRAB({
   allOfflineTasks, QPSET, QP_TRY, settle, resolvePlayTarget, warmPlaylist,
   cloudCid, P, fixParsedTitle, playhouse, looksLikeVideo, settlePack,
   markLiveDirty, settleByLibrary, DAY, switchQueue: switchQueueSource,
-  audit, actorOf, ipOf,
+  audit, actorOf, ipOf, PRIVATE,
 }));
 // ---------------- 只读 WebDAV（lib/routes/dav.js）：给爆米花挂库用 ----------------
 try { Object.assign(routes, require('./lib/routes/dav')({})); }
@@ -4566,7 +4643,7 @@ catch (e) { console.error('[strm] 装配失败（不影响主站）:', e && e.me
 Object.assign(routes, require('./lib/routes/trash')({
   playhouse, N, SEC, store, sameTitle,
   liveMoveToTrash, liveRestore, liveRemove, trashUnstamp, markLiveDirty, META, SCRAPE,
-  audit, actorOf, ipOf,
+  audit, actorOf, ipOf, PRIVATE,
 }));
 // ---------------- 字幕（lib/routes/subtitles.js）：清单 / 取文本 ----------------
 Object.assign(routes, require('./lib/routes/subtitles')({
@@ -4639,7 +4716,7 @@ Object.assign(routes, require('./lib/routes/emby302')({ isOwnerReq }));
 Object.assign(routes, require('./lib/routes/plugins')({ isOwnerReq }));
 // 对外 API / MCP：/api/v1 自己校验 Bearer token，不套网页登录态
 Object.assign(routes, require('./lib/routes/api-v1')({
-  loadLive, version: require('./package.json').version,
+  loadLive, version: require('./package.json').version, PRIVATE,
 }));
 // ---------------- 115 扫码（lib/routes/login115.js） ----------------
 Object.assign(routes, require('./lib/routes/login115')({ N, QR_SESSION, ST, markLiveDirty }));
@@ -4648,7 +4725,10 @@ routes['GET /api/play/seg.ts'] = routes['GET /api/play/seg'];
 routes['GET /api/status'] = memoApi(routes['GET /api/status'], 30000,
   (o) => !!(o && ((o.n115 && o.n115.ok === false) || o.pending)));
 routes['GET /api/cloud/pending'] = memoApi(routes['GET /api/cloud/pending'], 30000,
-  (o) => !!(o && o.ok === false));
+  (o) => !!(o && o.ok === false),
+  (req) => {
+    try { return PRIVATE.viewer(req).owner ? 'owner' : 'other'; } catch (e) { return 'other'; }
+  });
 
 // ---------------- 权限分层：超级管理员（owner）独占危险开关 ----------------
 // owner.json 里登记的 uid = 超级管理员；其它 admin = 普通管理员（审账号、删片、看队列）。

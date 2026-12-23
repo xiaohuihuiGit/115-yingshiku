@@ -1,15 +1,15 @@
 {
-  "version": "3.0.18",
+  "version": "3.0.19",
   "channel": "stable",
   "minVersion": "",
-  "releasedAt": "2026-12-19",
-  "notes": "3.0.18：全库字幕守护 7 点就绪（内封字幕优先提取 + 语音识别兜底）、片头片尾全库自动预热 ver6、清理 .nfo 假条目、设置页与备份提速、窄屏/地区筛选/AI 找片/播放报错等巡检修复",
-  "size": 8651438,
-  "sha256": "cebebd51b75a8de99d65e618d9f881ccae9de0737972b0fbc57c47a4de1b5e10",
+  "releasedAt": "2026-12-23",
+  "notes": "3.0.19：私人片库隐私全链路隔离（下载记录/队列/每日推荐/回收站仅超级管理员本人可见，新增私人入库，前端缓存和对外 API 不再泄露），文件夹剧集/合集递归读全与 WebDAV/STRM 同步，全套 33 项测试通过",
+  "size": 8679638,
+  "sha256": "a37fc686ac695a44d7bb89bafec84f2b5dfbddb557f62c6dd9decf5929dea985",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.18/115-yingshiku-3.0.18.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.18/115-yingshiku-3.0.18.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.18/115-yingshiku-3.0.18.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.18.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.19/115-yingshiku-3.0.19.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.19/115-yingshiku-3.0.19.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.19/115-yingshiku-3.0.19.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.19.zip"
   ]
 }
