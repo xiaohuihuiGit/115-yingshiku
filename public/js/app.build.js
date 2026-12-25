@@ -739,6 +739,8 @@ let RECENT = null;                // 当前账号的最近观看
 let POS = {};                     // pickcode -> 已看到第几秒
 let ME_UID = null, ME_NAME = '', ME_AVATAR = '', ME_ROLE = '', ME_PRIV = false;  // 服务端确认过的账号：没确认前绝不显示别人的记录
 let progT = null;
+// 真正播过 2 秒就记一条观看记录（以前要超过 20 秒才记，刚打开看几秒就退出会什么都没有）
+const WATCH_RECORD_MIN = 2;
 
 // 本地缓存的 key 带 uid：换账号登录不会把上一个人的记录露出来，也不会互相覆盖
 function recentKey() { return ME_UID ? 'wb-recent-' + ME_UID : ''; }
@@ -959,7 +961,7 @@ function renderRecentFull() {
     if (ep && core && String(ep).includes(core)) ep = '';
     if (String(x.dir || '') === '电影' || String(x.dir || '') === '4K原盘电影') ep = '';
     if (ep && /\.(mkv|mp4|avi|ts|rmvb|wmv|flv|m2ts)$/i.test(String(ep).trim())) ep = '';
-    const prog = (x.pos || 0) > 20 ? `${ep ? ep + ' · ' : ''}看到 ${fmtT(x.pos)}${x.dur ? ' / ' + fmtT(x.dur) : ''}` : '刚打开';
+    const prog = (x.pos || 0) > WATCH_RECORD_MIN ? `${ep ? ep + ' · ' : ''}看到 ${fmtT(x.pos)}${x.dur ? ' / ' + fmtT(x.dur) : ''}` : '刚打开';
     const pct = x.dur > 0 && x.pos > 0 ? Math.min(100, Math.max(1, Math.round((x.pos / x.dur) * 100))) : 0;
     return `<div class="ritem" data-id="${esc(x.id)}" data-d="${esc(x.dir)}" data-n="${esc(x.name)}" data-pc="${esc(x.pc || '')}" role="button" tabindex="0">
       <div class="rth">${img}${pct ? `<i class="rbar"><b style="width:${pct}%"></b></i>` : ''}</div>
@@ -985,6 +987,20 @@ function pushProgress() {
     if (!ME_UID) { pushProgress(); return; }
     api('POST', '/api/progress', { recent: recentList() }).catch(() => {});
   }, 1200);
+}
+// 关播放器 / 刷新 / 退出页面时立刻把观看记录发出去，避免刚看几秒就刷新导致记录没落地
+function flushProgress() {
+  clearTimeout(progT);
+  if (!ME_UID) return;
+  try {
+    const tk = hubToken();
+    const headers = { 'Content-Type': 'application/json' };
+    if (tk) headers['x-hub-token'] = tk;
+    fetch('/api/progress', {
+      method: 'POST', headers, body: JSON.stringify({ recent: recentList() }),
+      credentials: 'include', keepalive: true,
+    }).catch(() => {});
+  } catch (e) { /* 忽略 */ }
 }
 // 单集进度的本地兜底也必须带 uid，否则同一个浏览器换账号会「接着别人看到的地方播」
 function posKey(pc) { return 'wb-pos-' + (ME_UID || '_') + '-' + pc; }
@@ -1025,14 +1041,16 @@ function currentEpMeta() {
   pEpsList.forEach((x) => { const m = String(x.name || x.n || '').match(/S(\d{1,2})\s*E\d/i); if (m) seasons.add(m[1]); });
   return { pc: pCurPc, epName: nm, epLabel: epLabel(nm, i, seasons.size === 1) };
 }
-function recentTouch(entry) {
+function recentTouch(entry, silent) {
   if (!entry || !entry.id) return;
   const list = recentList().filter((x) => String(x.id) !== String(entry.id));
   list.unshift(entry);
   RECENT = list.slice(0, 30);
   saveRecentLocal(RECENT);
   pushProgress();
+  if (silent) return;   // 播放中每 15 秒刷新进度只写数据，不重画页面，免得边看边闪
   renderContinueRow();
+  renderRecentFull();
 }
 let recentAnimTimer = null;
 function collapseRecentRow() {
@@ -1123,7 +1141,7 @@ function renderContinueRow() {
   // 不是用户想要的“接着看”。留 8 秒容差，避免片尾按钮/最后一秒误差把它又塞回来。
   const list = recentList().filter((x) => {
     const pos = Number(x.pos) || 0, dur = Number(x.dur) || 0;
-    return pos > 20 && (!dur || pos < dur - 8);
+    return pos > WATCH_RECORD_MIN && (!dur || pos < dur - 8);
   }).slice(0, 12);
   if (!list.length) { box.style.display = 'none'; return; }
   const wasCollapsed = box.dataset.collapsed === '1';
@@ -1693,10 +1711,11 @@ const fmtT = (s) => {
 
 function closePlayer() {
   const v = PV();
-  // 记一笔「继续观看」
+  // 记一笔「继续观看」：只要真播过 2 秒就记，几秒也算；并立刻同步到服务端
   try {
-    if (pCurItem && v.currentTime > 20) {
-      recentTouch({ id: pCurItem.id, dir: pCurItem.dir, name: pCurItem.name, ...currentEpMeta(), pos: Math.floor(v.currentTime), dur: Math.floor(v.duration || 0), at: Date.now() });
+    if (pCurItem && (Number(v.currentTime) || 0) >= WATCH_RECORD_MIN) {
+      recordPlaying(true);
+      flushProgress();
     }
   } catch (e) { /* 忽略 */ }
   try { v.pause(); } catch (e) { /* 忽略 */ }
@@ -1723,6 +1742,14 @@ function closePlayer() {
   try { localStorage.setItem('wb-play-vol', String(v.volume)); } catch (e) { /* 忽略 */ }
   hubPop('player');
 }
+// 刷新/关闭标签页时兜底：正在播且超过 2 秒也立刻把观看记录写回服务端
+window.addEventListener('pagehide', () => {
+  try {
+    const v = PV();
+    if (pCurItem && v && (Number(v.currentTime) || 0) >= WATCH_RECORD_MIN) recordPlaying(true);
+    flushProgress();
+  } catch (e) { /* 忽略 */ }
+});
 
 /* ---------------- 手机「返回键」：逐层关，不再整站退出 ----------------
    以前手机按返回，浏览器直接把整个站退掉，片也停了。现在凡是盖住页面的东西
@@ -1965,6 +1992,25 @@ function paintPMute(muted) {
   b.title = muted ? '取消静音（M）' : '静音（M）';
   b.setAttribute('aria-label', muted ? '取消静音' : '静音');
 }
+// 真正播过 2 秒就落一条观看记录：第一次立刻记，之后每 15 秒刷新一次进度；
+// 关闭播放器时 force=true 强制写入最新秒数，哪怕只看了几秒也能在「继续观看 / 最近观看」里找到。
+function recordPlaying(force) {
+  const v = PV();
+  if (!pCurItem || !v) return false;
+  const t = Math.floor(Number(v.currentTime) || 0);
+  if (t < WATCH_RECORD_MIN) return false;
+  const now = Date.now();
+  const first = !pRecAt;
+  if (!force && pRecAt && now - pRecAt < 15000) return false;
+  pRecAt = now;
+  try {
+    recentTouch({
+      id: pCurItem.id, dir: pCurItem.dir, name: pCurItem.name, ...currentEpMeta(),
+      pos: t, dur: Math.floor(Number(v.duration) || 0), at: now,
+    }, !first && !force);
+  } catch (e) { /* 忽略 */ }
+  return true;
+}
 function syncSeek() {
   const v = PV();
   const d = v.duration || 0;
@@ -1979,23 +2025,14 @@ function syncSeek() {
   if (all) all.textContent = ' / ' + (isFinite(d) && d > 0 ? fmtT(d) : '--:--');
   paintPToggle(v.paused);
   $('#pStage').classList.toggle('paused', v.paused);
+  // 只要真的播过 2 秒就先记一条观看记录，后续每 15 秒刷新进度（不再等到 20 秒）
+  recordPlaying();
   // 记忆播放位置（每 5 秒存一次）
   if (pCurPc && d > 60 && v.currentTime > 10 && Date.now() - pPosAt > 5000) {
     pPosAt = Date.now();
     // 差 90 秒就到结尾，当这一集已经看完：把进度清掉。
     // 不清的话下次再点开这一集，会直接跳到片尾，用户以为「一打开就播完了」。
     savePos(pCurPc, d - v.currentTime <= 90 ? 0 : v.currentTime);
-    // 顺便更新「继续观看」（只写本地，不重画，免得边看边闪）
-    if (pCurItem && v.currentTime > 20 && Date.now() - pRecAt > 15000) {
-      pRecAt = Date.now();
-      try {
-        const list = recentList().filter((x) => String(x.id) !== String(pCurItem.id));
-        list.unshift({ id: pCurItem.id, dir: pCurItem.dir, name: pCurItem.name, ...currentEpMeta(), pos: Math.floor(v.currentTime), dur: Math.floor(d || 0), at: Date.now() });
-        RECENT = list.slice(0, 30);
-        saveRecentLocal(RECENT);
-        pushProgress();
-      } catch (e) { /* 忽略 */ }
-    }
   }
 }
 
@@ -2279,6 +2316,7 @@ function loadByPc(pc, title, fromSwitch) {
   if (!pc) return;
   pSwitchAt = Date.now();   // 切集防抖：6 秒内不处理「播完/片尾」事件
   pCurPc = pc;
+  pRecAt = 0;               // 新一集从 0 重新计时，播 2 秒就记本集进度
   pAudioPick = 0;
   pSrcPc = '';
   pSkipDonePc = '';
@@ -3931,6 +3969,7 @@ async function playItem(id, dir, title, opt) {
     pPlayOrigin = null;
   }
   pCurItem = { id, dir, name: title || '' };
+  pRecAt = 0;               // 换片/重新打开：播满 2 秒先记一条，不被上一部片的 15 秒节流压掉
   $('#pTitle').textContent = cleanDisplayTitle(title) || '播放';
   $('#pMsg').textContent = '正在连接 115…'; $('#pMsg').classList.remove('hide', 'err');
   $('#pSpin').classList.add('on');
@@ -5655,10 +5694,37 @@ async function fillPosters(names) {
 }
 
 let appToastT;
+/* 状态条图标统一走内联 SVG，避免不同系统字体把 ✓ / ⚠ / i 渲染得忽大忽小；busy 用转圈 */
+const TOAST_ICON = {
+  ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.26 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.74 3.86a2 2 0 0 0-3.48 0Z"/></svg>',
+  bad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="9.2"/><path d="m14.8 9.2-5.6 5.6M9.2 9.2l5.6 5.6"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="9.2"/><path d="M12 11v5"/><path d="M12 7.6h.01"/></svg>',
+  busy: '<span class="aspin"></span>',
+};
+/* 把长提示拆成「一句结论 + 一行说明」，避免一整段话糊成一坨、占掉半屏 */
+function splitToastCopy(text, opts = {}) {
+  if (opts.title || opts.detail) return { title: String(opts.title || ''), detail: String(opts.detail || '') };
+  const raw = String(text || '').trim();
+  // 115 重复提交拦截：本来就不是失败，是一句提醒，拆短、别用红色吓人
+  const dup = /^(?:提交失败[：:]\s*)?(?:这条链接)?(上次提交结果未知|刚刚提交成功)[，,]\s*(\d+)\s*秒内不重复提交[；;，,]?(.*)$/.exec(raw);
+  if (dup) {
+    const tail = dup[3].trim().replace(/^先到\s*/, '').replace(/[，,]\s*别急着重发.*$/, '');
+    return {
+      title: dup[1] === '刚刚提交成功' ? '刚刚已提交过这条链接' : '上次提交结果还在确认',
+      detail: `${dup[2]} 秒内不重复提交${tail ? '，可到 ' + tail : ''}`,
+    };
+  }
+  if (raw.length > 24) {
+    const head = /^(.{2,14}?)[：:；;]\s*(.+)$/.exec(raw);
+    if (head) return { title: head[1], detail: head[2] };
+  }
+  return { title: '', detail: raw };
+}
 function toast(msg, opts = {}) {
   const text = String(msg == null ? '' : msg);
   const playerOn = $('#player') && $('#player').classList.contains('on');
-  // 播放器里继续用原来的底部提示，避免顶部状态条被全屏画面挡住
+  // 播放器里继续用原来的底部提示，避免状态条被全屏画面挡住
   if (playerOn || !$('#appToast')) {
     const el = $('#toast');
     if (!el) return;
@@ -5671,24 +5737,38 @@ function toast(msg, opts = {}) {
   }
 
   const el = $('#appToast');
-  const kind = opts.kind || (/失败|错误|连不上|登录已过期|不支持|无法|不在|请先|没找到/.test(text)
-    ? 'warn'
+  const copy = splitToastCopy(text, opts);
+  const duplicateNotice = /不重复提交/.test(text) && /刚刚提交成功|上次提交结果未知/.test(text);
+  const kind = opts.kind || (duplicateNotice ? 'warn'
+    : /失败|错误|连不上|登录已过期|不支持|无法|不在|请先|没找到/.test(text) ? 'bad'
     : /已|成功|完成|保存|设置/.test(text) ? 'ok' : 'info');
   // 保存按钮跟着这条提示一起收尾：成功 ✓、失败复原，不让它一直转圈
-  if (uiActBtn) { (kind === 'warn' ? btnDrop : btnOk)(uiActBtn); uiActBtn = null; }
+  if (uiActBtn) { ((kind === 'bad' || kind === 'warn') ? btnDrop : btnOk)(uiActBtn); uiActBtn = null; }
   const sticky = !!opts.sticky;
-  const duration = sticky ? 0 : (Number(opts.duration) || (kind === 'warn' ? 5000 : 3000));
-  el.classList.remove('on', 'ok', 'warn', 'info', 'no-bar');
+  let title = copy.title;
+  let detail = copy.detail;
+  // 常驻加载提示（移入回收站、同步网盘等）补一句副标题，和普通一闪而过的提示区分开
+  if (sticky && !title) {
+    title = detail.replace(/[…\.]{1,3}$/, '').trim() || '正在处理';
+    detail = '处理完成后会自动提示';
+  }
+  const baseDur = kind === 'bad' || kind === 'warn' ? 5000 : 3000;
+  const charCount = title.length + detail.length;
+  const duration = sticky ? 0 : (Number(opts.duration) || Math.min(7000, Math.max(baseDur, 1800 + charCount * 70)));
+  el.classList.remove('on', 'ok', 'warn', 'bad', 'info', 'no-bar', 'single', 'busy');
   el.classList.add(kind);
-  if (sticky) el.classList.add('no-bar');
+  el.classList.toggle('single', !title);
+  if (sticky) el.classList.add('busy');
   el.style.setProperty('--apptoast-dur', duration + 'ms');
-  el.querySelector('.ai').textContent = kind === 'warn' ? '!' : kind === 'ok' ? '✓' : 'i';
-  el.querySelector('.at').textContent = text;
-  el.querySelector('.ax').onclick = () => { clearTimeout(appToastT); el.classList.remove('on'); };
+  el.querySelector('.ai').innerHTML = sticky ? TOAST_ICON.busy : (TOAST_ICON[kind] || TOAST_ICON.info);
+  el.querySelector('.att').textContent = title;
+  el.querySelector('.at').textContent = detail;
+  if (sticky) el.setAttribute('aria-busy', 'true'); else el.removeAttribute('aria-busy');
+  el.querySelector('.ax').onclick = () => { clearTimeout(appToastT); el.classList.remove('on'); el.removeAttribute('aria-busy'); };
   void el.offsetWidth;
   el.classList.add('on');
   clearTimeout(appToastT);
-  if (duration > 0) appToastT = setTimeout(() => el.classList.remove('on'), duration);
+  if (duration > 0) appToastT = setTimeout(() => { el.classList.remove('on'); el.removeAttribute('aria-busy'); }, duration);
 }
 
 /* —— 按钮自己报状态：点下去先转圈，成功变 ✓，失败复原。
@@ -8155,8 +8235,11 @@ function setFindTab(tab, opts) {
     if (tab === 'queue' && typeof loadQueue === 'function') { loadQueue(); if (typeof markQuickRead === 'function') markQuickRead(); }
     if (tab === 'daily' && typeof loadDaily === 'function') loadDaily();
     if (tab === 'search' && typeof renderSearchIdle === 'function') renderSearchIdle();
-    if (tab === 'ai' && typeof syncAiViewport === 'function') {
-      requestAnimationFrame(() => { syncAiViewport(); requestAnimationFrame(syncAiViewport); });
+    if (tab === 'ai') {
+      if (typeof aiLoadHistory === 'function' && !AI_HISTORY.length) aiLoadHistory(true);
+      if (typeof syncAiViewport === 'function') {
+        requestAnimationFrame(() => { syncAiViewport(); requestAnimationFrame(syncAiViewport); });
+      }
     }
     if (prev !== tab) {
       const cardId = tab === 'queue' ? 'card-queue' : tab === 'daily' ? 'card-daily' : tab === 'ai' ? 'card-ai' : 'card-res';
@@ -8188,6 +8271,7 @@ function setFindTab(tab, opts) {
 
 /* ---------------- AI 找片：说一句话自动找，过程实时可见 ---------------- */
 let AI_SEQ = 0, AI_ABORT = null, AI_TIMEOUT = null, AI_CUR = null;
+let AI_CID = null, AI_HISTORY = [], AI_TURN_SEQ = 0, AI_HIST_BUSY = false;
 // AI 找片是整页对话：卡片高度按当前视口算死，消息区自己滚，输入框始终留在视口里。
 function syncAiViewport() {
   const card = $('#card-ai');
@@ -8236,6 +8320,146 @@ function aiMetaOf(x) {
   else if (x.region) bits.push(x.region);
   return bits.join(' · ');
 }
+function aiFmtWhen(ts) {
+  const n = Number(ts) || 0;
+  if (!n) return '';
+  const d = new Date(n), now = new Date();
+  const hh = String(d.getHours()).padStart(2, '0'), mm = String(d.getMinutes()).padStart(2, '0');
+  if (d.toDateString() === now.toDateString()) return `今天 ${hh}:${mm}`;
+  return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')} ${hh}:${mm}`;
+}
+function aiHistCountUpdate() {
+  const n = AI_HISTORY.length;
+  const badge = $('#aiHistCount');
+  if (badge) { badge.textContent = n > 99 ? '99+' : String(n); badge.hidden = !n; }
+  const newBtn = $('#aiNew');
+  const th = $('#aiThread');
+  const hasTurns = !!(th && th.classList.contains('has-turns'));
+  if (newBtn) newBtn.hidden = !(n || hasTurns);
+}
+function aiHistRender() {
+  const list = $('#aiHistList');
+  if (!list) return;
+  if (!AI_HISTORY.length) {
+    list.innerHTML = '<div class="ai-hist-empty">还没有对话记录，问一句就会自动存下来</div>';
+    return;
+  }
+  list.innerHTML = AI_HISTORY.map((c) => `<div class="ai-hist-item${c.id === AI_CID ? ' on' : ''}" data-ai-cid="${esc(c.id)}" role="button" tabindex="0">
+    <div class="ai-hist-txt"><b>${esc(c.title || '未命名对话')}</b><em>${Number(c.turns) || 0} 轮 · ${esc(aiFmtWhen(c.updatedAt))}</em></div>
+    <button type="button" class="ai-hist-del" data-ai-del="${esc(c.id)}" title="删除这条对话记录" aria-label="删除这条对话记录">✕</button>
+  </div>`).join('');
+  list.querySelectorAll('.ai-hist-item').forEach((el) => {
+    const open = () => aiOpenConv(el.dataset.aiCid || '');
+    el.onclick = (ev) => { if (ev.target && ev.target.closest && ev.target.closest('.ai-hist-del')) return; open(); };
+    el.onkeydown = (ev) => { if (ev.target && ev.target.closest && ev.target.closest('.ai-hist-del')) return; if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } };
+  });
+  list.querySelectorAll('.ai-hist-del').forEach((b) => {
+    b.onclick = (ev) => { ev.stopPropagation(); aiDeleteConv(b.dataset.aiDel || ''); };
+  });
+}
+function aiCloseHist() {
+  const box = $('#aiHist'), btn = $('#aiHistBtn');
+  if (box) box.hidden = true;
+  if (btn) { btn.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); }
+}
+function aiToggleHist(force) {
+  const box = $('#aiHist'), btn = $('#aiHistBtn');
+  if (!box || !btn) return;
+  const open = force === undefined ? box.hidden : !!force;
+  box.hidden = !open;
+  btn.classList.toggle('on', open);
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) aiHistRender();
+}
+async function aiLoadHistory(autoRestore) {
+  if (AI_HIST_BUSY) return;
+  AI_HIST_BUSY = true;
+  try {
+    const r = await api('GET', '/api/v3/ai-find/history', undefined, { quiet: true, timeoutMs: 12000 });
+    if (r && r.ok) {
+      AI_HISTORY = Array.isArray(r.items) ? r.items : [];
+      aiHistRender();
+      aiHistCountUpdate();
+      const th = $('#aiThread');
+      const hasTurns = !!(th && th.classList.contains('has-turns'));
+      if (autoRestore && !AI_CID && !hasTurns && AI_HISTORY.length) await aiOpenConv(AI_HISTORY[0].id, { silent: true });
+    }
+  } catch (e) { /* 历史记录加载失败不影响找片 */ }
+  finally { AI_HIST_BUSY = false; }
+}
+function aiResetConversation() {
+  AI_CID = null;
+  const thread = $('#aiThread'), hero = $('#aiHero');
+  if (thread) {
+    thread.querySelectorAll('.ai-turn').forEach((el) => el.remove());
+    thread.classList.remove('has-turns');
+    thread.scrollTop = 0;
+  }
+  if (hero) hero.hidden = false;
+  aiHistCountUpdate();
+  aiHistRender();
+}
+function aiRenderSavedConv(conv) {
+  const thread = $('#aiThread'), hero = $('#aiHero');
+  if (!thread || !conv) return;
+  thread.querySelectorAll('.ai-turn').forEach((el) => el.remove());
+  const turns = Array.isArray(conv.turns) ? conv.turns : [];
+  if (!turns.length) { aiResetConversation(); return; }
+  AI_CID = conv.id;
+  if (hero) hero.hidden = true;
+  thread.classList.add('has-turns');
+  turns.forEach((t) => {
+    const userEl = document.createElement('div');
+    userEl.className = 'ai-turn user';
+    const bubble = document.createElement('div');
+    bubble.className = 'ai-bubble';
+    bubble.textContent = String(t.q || '');
+    userEl.appendChild(bubble);
+    thread.appendChild(userEl);
+    const botEl = document.createElement('div');
+    botEl.className = 'ai-turn bot';
+    botEl.innerHTML = '<div class="ai-avatar" aria-hidden="true">✦</div><div class="ai-bot"><div class="ai-result"></div></div>';
+    aiPaintResult(botEl, t.result || { ok: false, msg: '这条回答没有保存成功' });
+    thread.appendChild(botEl);
+  });
+  aiBindTurn(thread);
+  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; aiHistCountUpdate(); });
+}
+async function aiOpenConv(cid, opts) {
+  const id = String(cid || '').trim();
+  if (!id) return;
+  if (AI_ABORT || AI_CUR) aiStopCurrent('已切换到另一条对话。');
+  try {
+    const r = await api('GET', '/api/v3/ai-find/history?cid=' + encodeURIComponent(id), undefined, { quiet: true, timeoutMs: 12000 });
+    if (!r || !r.ok || !r.conversation) throw new Error((r && r.msg) || '读取对话记录失败');
+    aiRenderSavedConv(r.conversation);
+    aiCloseHist();
+    aiHistRender();
+    if (typeof syncAiViewport === 'function') requestAnimationFrame(syncAiViewport);
+  } catch (e) {
+    if (!opts || !opts.silent) toast((e && e.message) || '读取对话记录失败');
+  }
+}
+async function aiDeleteConv(cid) {
+  const id = String(cid || '').trim();
+  if (!id) return;
+  try {
+    const r = await api('POST', '/api/v3/ai-find/history/delete', { cid: id }, { quiet: true, noRetry: true, timeoutMs: 10000 });
+    if (!r || !r.ok) throw new Error((r && r.msg) || '删除失败');
+    AI_HISTORY = AI_HISTORY.filter((x) => x.id !== id);
+    if (AI_CID === id) aiResetConversation();
+    aiHistRender();
+    aiHistCountUpdate();
+    toast('已删除这条对话记录');
+  } catch (e) { toast((e && e.message) || '删除对话记录失败'); }
+}
+function aiNowPlay(btn) {
+  const title = String((btn && btn.dataset && btn.dataset.aiNow) || '').trim();
+  if (!title) return;
+  if (typeof quickPlay !== 'function') { toast('播放器还没准备好，刷新页面再试'); return; }
+  // 复用找片页的「入库并播」：自动找种、入库、下完自动起播；没有完全同名时会先弹确认
+  quickPlay({ q: title, title, noIso: true }, btn);
+}
 function aiItemRow(x) {
   const name = String(x.name || x.title || '影片');
   const meta = aiMetaOf(x);
@@ -8252,14 +8476,28 @@ function aiItemRow(x) {
 }
 function aiPickRow(w) {
   const title = String(w.title || '');
+  const ch = title.trim().slice(0, 1) || '影';
   const meta = [w.year ? w.year + ' 年' : '', w.rating ? '豆瓣 ' + w.rating : '', w.type === 'tv' ? '电视剧' : (w.type === 'movie' ? '电影' : '')].filter(Boolean).join(' · ');
+  const cover = w.cover
+    ? `<img src="/api/poster?u=${encodeURIComponent(w.cover)}" data-ph="${esc(ch)}" loading="lazy" alt="">`
+    : `<div class="rph">${esc(ch)}</div>`;
   return `<div class="ai-pick">
-    <span class="ai-pick-main"><b>${esc(title)}</b><em>${meta ? esc(meta) + ' · ' : ''}库里没有</em></span>
-    <button type="button" class="ai-pick-want" data-ai-want="${esc(title)}">＋ 想看</button>
+    <div class="ai-pick-info">
+      <span class="ai-pick-poster">${cover}</span>
+      <span class="ai-pick-main"><b>${esc(title)}</b><em>${meta ? esc(meta) + ' · ' : ''}库里没有</em></span>
+    </div>
+    <div class="ai-pick-acts">
+      <button type="button" class="ai-pick-want" data-ai-want="${esc(title)}">＋ 加入想看</button>
+      <button type="button" class="ai-pick-now" data-ai-now="${esc(title)}" title="立即找片入库并开始播放">⚡ 立即入库观看</button>
+    </div>
   </div>`;
 }
 function aiActionHtml(a) {
   if (!a || typeof a !== 'object') return '';
+  if (a.type === 'now') {
+    const title = String(a.title || '');
+    return `<button type="button" class="ai-act primary" data-ai-now="${esc(title)}">⚡ ${esc(a.label || '立即入库观看')}</button>`;
+  }
   if (a.type === 'want') {
     const title = String(a.title || '');
     return `<button type="button" class="ai-act" data-ai-want="${esc(title)}">＋ ${esc(a.label || '加入想看')}</button>`;
@@ -8288,7 +8526,7 @@ function aiMissHtml(m) {
       <div class="ai-miss-main">
         <b>${esc(title)}</b>
         ${meta ? `<span>${esc(meta)}</span>` : ''}
-        <p>片库里暂时没有能直接播放的片源，点下面「加入想看」，每日推荐会继续帮你盯着找，入库后就能直接看。</p>
+        <p>片库里暂时没有能直接播放的片源，点下面「立即入库观看」马上找片入库播放，或点「加入想看」让每日推荐继续帮你盯着找。</p>
       </div>
     </div>
   </div>`;
@@ -8335,7 +8573,8 @@ function aiBindTurn(turnEl) {
   });
   turnEl.querySelectorAll('[data-ai-ask]').forEach((b) => { b.onclick = () => aiAsk(b.dataset.aiAsk || ''); });
   turnEl.querySelectorAll('[data-ai-want]').forEach((b) => { b.onclick = () => aiAddWant(b); });
-  turnEl.querySelectorAll('.ai-miss-poster img').forEach((img) => {
+  turnEl.querySelectorAll('[data-ai-now]').forEach((b) => { b.onclick = () => aiNowPlay(b); });
+  turnEl.querySelectorAll('.ai-miss-poster img, .ai-pick-poster img').forEach((img) => {
     img.onerror = () => {
       const box = img.parentNode;
       if (box) box.innerHTML = '<div class="rph">' + esc(img.dataset.ph || '影') + '</div>';
@@ -8382,8 +8621,14 @@ function aiPaintResult(turnEl, d) {
     const picks = Array.isArray(d.shortlist) ? d.shortlist : [];
     if (picks.length) {
       const ptype = (d.intent && d.intent.form === 'movie') ? '电影' : ((d.intent && d.intent.form === 'tv') ? '电视剧' : '作品');
+      const isSeries = d.kind === 'series' && d.series;
       const who = (d.person && d.person.name) ? d.person.name : '';
-      parts.push(`<div class="ai-sec"><div class="ai-sec-h">${esc(who)}口碑靠前的${ptype} <span>库里没有，可加想看</span></div><div class="ai-picks">${picks.map(aiPickRow).join('')}</div></div>`);
+      const total = isSeries && Array.isArray(d.series.titles) ? d.series.titles.length : 0;
+      const head = isSeries ? `“${d.series.name}”系列${ptype}` : `${who}口碑靠前的${ptype}`;
+      const sub = isSeries
+        ? (total ? `系列共 ${total} 部，` : '') + '可立即入库观看或加想看'
+        : '库里没有，可立即入库观看或加想看';
+      parts.push(`<div class="ai-sec"><div class="ai-sec-h">${esc(head)} <span>${esc(sub)}</span></div><div class="ai-picks">${picks.map(aiPickRow).join('')}</div></div>`);
     }
     if (d.miss) parts.push(aiMissHtml(d.miss));
     const acts = Array.isArray(d.actions) ? d.actions.map(aiActionHtml).filter(Boolean) : [];
@@ -8480,6 +8725,9 @@ async function aiAsk(rawQ) {
   thread.appendChild(botEl);
   const newBtn = $('#aiNew');
   if (newBtn) newBtn.hidden = false;
+  aiHistCountUpdate();
+  const turnId = 't_' + Date.now().toString(36) + '_' + (++AI_TURN_SEQ);
+  const reqBody = { q, cid: AI_CID || '', turnId };
   AI_CUR = { seq, turn: botEl, q };
   aiSetStatus('正在帮你找…');
   thread.scrollTop = thread.scrollHeight;
@@ -8493,7 +8741,7 @@ async function aiAsk(rawQ) {
   try {
     const headers = { 'Content-Type': 'application/json' };
     if (hubToken()) headers['x-hub-token'] = hubToken();
-    let res = await fetch('/api/v3/ai-find/stream', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ q }), signal: ctrl.signal });
+    let res = await fetch('/api/v3/ai-find/stream', { method: 'POST', credentials: 'include', headers, body: JSON.stringify(reqBody), signal: ctrl.signal });
     if (seq !== AI_SEQ) return;
     if (res.status === 401) { goLogin(); return; }
     const ct = String(res.headers.get('content-type') || '');
@@ -8538,16 +8786,19 @@ async function aiAsk(rawQ) {
     }
     if (!result && seq === AI_SEQ) {
       // 流式通道不可用（老版本/代理吞流）时，退回普通接口拿同一份结果
-      const d = await api('POST', '/api/v3/ai-find', { q }, { timeoutMs: 50000, noRetry: true, quiet: true });
+      const d = await api('POST', '/api/v3/ai-find', reqBody, { timeoutMs: 50000, noRetry: true, quiet: true });
       if (!d || d.ok === false) throw new Error((d && d.msg) || 'AI 找片暂时不可用');
       result = d;
     }
     if (seq !== AI_SEQ) return;
     if (!result) throw new Error('这轮没拿到结果，稍后再试一次');
+    if (result.conversationId) AI_CID = result.conversationId;
     const near = aiNearBottom(thread);
     aiPaintResult(botEl, result);
     // 结果出来后停在回复开头，先让用户看到「片库里哪部能直接播」，不要一上来滚到最底下的想看清单
     if (near) thread.scrollTop = Math.max(0, botEl.offsetTop - 8);
+    aiHistCountUpdate();
+    aiLoadHistory(false);
   } catch (e) {
     if (seq !== AI_SEQ) return;
     const aborted = !!(ctrl.signal && ctrl.signal.aborted);
@@ -8577,16 +8828,24 @@ async function aiAsk(rawQ) {
   if (stopBtn) stopBtn.onclick = () => aiStopCurrent('已停止这轮查找，可以换个说法再问。');
   if (newBtn) newBtn.onclick = () => {
     if (AI_ABORT || AI_CUR) aiStopCurrent('已开始新对话。');
-    const thread = $('#aiThread'), hero = $('#aiHero');
-    if (thread) {
-      thread.querySelectorAll('.ai-turn').forEach((el) => el.remove());
-      thread.classList.remove('has-turns');
-      thread.scrollTop = 0;
-    }
-    if (hero) hero.hidden = false;
-    newBtn.hidden = true;
+    aiCloseHist();
+    aiResetConversation();
     if (qEl) qEl.focus();
   };
+  const histBtn = $('#aiHistBtn'), histClose = $('#aiHistClose');
+  if (histBtn) histBtn.onclick = (e) => { e.stopPropagation(); aiToggleHist(); };
+  if (histClose) histClose.onclick = () => aiCloseHist();
+  document.addEventListener('click', (e) => {
+    const box = $('#aiHist');
+    if (!box || box.hidden) return;
+    if (box.contains(e.target) || (histBtn && histBtn.contains(e.target))) return;
+    aiCloseHist();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { const box = $('#aiHist'); if (box && !box.hidden) aiCloseHist(); }
+  });
+  // 进页面就把当前账号的历史对话拉回来；有记录默认续上最近一条，没有就停在空白引导页
+  aiLoadHistory(true);
   window.addEventListener('resize', () => { if (document.body.dataset.ft === 'ai') syncAiViewport(); });
   window.addEventListener('orientationchange', () => setTimeout(syncAiViewport, 120));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (document.body.dataset.ft === 'ai') syncAiViewport(); });
@@ -9211,7 +9470,7 @@ async function loadStatus() {
       s = await api('GET', '/api/status');
     }
     if (s.n115 && s.n115.needVerify) {
-      bar.innerHTML = '<span class="pill" style="color:var(--danger);border-color:var(--danger)">⚠ 115 账号异常 · 请到手机 115 App 验证激活后重试</span>';
+      bar.innerHTML = '<span class="stmsg"><span class="st-ic" aria-hidden="true">!</span><span class="st-tx"><b>115 账号异常</b><span>请到手机 115 App 验证激活后重试</span></span></span>';
       bar.classList.add('has-alert');
       if ($('#acc115')) $('#acc115').innerHTML = '<span style="color:var(--danger)">账号异常，需手机App验证</span>';
       if (mine) mine.textContent = '115 账号异常，请在手机 115 App 验证激活';
@@ -9219,7 +9478,7 @@ async function loadStatus() {
       return;
     }
     if (s.n115 && s.n115.ok === false) {
-      bar.innerHTML = `<button class="pill" style="color:var(--danger);border-color:var(--danger);cursor:pointer" id="qrOpen">⚠ 115 登录已失效 · 点这里扫码重新登录</button>`;
+      bar.innerHTML = '<button type="button" class="stmsg" id="qrOpen"><span class="st-ic" aria-hidden="true">!</span><span class="st-tx"><b>115 登录已失效</b><span>扫码重新登录即可恢复</span></span><span class="st-go">扫码登录</span></button>';
       bar.classList.add('has-alert');
       $('#qrOpen').onclick = openQrLogin;
       if ($('#acc115')) $('#acc115').innerHTML = '<span style="color:var(--danger)">已掉线</span>';
@@ -9234,7 +9493,7 @@ async function loadStatus() {
     // 空间与额度改成两条进度条，不再堆一行行文字（paintMeSpace 负责画）
     paintMeSpace(s);
   } catch (e) {
-    bar.innerHTML = `<span class="pill" style="color:var(--danger)">连不上本地服务，请确认「115 影视库助手」还在运行</span>`;
+    bar.innerHTML = '<span class="stmsg"><span class="st-ic" aria-hidden="true">!</span><span class="st-tx">连不上本地服务，请确认「115 影视库助手」还在运行</span></span>';
     bar.classList.add('has-alert');
     if (mine) mine.innerHTML = '<div class="sp-empty">暂时读不到空间</div>';
     paintD115(undefined);

@@ -20,7 +20,7 @@
     if (n >= 2) return;
     try { sessionStorage.setItem(KEY, String(n + 1)); } catch (e) {}
     var st = document.getElementById('status');
-    if (st) { st.innerHTML = '<span class="pill">页面没加载完整，正在自动重试…</span>'; st.classList.add('has-alert'); }
+    if (st) { st.innerHTML = '<span class="stmsg"><span class="st-ic" aria-hidden="true">!</span><span class="st-tx">页面没加载完整，正在自动重试…</span></span>'; st.classList.add('has-alert'); }
     setTimeout(function () { location.reload(); }, 400);
   }
   window.addEventListener('load', function () { setTimeout(check, 1200); });
@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261225l">
+  <link rel="stylesheet" href="/css/app.css?v=20261225r">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -115,11 +115,11 @@
   <div class="notif-mask" id="tsMask"></div>
   <div class="notif-mask" id="notifMask"></div>
 
-  <!-- 页面级临时状态：放在顶部、不压卡片；播放器内的提示仍走 #toast -->
+  <!-- 瞬时操作提示：桌面右下、手机底部居中浮层，不占页面版面；播放器内提示仍走 #toast -->
   <div class="apptoast" id="appToast" role="status" aria-live="polite" aria-atomic="true">
-    <span class="ai" aria-hidden="true">i</span>
-    <span class="at"></span>
-    <button class="ax" type="button" aria-label="关闭提示">✕</button>
+    <span class="ai" aria-hidden="true"></span>
+    <span class="ab"><b class="att"></b><span class="at"></span></span>
+    <button class="ax" type="button" aria-label="关闭提示"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <i class="ap" aria-hidden="true"></i>
   </div>
 
@@ -157,16 +157,27 @@
         <span class="ai-mark" aria-hidden="true">✦</span>
         <div class="ai-head-txt">
           <h2>AI 找片</h2>
-          <p>说一句想看什么，我先从片库找；能播的直接点开，库里没有的加入想看，每日推荐自动找。</p>
+          <p>说一句想看什么：库里有的直接点开，没有的可立即入库观看或加入想看；对话记录按账号单独保存。</p>
         </div>
       </div>
-      <button type="button" class="ai-new" id="aiNew" hidden>＋ 新对话</button>
+      <div class="ai-head-acts">
+        <button type="button" class="ai-histbtn" id="aiHistBtn" aria-expanded="false" aria-controls="aiHist"><span>历史</span><b id="aiHistCount" hidden>0</b></button>
+        <button type="button" class="ai-new" id="aiNew" hidden>＋ 新对话</button>
+      </div>
+    </div>
+    <div class="ai-hist" id="aiHist" hidden>
+      <div class="ai-hist-head">
+        <b>对话记录</b>
+        <span class="ai-hist-tip">仅当前账号可见</span>
+        <button type="button" class="ai-hist-x" id="aiHistClose" aria-label="关闭对话记录">✕</button>
+      </div>
+      <div class="ai-hist-list" id="aiHistList"></div>
     </div>
     <div class="ai-thread" id="aiThread" aria-live="polite">
       <div class="ai-hero" id="aiHero">
         <div class="ai-hero-ic" aria-hidden="true">✦</div>
         <div class="ai-hero-title">今天想看点什么？</div>
-        <div class="ai-hero-sub">直接说片名、演员或角色线索，我先翻你家片库；有的直接播，没有的加入想看，让每日推荐接着找。</div>
+        <div class="ai-hero-sub">直接说片名、演员或角色线索，比如“燕双鹰的电视剧”；库里有的直接播，没有的可立即入库观看，或加入想看让每日推荐接着找。</div>
       </div>
     </div>
     <form class="ai-composer" id="aiForm" autocomplete="off">
@@ -177,7 +188,7 @@
       <button type="submit" class="ai-send" id="aiGo"><span>帮我去找</span><kbd>Enter</kbd></button>
     </form>
     <div class="ai-foot">
-      <span class="ai-foot-tip">只找片库里能直接播的片：本库 → 豆瓣认片；库里没有会帮你加入想看，由每日推荐接着找</span>
+      <span class="ai-foot-tip">对话记录只存当前账号；本库 + 公开资料认片，查不到不会硬推；没入库的可立即入库观看或加入想看</span>
       <span class="ai-status" id="aiStatus" role="status"></span>
       <button type="button" class="ai-stop" id="aiStop" hidden>停止</button>
     </div>
@@ -1419,7 +1430,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=cbb0ffdfa4ba" defer></script>
+  <script src="/js/app.build.js?v=599f8a23e7d5" defer></script>
 </body>
 </html>
 

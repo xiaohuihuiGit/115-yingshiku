@@ -20,6 +20,7 @@ const store = require('./lib/store');
 const JF = require('./lib/json-safe');
 const site = require('./lib/site');
 const favs = require('./lib/favs');
+try { favs.migrate(); } catch (e) { console.log('[收藏] 旧数据迁移失败，稍后按旧格式兼容读取：' + e.message); }
 const ST = require('./lib/stats');
 const P = require('./lib/pack');
 const MAINT = require('./lib/maint-lock');
@@ -27,6 +28,8 @@ const OB = require('./lib/submit-outbox');
 const subLib = require('./lib/sub');
 const HOT = require('./lib/hot');
 const DAY = require('./lib/daily');
+const QCLEAN = require('./lib/queue-cleanup');
+const QHOLD = require('./lib/queue-hold');
 const DAILY_PICK = require('./lib/daily-pick');
 const DALPLAN = require('./lib/daily-balance');
 const DUP = require('./lib/dup');
@@ -415,6 +418,7 @@ async function settleByLibrary(rec, why) {
     id: rec.id,
     state: 'done',
     percent: 100,
+    waitNote: '',
     finalName: hit.name,
     dir: hit.dir || '',
     fid: hit.id,
@@ -1066,12 +1070,23 @@ async function cloudCid() {
   if (CACHE.cloudCid && CACHE.cloudAt && Date.now() - CACHE.cloudAt < 10 * 60 * 1000) return String(CACHE.cloudCid);
   if (cloudCidBusy) return cloudCidBusy;
   cloudCidBusy = (async () => {
-    if (CACHE.cloudCid) {
+    const known = CACHE.cloudCid ? String(CACHE.cloudCid) : '';
+    if (known) {
       try {
-        await N.listAll(String(CACHE.cloudCid), { retry: 0, gap: 0 });
+        await N.listAll(known, { retry: 0, gap: 0 });
         CACHE.cloudAt = Date.now();
-        return String(CACHE.cloudCid);
-      } catch (e) { CACHE.cloudCid = null; }
+        return known;
+      } catch (e) {
+        // 115 限流冷却时保留上次确认过的云下载目录 id：
+        // 以前这里直接清空 CACHE.cloudCid 再去撞根目录，结果整个限流窗口里
+        // autoSettle 拿不到 cloudId 就直接返回，已下完的任务一直停在「排队中」。
+        if (QHOLD.isRateHold(e && e.message)) {
+          CACHE.cloudCid = known;
+          CACHE.cloudAt = Date.now() - 9 * 60 * 1000; // 1 分钟后再校验，别每轮都撞 115
+          return known;
+        }
+        CACHE.cloudCid = null;
+      }
     }
     const root = await N.listAll(0);
     const hit = root.find((x) => !x.fid && x.n === '云下载');
@@ -1333,6 +1348,7 @@ async function settle(rec, ctx) {
     moved: r.moved,
     percent: 100,
     state: r.moved ? 'done' : 'move_failed',
+    waitNote: '',
     settledAt: Date.now(),
   });
   // 自动任务进来的，记台账 —— 第二天要按这份清单清理
@@ -1445,12 +1461,13 @@ async function allOfflineTasks(maxPages = 10) {
   return out;
 }
 
-// 失败记录不常驻：老文案统一换成新说法，超过 24 小时自动从队列收走
-// （只清这条记录，115 里的离线任务和已经下到网盘的文件都不动）
-function sweepFailed() {
+// 失败记录不常驻：老文案统一换成新说法，超过 24 小时自动从队列收走。
+// 下载失败（dl_failed）必须先把 115 离线任务和云下载半成品清理干净；
+// 清不掉就保留记录、过 5 分钟再试，不能把记录删了却把文件夹留在云下载里。
+async function sweepFailed() {
   const FAIL = ['dl_failed', 'settle_failed', 'move_failed'];
   const nowT = Date.now();
-  let fixed = 0, removed = 0;
+  let fixed = 0, removed = 0, cleaned = 0, cleanFailed = 0;
   for (const rec of store.all()) {
     if (!FAIL.includes(rec.state)) continue;
     // 115 忙/限流导致的归档失败不是真的没文件：到点自动转回「归档中」重试。
@@ -1460,7 +1477,7 @@ function sweepFailed() {
         Number(rec.settleRetryCount || 0) < 6 &&
         Number(rec.settleRetryAt || 0) <= nowT) {
       try {
-        store.upsert({ id: rec.id, state: 'settling', percent: 100, settlingAt: nowT, settleError: '' });
+        store.upsert({ id: rec.id, state: 'settling', percent: 100, settlingAt: nowT, settleError: '', waitNote: '' });
         console.log('[归档重试]', rec.title || rec.pText || rec.id, '到点自动重试');
       } catch (e) { /* 忽略 */ }
       continue;
@@ -1472,6 +1489,35 @@ function sweepFailed() {
         : '115 显示下载成功，但云下载里一直找不到文件（可能已被 115 删除或已手动移走）。可点「重试归档」再试一次';
       try { store.upsert({ id: rec.id, settleError: txt }); fixed++; } catch (e) { /* 忽略 */ }
     }
+    if (rec.state === 'dl_failed') {
+      if (QCLEAN.needsFailedClean(rec, nowT)) {
+        let clean;
+        try { clean = await cleanQueueCloud(rec, { allowMissing: true }); }
+        catch (e) {
+          clean = { ok: false, taskDeleted: null, filesDeleted: 0, purged: 0, msg: e.message || String(e) };
+        }
+        const state = {
+          ok: !!clean.ok,
+          at: Date.now(),
+          filesDeleted: Number(clean.filesDeleted) || 0,
+          purged: Number(clean.purged) || 0,
+          taskDeleted: clean.taskDeleted,
+          msg: clean.msg || '',
+        };
+        try { store.upsert({ id: rec.id, cloudClean: state }); } catch (e) { /* 忽略 */ }
+        rec.cloudClean = state;
+        if (state.ok) {
+          cleaned++;
+          console.log('[失败清理]', rec.title || rec.pText || rec.id, '云下载残留已清理');
+        } else {
+          cleanFailed++;
+          console.log('[失败清理]', rec.title || rec.pText || rec.id, '没清干净，稍后重试：' + (state.msg || '未知原因'));
+        }
+        await N.sleep(250);
+      }
+      // 残留还没清掉之前先不删记录，留着它下一轮继续重试，避免变成没人管的孤儿文件夹。
+      if (!QCLEAN.cleanResolved(rec)) continue;
+    }
     const at = Number(rec.failedAt || rec.settledAt || rec.updatedAt || rec.addedAt || 0);
     if (at && nowT - at > 24 * 3600 * 1000) {
       try { store.remove(rec.id); removed++; } catch (e) { /* 忽略 */ }
@@ -1479,7 +1525,7 @@ function sweepFailed() {
   }
   if (fixed) console.log('[队列] 失败文案已更新', fixed, '条');
   if (removed) console.log('[队列] 超过 24 小时的失败记录已自动收走', removed, '条');
-  return { fixed, removed };
+  return { fixed, removed, cleaned, cleanFailed };
 }
 
 // 已经标成「入库失败」、但库里其实有这一包了的记录：自动纠回来。
@@ -1493,7 +1539,7 @@ function healSettleFailed() {
     const hit = matchInLibrary(rec);
     if (!hit) continue;
     store.upsert({
-      id: rec.id, state: 'done', percent: 100, finalName: hit.name, dir: hit.dir || '',
+      id: rec.id, state: 'done', percent: 100, waitNote: '', finalName: hit.name, dir: hit.dir || '',
       fid: hit.id, settleError: '', note: '库里已有，自动认定入库',
     });
     console.log('[台账] 自动纠正入库状态：', rec.title, '→', hit.name);
@@ -1652,7 +1698,10 @@ async function findQueueAlt(rec, allowSearch) {
   return altOf(list[0]);
 }
 
-async function cleanQueueCloud(rec) {
+async function cleanQueueCloud(rec, opts = {}) {
+  // allowMissing：下载最终失败后的收尾清理，云下载里本来就没有落地文件也算干净；
+  // 自动换源仍要求必须定位并清掉旧文件，不能把「没找到」当成功放过去。
+  const allowMissing = !!opts.allowMissing;
   const cloud = await cloudCid().catch(() => null);
   const out = { ok: true, taskDeleted: null, filesDeleted: 0, purged: 0, targets: [], msg: '' };
   if (!cloud) {
@@ -1689,7 +1738,7 @@ async function cleanQueueCloud(rec) {
   const hadProgress = Number(rec.percent) > 0 || Number(task && task.percent) > 0;
 
   // 已经下过进度、任务也已经不在了，说明之前任务被取消但没定位到文件；宁可停下来。
-  if (hadProgress && !targets.length && !task) {
+  if (hadProgress && !targets.length && !task && !allowMissing) {
     out.ok = false;
     out.msg = '云下载里没定位到半成品文件，先别换源';
     return out;
@@ -1730,15 +1779,19 @@ async function cleanQueueCloud(rec) {
         }
       } catch (e) { /* 留在 115 回收站，不吞掉主流程 */ }
     }
-  } else if (hadProgress && out.taskDeleted !== true) {
+  } else if (hadProgress && out.taskDeleted !== true && !allowMissing) {
     out.ok = false;
     out.msg = '云下载里没定位到半成品文件，先别换源';
   } else {
     // 0% 时云下载里可能还没落文件夹，取消任务本身就是干净的；
     // 有进度但任务已取消、列表里也没有可见落盘文件，同样按“只取消任务”处理。
-    out.msg = '云下载里还没有这条落地文件，只取消任务';
+    out.msg = allowMissing ? '云下载里没有残留文件' : '云下载里还没有这条落地文件，只取消任务';
   }
 
+  if (out.ok && task && rec.hash && out.taskDeleted !== true) {
+    out.ok = false;
+    out.msg = '115 离线任务没取消掉，稍后重试';
+  }
   if (!out.filesDeleted && out.ok && out.targets.length) {
     out.ok = false;
     out.msg = '找到了云下载文件，但 115 没有移走它';
@@ -1818,17 +1871,27 @@ async function switchQueueSource(id, opts = {}) {
       return { ok: false, msg };
     }
 
-    const clean = await cleanQueueCloud(rec);
+    const alreadyClean = !!(rec.cloudClean && rec.cloudClean.ok);
+    const clean = alreadyClean
+      ? { ok: true, taskDeleted: null, filesDeleted: 0, purged: 0, targets: [], msg: '旧云下载文件之前已清理' }
+      : await cleanQueueCloud(rec);
     if (!clean.ok) {
       store.upsert({ id: rec.id, switchError: clean.msg || '旧文件没删干净，未换源' });
       return { ok: false, msg: clean.msg || '旧文件没删干净，未换源', cleaned: clean };
     }
+    const cleanState = {
+      ok: true, at: Date.now(),
+      filesDeleted: Number(clean.filesDeleted) || 0,
+      purged: Number(clean.purged) || 0,
+      taskDeleted: clean.taskDeleted,
+      msg: clean.msg || '',
+    };
 
     // 清理后再读一次真实空间：清理可能失败、也可能刚被别的任务占走。
     const sp2 = await N.space().catch(() => null);
     if (!sp2 || !sp2.remain || (Number(sp2.remain) - newSize) < reserve) {
       const msg = '旧文件已清理，但当前剩余空间不够新种子，已暂停';
-      store.upsert({ id: rec.id, state: 'dl_failed', failedAt: Date.now(), switchError: msg, plannedReleased: !!rec.auto });
+      store.upsert({ id: rec.id, state: 'dl_failed', failedAt: Date.now(), switchError: msg, plannedReleased: !!rec.auto, cloudClean: cleanState });
       return { ok: false, msg, cleaned: clean };
     }
 
@@ -1844,7 +1907,7 @@ async function switchQueueSource(id, opts = {}) {
       store.upsert({
         id: rec.id, state: 'dl_failed', failedAt: Date.now(),
         settleError: '换源失败：' + (g.msg || '115 不收这个种子') + '；旧文件已清理',
-        switchError: g.msg || '', plannedReleased: !!rec.auto,
+        switchError: g.msg || '', plannedReleased: !!rec.auto, cloudClean: cleanState,
       });
       return { ok: false, msg: '旧文件已清理，但新种子提交失败：' + (g.msg || '115 不收这个种子'), cleaned: clean };
     }
@@ -1876,6 +1939,7 @@ async function switchQueueSource(id, opts = {}) {
       switchFrom: rec.title || '',
       switchNote: (opts.auto ? (opts.reason || '卡住') + '，已自动换源' : '已手动换源') + (alt.title ? ' → ' + alt.title : ''),
       autoSwitchCount: Number(rec.autoSwitchCount || 0) + (opts.auto ? 1 : 0),
+      cloudClean: null,
 
       switchLog: [...(rec.switchLog || []), {
         at: Date.now(), from: rec.title || '', to: alt.title || '',
@@ -1903,24 +1967,53 @@ async function switchQueueSource(id, opts = {}) {
 }
 
 async function autoSettleOnce() {
-  try { sweepFailed(); } catch (e) { /* 忽略 */ }
+  try { await sweepFailed(); } catch (e) { /* 忽略 */ }
   try { healSettleFailed(); } catch (e) { /* 忽略 */ }
   try { await cleanDoneDuplicates(); } catch (e) { /* 忽略 */ }
   const pend = store.all().filter((x) => x.state === 'pending' || x.state === 'downloading' || x.state === 'settling');
   if (!pend.length) return;
 
-  let tasks;
-  try { tasks = await allOfflineTasks(); } catch (e) { return; }
+  const markWait = (rec, note) => {
+    if (!note || rec.waitNote === note) return false;
+    try { store.upsert({ id: rec.id, waitNote: note }); } catch (e) { /* 忽略 */ }
+    rec.waitNote = note;
+    return true;
+  };
+
+  let tasks = [];
+  let taskErr = '';
+  try { tasks = await allOfflineTasks(); } catch (e) { taskErr = (e && e.message) || String(e); }
+  if (taskErr) {
+    // 离线任务接口被限流时拿不到状态，但别 silently return 让卡片一直显示「排队中还没开始」；
+    // 挂一句稳定的等待提示，接口恢复后下一轮自动清掉。
+    const rate = QHOLD.isRateHold(taskErr);
+    for (const rec of pend) {
+      const note = rate
+        ? (rec.state === 'settling' ? '115 接口限流中，恢复后自动归档' : '115 接口限流中，稍后自动同步')
+        : '115 离线任务暂时读不到，稍后自动重试';
+      if (markWait(rec, note) && rate) console.log('[等待同步]', rec.title || rec.pText || rec.id, taskErr);
+    }
+    return;
+  }
   const byHash = {};
   tasks.forEach((t) => { byHash[String(t.hash || '').toLowerCase()] = t; });
 
   const WAIT_MAX = 45;                    // 约 45 分钟还没落地就不再无限等
   const cloud = await cloudCid().catch(() => null);
-  if (!cloud) return;
   let ph = null;
-  try { ph = await playhouse(); } catch (e) { ph = null; }
+  let phLoaded = false;
+  const getPh = async () => {
+    if (phLoaded) return ph;
+    phLoaded = true;
+    try { ph = await playhouse(); } catch (e) { ph = null; }
+    return ph;
+  };
   let rows = null;                        // 每轮只列一次云下载目录，搬过文件后再刷新
-  const rowsOf = async () => { if (!rows) rows = await N.listAll(cloud); return rows; };
+  const rowsOf = async () => {
+    if (!cloud) throw new Error('未找到「云下载」目录');
+    if (!rows) rows = await N.listAll(cloud);
+    return rows;
+  };
 
   for (const rec of pend) {
     const ageH = (Date.now() - (Number(rec.addedAt) || Date.now())) / 3600000;
@@ -1950,15 +2043,26 @@ async function autoSettleOnce() {
     // 任务又出现了（比如刚提交还没登记）：把「连续缺失」计数清掉
     if (t && Number(rec.missCount)) { try { store.upsert({ id: rec.id, missCount: 0 }); } catch (e) { /* 忽略 */ } }
 
-    // 1) 115 明确报失败：有备选就先换源；没有备选才标失败
+    // 1) 115 明确报失败：有备选就先换源；换不了才标失败，并立刻清掉这次失败留下的云下载半成品
     if (tFailed) {
       if (Number(rec.autoSwitchCount || 0) < AUTO_SWITCH_MAX) {
         const sw = await switchQueueSource(rec.id, { auto: true, reason: '115 任务失败' });
         if (sw.ok) { console.log('[自动换源]', rec.title, '失败任务已换'); continue; }
       }
       const p = Number(t.percent) || 0;
-      store.upsert({ id: rec.id, state: 'dl_failed', percent: p, failedAt: Date.now(), settleError: '115 下载失败（' + (t.statusText || '任务已中止') + '）：多是资源被屏蔽或种子失效，换个版本再下', plannedReleased: !!rec.auto, plannedReleasedAt: Date.now() });
-      console.log('[下载失败]', rec.title, t.statusText || '');
+      store.upsert({ id: rec.id, state: 'dl_failed', percent: p, failedAt: Date.now(), waitNote: '', settleError: '115 下载失败（' + (t.statusText || '任务已中止') + '）：多是资源被屏蔽或种子失效，换个版本再下', plannedReleased: !!rec.auto, plannedReleasedAt: Date.now() });
+      let clean;
+      try { clean = await cleanQueueCloud(rec, { allowMissing: true }); }
+      catch (e) { clean = { ok: false, taskDeleted: null, filesDeleted: 0, purged: 0, msg: e.message || String(e) }; }
+      const cleanState = {
+        ok: !!clean.ok, at: Date.now(),
+        filesDeleted: Number(clean.filesDeleted) || 0,
+        purged: Number(clean.purged) || 0,
+        taskDeleted: clean.taskDeleted,
+        msg: clean.msg || '',
+      };
+      try { store.upsert({ id: rec.id, cloudClean: cleanState }); } catch (e) { /* 忽略 */ }
+      console.log('[下载失败]', rec.title, t.statusText || '', cleanState.ok ? '| 云下载残留已清理' : '| 云下载残留待重试：' + (cleanState.msg || ''));
       continue;
     }
 
@@ -1984,7 +2088,7 @@ async function autoSettleOnce() {
       store.upsert({
         id: rec.id, state: 'downloading', percent: t.percent,
         rate: t.rate, leftTime: t.leftTime, taskAt: nowT,
-        size: Number(t.size) || Number(rec.size) || 0, progressAt,
+        size: Number(t.size) || Number(rec.size) || 0, progressAt, waitNote: '',
       });
       continue;
     }
@@ -1994,14 +2098,45 @@ async function autoSettleOnce() {
     //    这里先把状态切成「归档中」：115 已经下完了，只是我们在改名 / 搬目录，
     //    继续显示「排队中」会让人以为 115 还没开始下（一批 4K 剧集要搬好几分钟）。
     //    注意：115 完成后会很快把离线任务清掉（t=undefined），这时候也要立刻显示归档中。
-    if (rec.state !== 'settling') store.upsert({ id: rec.id, state: 'settling', percent: 100, settlingAt: Date.now(), rate: 0, leftTime: 0 });
+    if (!cloud) {
+      // 云下载目录暂时拿不到（115 限流或还没解析出来）。已确认下完的先标「归档中」并挂等待原因；
+      // 不直接 return，避免整个队列在限流窗口里像卡死一样毫无提示。
+      if (tDone) {
+        if (rec.state !== 'settling') {
+          store.upsert({ id: rec.id, state: 'settling', percent: 100, settlingAt: Date.now(), rate: 0, leftTime: 0 });
+          rec.state = 'settling';
+        }
+        if (markWait(rec, '115 云下载目录暂时读取不到，稍后自动重试')) {
+          console.log('[等待归档]', rec.title || rec.pText || rec.id, '云下载目录暂时读取不到');
+        }
+      } else {
+        markWait(rec, '115 目录接口暂时读取不到，稍后自动同步');
+      }
+      continue;
+    }
+    if (rec.state !== 'settling') store.upsert({ id: rec.id, state: 'settling', percent: 100, settlingAt: Date.now(), rate: 0, leftTime: 0, waitNote: '' });
     try {
       const cur = await rowsOf();
-      await settle(rec, { ph, cloud, rows: cur });
+      const phNow = await getPh();
+      await settle(rec, { ph: phNow, cloud, rows: cur });
       rows = null;                       // 搬过文件，下次重新列，避免拿到已移走的条目
       console.log('[自动入库]', rec.title, '->', (store.all().find((x) => x.id === rec.id) || {}).dir);
     } catch (e) {
       const msg = e.message || '';
+      // 115 限流/冷却不是归档失败：保持「归档中」+ 等待提示，下一轮（冷却结束）自动再试。
+      // 以前这里会把任务打成「入库失败」并等 5 分钟，或者外层拿不到 cloudCid 直接 return，
+      // 用户在 115 App 明明看到下完了，这边还挂着「排队中」。
+      if (QHOLD.isRateHold(msg)) {
+        if (tDone && rec.state !== 'settling') {
+          try { store.upsert({ id: rec.id, state: 'settling', percent: 100, settlingAt: Date.now(), rate: 0, leftTime: 0 }); } catch (e2) { /* 忽略 */ }
+          rec.state = 'settling';
+        }
+        if (markWait(rec, QHOLD.holdNote(msg))) {
+          console.log('[等待归档]', rec.title || rec.pText || rec.id, msg);
+        }
+        await N.sleep(150);
+        continue;
+      }
       // 还在落地 / 排队这类临时问题，保持原状态，下一轮接着来
       if (/落地|排队|还在转存|没找到对应条目|未找到「云下载」/.test(msg)) {
         // 云下载里找不到文件，多半是已经被搬进库（手动整理 / 转存直入）。
@@ -2025,7 +2160,7 @@ async function autoSettleOnce() {
             console.log('[队列] 115 里已删除，同步移除：', rec.title);
             continue;
           }
-          store.upsert({ id: rec.id, missCount: miss });
+          store.upsert({ id: rec.id, missCount: miss, waitNote: '' });
           continue;
         }
 
@@ -2034,10 +2169,10 @@ async function autoSettleOnce() {
         // 6 轮只有一分钟，刚提交还没登记的任务会被误判失败。按 45 轮算约 6 分钟。
         const WAIT_LIMIT = 45;
         if (waited >= WAIT_LIMIT || ageH > 24) {
-          store.upsert({ id: rec.id, state: 'settle_failed', failedAt: Date.now(), settleError: '115 显示下载成功，但云下载里一直找不到文件（可能已被 115 删除或已手动移走）。可点「重试归档」再试一次' });
+          store.upsert({ id: rec.id, state: 'settle_failed', failedAt: Date.now(), waitNote: '', settleError: '115 显示下载成功，但云下载里一直找不到文件（可能已被 115 删除或已手动移走）。可点「重试归档」再试一次' });
           console.log('[入库失败]', rec.title, '等了', waited, '轮都没找到文件');
         } else {
-          store.upsert({ id: rec.id, waitCount: waited });
+          store.upsert({ id: rec.id, waitCount: waited, waitNote: '' });
           if (waited <= 2 || waited % 10 === 0) console.log('[等待入库]', rec.title, msg);
         }
       } else {
@@ -2049,13 +2184,13 @@ async function autoSettleOnce() {
           const retryAt = Date.now() + waitMin * 60 * 1000;
           const waitTxt = waitMin >= 60 ? Math.round(waitMin / 60) + ' 小时' : waitMin + ' 分钟';
           store.upsert({
-            id: rec.id, state: 'settle_failed', failedAt: Date.now(), settleError: msg,
+            id: rec.id, state: 'settle_failed', failedAt: Date.now(), waitNote: '', settleError: msg,
             settleTransient: true, settleRetryCount: retryN + 1, settleRetryAt: retryAt,
           });
           console.log('[归档重试]', rec.title, '115 忙，' + waitTxt + '后自动重试（第 ' + (retryN + 1) + '/6 次）');
         } else {
           store.upsert({
-            id: rec.id, state: 'settle_failed', failedAt: Date.now(), settleTransient: false,
+            id: rec.id, state: 'settle_failed', failedAt: Date.now(), waitNote: '', settleTransient: false,
             settleError: transient ? '115 接口繁忙，已自动重试 6 次仍失败；可点「重试归档」再试，或换版本' : msg,
           });
           console.log('[入库失败]', rec.title, transient ? '115 忙，自动重试 6 次仍失败' : msg);
@@ -2458,7 +2593,7 @@ async function settleIncrement(rec, pk, ph) {
 
   const rec2 = store.upsert({
     id: rec.id, hash: rec.hash, title: rec.title, subId: s.id,
-    state: 'done', percent: 100,
+    state: 'done', percent: 100, waitNote: '',
     finalName: s.folder || s.title, dir: s.dir, mode: 'increment',
     fileCount: done.length, episodes: done.length, renamed,
     newEps: done.map((x) => x.ep),
@@ -4065,7 +4200,7 @@ const routes = {
   // 这一组已经搬到 lib/routes/maint.js（按系统拆路由的第一个样板）。
   // 以后新增这类接口先想清楚它属于哪个系统，放进对应文件，别再往 server.js 里堆。
   ...require('./lib/routes/maint')({
-    getSettings, saveSettings, ST, favs, LIVE, nmKey,
+    getSettings, saveSettings, ST, favs, accountUid, LIVE, nmKey,
     playhouse, runHeavy, cleanPlan, cleanRun, trashPlan, trashRun, pushLog, autoLibSet,
     MAINT,
     isAdminReq, isOwnerReq, readLogs, PRIVATE,
@@ -4325,12 +4460,23 @@ function saveOwnerProfile(patch = {}) {
   return next;
 }
 function ownerName() { return ownerOf().name; }
-// 观看记录归谁：登录了归自己；本机直连归管理员账号；其余仍记 local（成员互不串）
+// 观看记录归谁：登录了归自己；本机免密（没有带任何 token）归管理员账号；
+// 非本机但持有有效访问密码的归 local（家庭公用访问密码的一份记录）；
+// 带着已失效/被封禁账号的旧 token 一律归 guest，不能退回管理员账号或读取旧的 local 历史。
 function progressUid(req, me) {
   if (me && me.id) return me.id;
   const o = ownerOf();
-  if (o.uid && isLocal(req)) return o.uid;
-  return 'local';
+  const t = req && req.headers ? tokenOf(req) : '';
+  const st = ACCESS.state();
+  const accessOk = !!(t && st && st.enabled && t === st.token);
+  if (isLocal(req) && !t) return o.uid || 'local';
+  if (isLocal(req) && accessOk) return o.uid || 'local';
+  if (accessOk) return 'local';
+  return 'guest';
+}
+// 收藏等「按账号分开的个人数据」统一用这个 uid 解析，和观看记录保持同一身份口径。
+function accountUid(req) {
+  return progressUid(req, currentUser(req));
 }
 // 管理员 = 本机 / 老访问密码 / role=admin 的账号
 function isAdminReq(req) {
@@ -4566,7 +4712,7 @@ Object.assign(routes, require('./lib/routes/library')({
   store, kickAutoSettle,
   LIVE, LIVE_TTL, loadLive, liveAge, refreshLive,
   isPending: () => livePending,
-  ST, PRIVATE,
+  ST, PRIVATE, favs, accountUid,
 }));
 // ---------------- 找片源（lib/routes/search.js）：搜索 / 搜索进度 / 片源配置 ----------------
 Object.assign(routes, require('./lib/routes/search')({
@@ -4578,6 +4724,7 @@ Object.assign(routes, require('./lib/routes/media')({
   PATHS, LIVE, SCRAPE, META, RECS, isAdminReq, markLiveDirty,
   EDGE, edgeBase, edgeKey, edgeUrl, saveEdge, audit, actorOf, ipOf, N, MAIL,
   CAST_DEVICES, DLNA, newCastToken, castTokenOk, lanBase, is115PlayUrl, PRIVATE,
+  favs, accountUid,
 }));
 // ---------------- 播放（lib/routes/play.js）：播放信息 / m3u8 / 直连 / 分片 / 选集 ----------------
 Object.assign(routes, require('./lib/routes/play')({
@@ -4623,7 +4770,7 @@ Object.assign(routes, require('./lib/routes/library-extra')({
   LIVE, loadLive, PATHS, nmKey, PORT,
   INTRO, INTRO_JOBS, INTRO_CACHE, saveIntroCache, INTRO_PRE,
   ST, playhouse, DUP, SEC, preciseDelete, PRIVATE,
-  isOwnerReq: isPrivateOwnerReq,
+  isOwnerReq: isPrivateOwnerReq, favs, accountUid,
 }));
 // ---------------- 观看记录与通知（lib/routes/profile.js） ----------------
 Object.assign(routes, require('./lib/routes/profile')({
@@ -4660,6 +4807,7 @@ Object.assign(routes, require('./lib/routes/v3')({
 Object.assign(routes, require('./lib/routes/v3-extras')({
   PRIVATE, USERS, LIVE, BACKUP, WATCH, PROG, SCRAPE, META, C, REL, S, findWithFix,
   isOwnerReq: isPrivateOwnerReq, currentUser, ownerOf, audit, actorOf, ipOf, N, PATHS,
+  favs, accountUid,
 }));
 // ---------------- 在线更新（lib/routes/update.js）：版本 / 检查 / 下载 / 应用 ----------------
 Object.assign(routes, require('./lib/routes/update')({ isAdminReq }));

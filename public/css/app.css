@@ -73,6 +73,29 @@
   .ai-head-txt p{margin:.12rem 0 0;font-size:.78rem;color:var(--sub);line-height:1.5}
   .ai-new{flex:none;border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:999px;padding:.3rem .7rem;font-size:.76rem;font-family:inherit;cursor:pointer;white-space:nowrap}
   .ai-new:hover{color:var(--txt);border-color:var(--accent-line)}
+  .ai-card{position:relative}
+  .ai-head-acts{flex:none;display:flex;align-items:center;gap:.38rem}
+  .ai-histbtn{display:inline-flex;align-items:center;gap:.28rem;border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:999px;padding:.3rem .68rem;font-size:.76rem;font-family:inherit;cursor:pointer;white-space:nowrap;line-height:1.35}
+  .ai-histbtn:hover,.ai-histbtn.on{color:var(--txt);border-color:var(--accent-line);background:var(--accent-soft)}
+  .ai-histbtn b{min-width:1.15rem;height:1.15rem;padding:0 .28rem;border-radius:999px;background:var(--accent);color:#fff;font-size:.64rem;font-weight:700;display:inline-grid;place-items:center;line-height:1}
+  .ai-histbtn b[hidden]{display:none}
+  .ai-hist{position:absolute;z-index:30;top:4.15rem;right:.9rem;width:min(21rem,calc(100% - 1.2rem));max-height:min(62%,26rem);display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:.85rem;box-shadow:0 22px 50px -20px rgba(0,0,0,.35);overflow:hidden}
+  .ai-hist[hidden]{display:none}
+  .ai-hist-head{flex:none;display:flex;align-items:center;gap:.4rem;padding:.62rem .75rem;border-bottom:1px solid var(--line2);background:var(--card2)}
+  .ai-hist-head b{font-size:.82rem;font-weight:700}
+  .ai-hist-tip{font-size:.68rem;color:var(--sub);flex:1;min-width:0}
+  .ai-hist-x{flex:none;border:0;background:transparent;color:var(--sub);font-size:.82rem;width:1.5rem;height:1.5rem;border-radius:50%;cursor:pointer;line-height:1}
+  .ai-hist-x:hover{background:var(--hover);color:var(--txt)}
+  .ai-hist-list{overflow-y:auto;padding:.35rem;display:flex;flex-direction:column;gap:.2rem}
+  .ai-hist-empty{padding:.85rem .6rem;text-align:center;font-size:.77rem;color:var(--sub)}
+  .ai-hist-item{display:flex;align-items:center;gap:.4rem;padding:.45rem .5rem;border-radius:.55rem;cursor:pointer;border:1px solid transparent;transition:background-color .16s ease,border-color .16s ease}
+  .ai-hist-item:hover,.ai-hist-item.on{background:var(--hover);border-color:var(--line2)}
+  .ai-hist-item.on{border-color:var(--accent-line);background:var(--accent-soft)}
+  .ai-hist-txt{flex:1;min-width:0}
+  .ai-hist-txt b{display:block;font-size:.8rem;font-weight:600;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ai-hist-txt em{display:block;font-style:normal;font-size:.68rem;color:var(--sub);line-height:1.45;margin-top:.05rem}
+  .ai-hist-del{flex:none;width:1.55rem;height:1.55rem;border:0;border-radius:50%;background:transparent;color:var(--sub);font-size:.72rem;cursor:pointer;line-height:1}
+  .ai-hist-del:hover{background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger)}
   .ai-thread{position:relative;flex:1 1 0%;height:auto;min-height:0;padding:.95rem 1.05rem .3rem;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;scrollbar-gutter:stable}
   .ai-thread:not(.has-turns){display:flex;align-items:center;justify-content:center;padding:1.1rem 1.05rem 1.15rem}
   .ai-hero{width:100%;max-width:44rem;text-align:center}
@@ -151,6 +174,20 @@
   .ai-pick-want:hover{background:var(--accent);border-color:var(--accent);color:#fff}
   .ai-pick-want:disabled{opacity:.68;cursor:default;filter:none;background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
   .ai-pick-go{flex:none;font-size:.73rem;color:var(--accent);white-space:nowrap}
+  /* 候选卡改成上下两排：上面海报+片名，下面两个按钮都给足文字，手机端一眼知道能直接入库看 */
+  .ai-pick{flex-direction:column;align-items:stretch;gap:.44rem;padding:.52rem .58rem}
+  .ai-pick-info{display:flex;align-items:center;gap:.55rem;min-width:0}
+  .ai-pick-poster{flex:none;width:2.45rem;aspect-ratio:2/3;border-radius:.34rem;overflow:hidden;background:var(--card2);border:1px solid var(--line2)}
+  .ai-pick-poster img{width:100%;height:100%;object-fit:cover;display:block}
+  .ai-pick-poster .rph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:.92rem;color:var(--sub);font-weight:600}
+  .ai-pick-acts{display:flex;align-items:center;justify-content:flex-end;gap:.36rem;flex-wrap:wrap}
+  .ai-pick-want{height:1.85rem;padding:0 .62rem;font-size:.73rem}
+  .ai-pick-now{flex:none;display:inline-flex;align-items:center;justify-content:center;height:1.85rem;padding:0 .68rem;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-size:.73rem;font-weight:600;font-family:inherit;line-height:1;cursor:pointer;white-space:nowrap;transition:filter .16s ease,transform .14s ease}
+  .ai-pick-now:hover{filter:brightness(1.06)}
+  .ai-pick-now:active{transform:scale(.98)}
+  .ai-pick-now:disabled{opacity:.65;cursor:default;filter:none}
+  .ai-act.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .ai-act.primary:hover{filter:brightness(1.06)}
   .ai-miss{display:flex;align-items:center;gap:.8rem;margin-top:.8rem;padding:.62rem;border:1px dashed var(--line);border-radius:.7rem;background:var(--card)}
   .ai-miss-poster{width:3.9rem;flex:none;aspect-ratio:2/3;border-radius:.42rem;overflow:hidden;border:1px solid var(--line2);background:var(--card2)}
   .ai-miss-poster img{width:100%;height:100%;object-fit:cover;display:block}
@@ -189,10 +226,13 @@
     .findtabs .find-ai{flex:1;justify-content:center;border-left:0;margin-left:0;padding:.42rem .5rem}
     /* 手机端也让整张 AI 卡片锁在视口内：对话区自己滚，输入栏固定在卡片底部，不再被导航栏盖住 */
     .ai-card{overflow:hidden;border-radius:.8rem}
-    .ai-head{padding:.62rem .78rem;border-radius:.8rem .8rem 0 0}
+    .ai-head{padding:.62rem .72rem;gap:.4rem;border-radius:.8rem .8rem 0 0}
     .ai-mark{width:1.9rem;height:1.9rem;border-radius:.6rem;font-size:.88rem}
     .ai-head-txt h2{font-size:.94rem}
     .ai-head-txt p{display:none}
+    .ai-head-acts{gap:.28rem}
+    .ai-histbtn,.ai-new{padding:.26rem .5rem;font-size:.71rem}
+    .ai-hist{top:3.35rem;left:.5rem;right:.5rem;width:auto;max-height:70%}
     .ai-thread{padding:.7rem .7rem .18rem;max-height:none;overflow-y:auto;min-height:0;height:auto;flex:1 1 0%;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-gutter:auto}
     .ai-thread:not(.has-turns){padding:.75rem .7rem}
     .ai-hero-ic{width:2.3rem;height:2.3rem;border-radius:.78rem;font-size:1rem;margin-bottom:.35rem}
@@ -211,9 +251,12 @@
     .ai-name{font-size:.87rem;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.35}
     .ai-meta{white-space:normal;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}
     .ai-play-go{height:1.85rem;padding:0 .58rem;font-size:.73rem}
-    .ai-pick{padding:.48rem .54rem;gap:.45rem}
+    .ai-pick{padding:.48rem .54rem;gap:.42rem}
+    .ai-pick-info{gap:.48rem}
+    .ai-pick-poster{width:2.3rem}
     .ai-pick b{font-size:.82rem}
-    .ai-pick-want{height:1.85rem;padding:0 .56rem;font-size:.73rem}
+    .ai-pick-acts{gap:.4rem}
+    .ai-pick-want,.ai-pick-now{flex:1;height:2rem;padding:0 .42rem;font-size:.75rem}
     .ai-miss{gap:.58rem;padding:.52rem;margin-top:.65rem}
     .ai-miss-poster{width:3.1rem}
     .ai-composer{position:static;left:auto;right:auto;bottom:auto;z-index:auto;margin:.12rem .55rem .4rem;padding:.3rem .3rem .3rem .62rem;gap:.32rem;box-shadow:none}
@@ -224,7 +267,7 @@
     .ai-foot-tip{display:none}
   }
   @media (prefers-reduced-motion:reduce){
-    .ai-sample,.ai-send,.ai-row,.ai-pick,.ai-act{transition:none}
+    .ai-sample,.ai-send,.ai-row,.ai-pick,.ai-act,.ai-hist-item,.ai-pick-now{transition:none}
     .ai-working i,.ai-step.active .ai-step-ic::after{animation:none}
   }
   /* 每日热门内部再分「今日推荐 / 规则设置」：先看名单，设置收在第二个小标签里 */
@@ -271,36 +314,72 @@
   .hdr-tools .tool-btn{display:inline-flex;align-items:center;gap:.35rem}
   .hdr-tools .tool-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .bar{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}
-  /* 页面级状态条：在页面上缘、不压影视卡片；播放器内的 #toast 仍单独保留 */
-  .apptoast{display:flex;align-items:center;gap:.55rem;position:sticky;top:calc(var(--hdr-h,0px) + .35rem);z-index:10;
-    max-height:0;opacity:0;overflow:hidden;pointer-events:none;
-    margin:0;padding:0 .8rem;border:1px solid transparent;border-left:3px solid var(--accent);
-    border-radius:.55rem;background:var(--card);color:var(--txt);font-size:.9rem;
-    box-shadow:0 8px 24px -14px rgba(0,0,0,.55);
-    transform:translateY(-6px);transition:max-height .24s ease,opacity .18s ease,margin .2s ease,padding .2s ease,transform .24s ease}
-  .apptoast.on{max-height:5rem;opacity:1;pointer-events:auto;margin:.05rem 0 .8rem;padding:.55rem .8rem;
-    transform:translateY(0);animation:appToastIn .28s var(--ease-spring) both}
-  .apptoast .ai{flex:none;display:grid;place-items:center;width:1.3rem;height:1.3rem;border-radius:50%;
-    background:var(--accent-soft);color:var(--accent);font-size:.72rem;font-weight:700;line-height:1}
-  .apptoast .at{flex:1;min-width:0;line-height:1.45;word-break:break-word}
-  .apptoast .ax{flex:none;width:1.55rem;height:1.55rem;border:0;border-radius:.35rem;background:transparent;color:var(--sub);
-    font-size:.78rem;line-height:1;cursor:pointer;padding:0}
+  /* 瞬时提示 Toast：参考 Sonner / Radix Toast 的 360px 浮层 + 图标块 + 弹簧入场 + 加载态进度条
+     桌面右下角、手机底部居中；不占版面、不挡顶栏，播放器内仍走 #toast */
+  .apptoast{position:fixed;right:clamp(1rem,2vw,1.6rem);bottom:clamp(1rem,2.2vh,1.6rem);z-index:9500;
+    display:flex;align-items:center;gap:.8rem;width:min(22.5rem,calc(100vw - 1.8rem));min-width:0;
+    margin:0;padding:.9rem .72rem .92rem .92rem;
+    border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:1rem;
+    background:color-mix(in srgb,var(--card) 94%,transparent);color:var(--txt);font-size:.9rem;line-height:1.45;
+    box-shadow:0 24px 60px -22px rgba(0,0,0,.78),0 6px 18px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.06);
+    backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%);
+    opacity:0;visibility:hidden;pointer-events:none;overflow:hidden;
+    transform:translateY(22px) scale(.94);transform-origin:100% 100%;
+    transition:opacity .18s ease,transform .24s cubic-bezier(.4,0,.2,1),visibility 0s linear .24s}
+  .apptoast.on{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0) scale(1);
+    transition:opacity .18s ease,transform .46s cubic-bezier(.16,1.3,.32,1),visibility 0s}
+  .apptoast .ai{flex:none;display:grid;place-items:center;width:2.15rem;height:2.15rem;border-radius:.72rem;
+    background:var(--accent-soft);color:var(--accent);font-size:.92rem;font-weight:700;line-height:1}
+  .apptoast.on .ai{animation:appToastIcon .52s cubic-bezier(.34,1.56,.64,1) both}
+  .apptoast .ai svg{display:block;width:1.16rem;height:1.16rem}
+  .apptoast .aspin{width:1.16rem;height:1.16rem;border-radius:50%;
+    border:2.5px solid color-mix(in srgb,var(--accent) 24%,transparent);border-top-color:var(--accent);
+    animation:appToastSpin .82s linear infinite}
+  .apptoast .ab{flex:1;min-width:0;display:flex;flex-direction:column;gap:.14rem}
+  .apptoast .att{font-size:.95rem;font-weight:650;line-height:1.42;color:var(--txt);word-break:break-word}
+  .apptoast .att:empty{display:none}
+  .apptoast .at{font-size:.85rem;line-height:1.5;color:var(--sub);word-break:break-word}
+  .apptoast.single .at{font-size:.94rem;font-weight:600;line-height:1.45;color:var(--txt)}
+  .apptoast .ax{flex:none;align-self:flex-start;display:grid;place-items:center;width:2rem;height:2rem;margin:-.16rem -.1rem 0 0;padding:0;
+    border:0;border-radius:50%;background:transparent;color:var(--sub);cursor:pointer;
+    transition:background-color .15s ease,color .15s ease,transform .15s ease}
+  .apptoast .ax svg{display:block;width:.98rem;height:.98rem}
   .apptoast .ax:hover{background:var(--card2);color:var(--txt)}
-  .apptoast .ap{position:absolute;left:0;bottom:0;width:100%;height:2px;background:var(--accent);
-    transform:scaleX(0);transform-origin:left}
+  .apptoast .ax:active{transform:scale(.9)}
+  .apptoast .ax:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .apptoast .ap{position:absolute;left:.9rem;right:.9rem;bottom:0;height:3px;border-radius:999px 999px 0 0;background:var(--accent);
+    opacity:.72;transform:scaleX(0);transform-origin:left}
   .apptoast.on .ap{animation:appToastBar var(--apptoast-dur,3000ms) linear forwards}
   .apptoast.no-bar .ap{display:none}
-  .apptoast.ok{border-left-color:var(--ok)}
+  .apptoast.ok{border-color:color-mix(in srgb,var(--ok) 34%,var(--line))}
   .apptoast.ok .ai{background:var(--ok-soft);color:var(--ok)}
   .apptoast.ok .ap{background:var(--ok)}
-  .apptoast.warn{border-left-color:var(--danger)}
-  .apptoast.warn .ai{background:var(--danger-soft);color:var(--danger)}
-  .apptoast.warn .ap{background:var(--danger)}
+  .apptoast.warn{border-color:color-mix(in srgb,var(--warn) 38%,var(--line))}
+  .apptoast.warn .ai{background:var(--warn-soft);color:var(--warn)}
+  .apptoast.warn .ap{background:var(--warn)}
+  .apptoast.bad{border-color:color-mix(in srgb,var(--danger) 38%,var(--line))}
+  .apptoast.bad .ai{background:var(--danger-soft);color:var(--danger)}
+  .apptoast.bad .ap{background:var(--danger)}
+  /* 处理中（sticky）：转圈 + 图标呼吸光环 + 来回跑的不定进度条，保证一眼能看见 */
+  .apptoast.busy{border-color:color-mix(in srgb,var(--accent) 48%,var(--line));
+    box-shadow:0 24px 60px -20px color-mix(in srgb,var(--accent) 24%,rgba(0,0,0,.68)),0 6px 18px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.06)}
+  .apptoast.on.busy .ai{animation:appToastPulse 1.7s ease-out infinite}
+  .apptoast.busy .ap{left:0;right:auto;width:38%;height:3px;border-radius:0 999px 999px 0;opacity:.95;
+    transform:translateX(-110%);animation:appToastIndet 1.3s cubic-bezier(.4,0,.2,1) infinite}
   @media (max-width:760px){
     /* 手机上底栏已经固定了「影视库/找片/追更/我的」，顶栏再吸顶会吃掉太多首屏，保持普通布局 */
     header{position:relative;top:auto;margin-left:0;margin-right:0;padding:0;border:0;border-radius:0;background:transparent!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-    .apptoast{top:.2rem;font-size:.86rem}
-    .apptoast.on{margin-bottom:.55rem;padding:.5rem .65rem}
+    .apptoast{left:50%;right:auto;bottom:calc(1rem + env(safe-area-inset-bottom,0px));width:calc(100vw - 1.6rem);max-width:24rem;
+      padding:.88rem .68rem .9rem .85rem;transform:translate(-50%,20px) scale(.95);transform-origin:50% 100%}
+    .apptoast.on{transform:translate(-50%,0) scale(1)}
+    .apptoast .ai{width:2rem;height:2rem;border-radius:.65rem}
+    .apptoast .att{font-size:.94rem}
+    .apptoast .at{font-size:.84rem}
+    .apptoast.single .at{font-size:.93rem}
+  }
+  @media (max-width:640px){
+    .apptoast{bottom:calc(4.35rem + env(safe-area-inset-bottom,0px))}
+    body[data-v="find"][data-ft="ai"] .apptoast{bottom:calc(8.9rem + env(safe-area-inset-bottom,0px))}
   }
   .pill{background:var(--card);border:1px solid var(--line);border-radius:.6rem;padding:.45rem .8rem;font-size:.85rem;color:var(--sub)}
   .pill b{color:var(--txt);font-weight:600}
@@ -406,9 +485,15 @@
     .qp-item .sm,.qp-item .ghost.sm{padding:.3rem .5rem;font-size:.76rem;border-radius:.38rem}
   }
   @media (min-width:821px){ .qp-stack{bottom:1.2rem} }
-  .toast{position:fixed;left:50%;bottom:5.2rem;transform:translateX(-50%);background:var(--card);color:var(--txt);padding:.6rem 1.1rem;border-radius:.6rem;font-size:.9rem;opacity:0;transition:opacity .18s ease, bottom .18s ease;pointer-events:none;z-index:9;max-width:min(90vw,40rem);text-align:center;border:1px solid var(--line);box-shadow:0 12px 30px -14px rgba(0,0,0,.28)}
-  .toast.on{opacity:1;animation:toastIn .34s var(--ease-spring) both}
-  @media (max-width:760px){ .toast{bottom:4.8rem} }
+  .toast{position:fixed;left:50%;bottom:calc(8.2rem + env(safe-area-inset-bottom,0px));width:max-content;transform:translate(-50%,8px) scale(.98);
+    background:rgba(18,20,25,.92);color:#f5f7fb;padding:.56rem .92rem;border-radius:.85rem;font-size:.86rem;line-height:1.45;
+    opacity:0;visibility:hidden;pointer-events:none;z-index:9600;max-width:min(calc(100vw - 1.5rem),32rem);text-align:center;
+    border:1px solid rgba(255,255,255,.14);box-shadow:0 16px 40px -18px rgba(0,0,0,.65);
+    backdrop-filter:blur(14px) saturate(130%);-webkit-backdrop-filter:blur(14px) saturate(130%);
+    transition:opacity .18s ease,transform .22s var(--ease-spring),visibility 0s linear .22s}
+  .toast.on{opacity:1;visibility:visible;transform:translate(-50%,0) scale(1);
+    transition:opacity .18s ease,transform .22s var(--ease-spring),visibility 0s}
+  @media (max-width:760px),(pointer:coarse){ .toast{bottom:calc(5.3rem + env(safe-area-inset-bottom,0px))} }
   /* ---------- 播放器 ---------- */
   .player{position:fixed;inset:0;background:transparent;display:none;align-items:center;justify-content:center;z-index:40;padding:1rem}
   /* 黑底单独一层淡入：详情还留在下面，先被这层压暗，再露出播放器，
@@ -1253,9 +1338,26 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   body:not([data-v="lib"]) [data-view="lib"]{display:none}
   body:not([data-v="me"]) [data-view="me"]{display:none}
   .gsub{margin-left:.35rem}
-  /* 状态条：正常时不占首屏，只有异常才浮一条细提示 */
+  /* 系统告警条：正常时不占首屏；异常时用 GitHub 式内联提示，不再是一整条红边大胶囊 */
   #status{display:none}
-  #status.has-alert{display:flex;margin-bottom:.65rem}
+  #status.has-alert{display:flex;margin-bottom:.75rem}
+  #status .stmsg{display:flex;align-items:flex-start;gap:.55rem;width:100%;margin:0;padding:.55rem .66rem;
+    border:1px solid color-mix(in srgb,var(--danger) 28%,var(--line));border-radius:.72rem;
+    background:color-mix(in srgb,var(--danger) 8%,var(--card));color:var(--txt);
+    font-size:.84rem;line-height:1.45;font-family:inherit;text-align:left;box-shadow:none}
+  #status button.stmsg{cursor:pointer;transition:border-color .18s ease,background-color .18s ease}
+  #status button.stmsg:hover{filter:none;border-color:color-mix(in srgb,var(--danger) 46%,var(--line));background:color-mix(in srgb,var(--danger) 11%,var(--card))}
+  #status button.stmsg:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  #status .st-ic{flex:none;display:grid;place-items:center;width:1.18rem;height:1.18rem;margin-top:.03rem;border-radius:50%;
+    background:var(--danger-soft);color:var(--danger);font-size:.7rem;font-weight:700;line-height:1}
+  #status .st-tx{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .4rem;word-break:break-word}
+  #status .st-tx b{flex:none;font-weight:650;color:var(--txt)}
+  #status .st-tx span{color:var(--sub)}
+  #status .st-go{flex:none;margin-left:auto;align-self:center;color:var(--danger);font-weight:650;white-space:nowrap;font-size:.8rem}
+  @media (max-width:640px){
+    #status.has-alert{margin-bottom:.6rem}
+    #status .stmsg{padding:.5rem .58rem;border-radius:.65rem;font-size:.81rem;gap:.48rem}
+  }
   /* 我的（个人中心）：账号 / 最近观看 / 维护入口 */
   .me-hero{display:flex;align-items:center;gap:.8rem;padding:.95rem 1rem}
   .me-hero-text{flex:1;min-width:0}
@@ -1994,18 +2096,26 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   .vt-on .detail.on .dbox{ animation: none !important; }
   .detail.morphing .dbox{ animation: none !important; }
 
-  /* 顶部居中的提示：从上方轻滑进来，3 秒后淡出；不压在底部的播放提示条上 */
-  @keyframes appToastIn{
-    from{ opacity:.001; transform: translateY(-8px); }
-    to  { opacity:1;    transform: translateY(0); }
-  }
+  /* 提示条底部的细进度线，时间到自行缩没 */
   @keyframes appToastBar{
     from{ transform:scaleX(1) }
     to  { transform:scaleX(0) }
   }
-  @keyframes toastIn{
-    from{ opacity:.001; transform: translate(-50%,-10px) scale(.97); }
-    to  { opacity:1;    transform: translate(-50%,0)     scale(1);   }
+  /* 状态条图标弹入、加载转圈与不定进度条（参考 Sonner / Radix Toast 的 loading 反馈） */
+  @keyframes appToastIcon{
+    0%{ opacity:0; transform:scale(.55) }
+    68%{ opacity:1; transform:scale(1.08) }
+    100%{ opacity:1; transform:scale(1) }
+  }
+  @keyframes appToastSpin{ to{ transform:rotate(360deg) } }
+  @keyframes appToastPulse{
+    0%{ box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 45%,transparent) }
+    70%{ box-shadow:0 0 0 .55rem color-mix(in srgb,var(--accent) 0%,transparent) }
+    100%{ box-shadow:0 0 0 0 transparent }
+  }
+  @keyframes appToastIndet{
+    0%{ transform:translateX(-110%) }
+    100%{ transform:translateX(280%) }
   }
 
   /* 有鼠标的设备才有悬停抬升；触屏不做 hover，避免「点一下粘住」 */
@@ -2047,6 +2157,7 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
       scroll-behavior: auto !important;
     }
     .pcard:hover, .rc:hover, .dep:hover, .epi:hover{ transform: none; }
+    .apptoast.busy .ap{ left:.9rem; right:.9rem; width:auto; transform:none; opacity:.6; border-radius:999px 999px 0 0; }
   }
 
 /* 长片名：被截断时点一下看全文，再点收起。只在真的截断时才响应，短标题点击不做事 */

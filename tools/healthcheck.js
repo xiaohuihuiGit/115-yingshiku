@@ -59,7 +59,11 @@ async function getRetry(url, timeout = 30000, attempts = 3) {
     const f = JSON.parse(fs.readFileSync(path.join(dbDir, 'favorites.json'), 'utf8'));
     const s = JSON.parse(fs.readFileSync(path.join(dbDir, 'subs.json'), 'utf8'));
     const u = JSON.parse(fs.readFileSync(path.join(dbDir, 'users.json'), 'utf8'));
-    const fc = Array.isArray(f) ? f.length : (f.items || []).length;
+    const fc = Array.isArray(f)
+      ? f.length
+      : (Array.isArray(f.items)
+        ? f.items.length
+        : Object.values(f.users || {}).reduce((n, list) => n + (Array.isArray(list) ? list.length : 0), 0));
     const sc = Array.isArray(s) ? s.length : (s.items || []).length;
     const uc = Array.isArray(u.users) ? u.users.length : 0;
     ok('收藏/追更/账号可解析', `收藏 ${fc} 条，追更 ${sc} 条，账号 ${uc} 个`);

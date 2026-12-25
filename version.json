@@ -1,15 +1,15 @@
 {
-  "version": "3.0.20",
+  "version": "3.0.21",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-25",
-  "notes": "3.0.20：AI 找片改为片库直接播放入口（有片源点「▶ 播放」直接起播，库里没有给豆瓣资料卡和「加入想看」，不再列网上磁力/资源站结果）；顶栏移除「工具」菜单，AI 找片 / 电视台直出，桌面搜索框撑满；手机端 AI 找片可上下滑、输入栏固定底部；修复多音轨切换、原片硬字幕防重、115 账号异常保护；全套 34 项测试通过",
-  "size": 9053250,
-  "sha256": "3ff1a1114234b8df32277ddd1017e4df3bd425d5b5850421e5b54463b42b832d",
+  "notes": "3.0.21：AI 找片对话记录按账号独立（历史/新对话）+ 候选卡「加入想看 / 立即入库观看」双按钮 + 寒暄查天气不乱推；修好年份片名、演员指定片名与燕双鹰系列认片；重做电脑/手机提示条（色条图标+进行中进度条）；观看满 2 秒即写入继续观看；收藏/通知/统计按账号隔离；下载失败清云下载残留、115 限流不误报归档失败；全套 38 项测试通过",
+  "size": 10006997,
+  "sha256": "20f2943ea756024e8f9bdd4e9bae6d38b326092778ff0766ad42c190894387f0",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.20/115-yingshiku-3.0.20.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.20/115-yingshiku-3.0.20.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.20/115-yingshiku-3.0.20.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.20.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.21/115-yingshiku-3.0.21.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.21/115-yingshiku-3.0.21.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.21/115-yingshiku-3.0.21.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.21.zip"
   ]
 }
