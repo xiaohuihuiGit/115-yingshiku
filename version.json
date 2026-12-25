@@ -3,9 +3,9 @@
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-25",
-  "notes": "3.0.20：修复多音轨影片只显示单音轨/没有切换入口（115 对象形态 multitrack_list 归一化）；新增原片硬字幕识别，已自带字幕默认不再叠外挂字幕（仍可手动打开）；115 账号异常时字幕守护整队暂停、状态提示去手机 115 App 验证激活，纯 ISO 跳过片头预热；AI 找片改成对话式自动找片，想看清单免审批进每日推荐，搜索按需取磁力与全库派生数据对账收口；全套 34 项测试通过",
-  "size": 8775088,
-  "sha256": "0190e7ba72ff4e544f2480246a6ec58ba8e9aa3da379815e3fb36b7a687243a2",
+  "notes": "3.0.20：AI 找片改为片库直接播放入口（有片源点「▶ 播放」直接起播，库里没有给豆瓣资料卡和「加入想看」，不再列网上磁力/资源站结果）；顶栏移除「工具」菜单，AI 找片 / 电视台直出，桌面搜索框撑满；手机端 AI 找片可上下滑、输入栏固定底部；修复多音轨切换、原片硬字幕防重、115 账号异常保护；全套 34 项测试通过",
+  "size": 9053250,
+  "sha256": "3ff1a1114234b8df32277ddd1017e4df3bd425d5b5850421e5b54463b42b832d",
   "sources": [
     "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.20/115-yingshiku-3.0.20.zip",
     "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.20/115-yingshiku-3.0.20.zip",

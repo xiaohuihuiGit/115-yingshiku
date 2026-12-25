@@ -23,7 +23,7 @@
 <meta name="twitter:description" content="用 115 网盘当硬盘的 Windows 免安装影音库：AI 找片、多音轨播放、硬字幕防重、海报墙、DLNA 投屏、自动腾空间。MIT 开源。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f7bff'/%3E%3Cpath d='M22 20v24M42 20v24M22 32h20' stroke='white' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"115 影视库助手","alternateName":["115hub","115影视库"],"operatingSystem":"Windows 10, Windows 11","applicationCategory":"MultimediaApplication","offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"},"license":"MIT","url":"https://xiaohuihuigit.github.io/115-yingshiku/","downloadUrl":"https://github.com/xiaohuihuiGit/115-yingshiku/releases/latest","description":"用 115 网盘当硬盘的本地影音库：AI 找片、自动搜片、离线下载、刮削改名、海报墙、多音轨网页播放、硬字幕防重、DLNA 投屏、容量守则自动腾空间。","featureList":["AI 找片对话助手","115 离线下载与自动归档","豆瓣海报墙与分类整理","多音轨切换","原片硬字幕识别与防重","DLNA 投屏","WebDAV / STRM","容量守则自动腾空间","多用户与私人片库"],"screenshot":"https://xiaohuihuigit.github.io/115-yingshiku/screenshots/library.jpg","author":{"@type":"Person","name":"小灰灰"},"softwareVersion":"3.0.20"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"115 影视库助手","alternateName":["115hub","115影视库"],"operatingSystem":"Windows 10, Windows 11","applicationCategory":"MultimediaApplication","offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"},"license":"MIT","url":"https://xiaohuihuigit.github.io/115-yingshiku/","downloadUrl":"https://github.com/xiaohuihuiGit/115-yingshiku/releases/latest","description":"用 115 网盘当硬盘的本地影音库：AI 找片、自动搜片、离线下载、刮削改名、海报墙、多音轨网页播放、硬字幕防重、DLNA 投屏、容量守则自动腾空间。","featureList":["AI 找片（片库直接播放）","115 离线下载与自动归档","豆瓣海报墙与分类整理","多音轨切换","原片硬字幕识别与防重","DLNA 投屏","WebDAV / STRM","容量守则自动腾空间","多用户与私人片库"],"screenshot":"https://xiaohuihuigit.github.io/115-yingshiku/screenshots/library.jpg","author":{"@type":"Person","name":"小灰灰"},"softwareVersion":"3.0.20"}
 </script>
 <style>
 :root{
@@ -415,13 +415,14 @@ footer{border-top:1px solid var(--line);padding:54px 0 calc(40px + env(safe-area
     <div class="shots">
       <figure class="shot"><img src="screenshots/library.jpg" alt="影视库海报墙：豆瓣评分、电影 / 剧集 / 动画 / 4K 原盘分类、每部占用空间" loading="lazy"><figcaption><b>海报墙</b> · 豆瓣评分、分类、占用空间一眼看清</figcaption></figure>
       <figure class="shot"><img src="screenshots/search.jpg" alt="全网找片：多资源站磁力结果，标注 4K / 1080P、体积、做种数，可一键入库并播" loading="lazy"><figcaption><b>全网找片</b> · 多源磁力、体积、做种，一键入库并播</figcaption></figure>
+      <figure class="shot"><img src="screenshots/ai-find-desktop.jpg" alt="AI 找片：说一句想看什么，片库能播的显示播放按钮，库里没有的给豆瓣资料卡和加入想看" loading="lazy"><figcaption><b>AI 找片</b> · 片库能播的直接点播放，没有的加入想看</figcaption></figure>
       <figure class="shot wide"><img src="screenshots/player.jpg" alt="网页播放器：4K 片源、字幕、音轨、选集、倍速、DLNA 投屏" loading="lazy"><figcaption><b>网页播放</b> · 字幕、音轨、选集、倍速、投屏，进度按账号各自记住</figcaption></figure>
     </div>
     <div class="phone-row">
       <div>
         <h3>手机上也能看，不用装 App</h3>
         <p>同一个网址，手机浏览器打开就能用：海报墙、找片、播放、投屏都在。在家连同一 Wi-Fi；出门在外用 Tailscale 或 Cloudflare Tunnel，域名自己买、自己配，仓库里只放占位符，不绑定任何人的域名。</p>
-        <p class="small">竖屏、横屏都适配，播放器有手势快进和亮度调节。</p>
+        <p class="small">竖屏、横屏都适配，播放器有手势快进和亮度调节；顶栏「AI」「电视」直出，AI 找片长回复在卡片里上下滑，输入栏固定在底部。</p>
       </div>
       <figure class="phone-shot"><img src="screenshots/mobile.jpg" alt="手机浏览器打开 115 影视库：海报墙、分类、找片都能用" loading="lazy"></figure>
     </div>
@@ -438,8 +439,8 @@ footer{border-top:1px solid var(--line);padding:54px 0 calc(40px + env(safe-area
     <div class="feats">
       <div class="feat">
         <div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></div>
-        <h3>AI 找片 → 入库，一条链</h3>
-        <p>说一句“成龙的电影”“铠甲勇士里那部”，自动查本库、豆瓣、公开网页和资源站；选中即多源找种、推 115 离线下载、按片名年份改名归档。</p>
+        <h3>AI 找片，片库能播的直接播</h3>
+        <p>说一句“杨幂的电视剧”“迪迦奥特曼”，先认意图、核对豆瓣资料，再翻本库：有片源直接点「▶ 播放」起播；库里没有的给资料卡，一键「加入想看」，每日推荐自动接着找，不用再去网上挑磁力。顶栏直出「✦ AI 找片」「📺 电视台」，不用翻工具菜单。</p>
       </div>
       <div class="feat">
         <div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>

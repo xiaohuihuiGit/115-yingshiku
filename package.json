@@ -1,7 +1,7 @@
 {
   "name": "115hub",
   "version": "3.0.20",
-  "description": "115 网盘 NAS 平替：Windows 免安装影音库，自动找片整理刮削、网页播放（多音轨/硬字幕防重）、DLNA 投屏、容量守则自动腾空间",
+  "description": "115 网盘 NAS 平替：Windows 免安装影音库，AI 找片（片库直接播）、115 离线下载、自动整理刮削、多音轨/硬字幕防重网页播放、DLNA 投屏、WebDAV / STRM、容量守则自动腾空间",
   "author": "小灰灰 <3050162909@qq.com> (QQ: 3050162909)",
   "homepage": "https://xiaohuihuigit.github.io/115-yingshiku/",
   "main": "server.js",
