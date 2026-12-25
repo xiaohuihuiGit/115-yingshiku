@@ -140,6 +140,9 @@ const SUBQ = require('./lib/subtitle-auto');
 const SUBGUARD = require('./lib/subtitle-guard');
 const DLNA = require('./lib/dlna');
 const FOLDER_VIDEOS = require('./lib/folder-videos');
+const { ipOf, isLocal } = require('./lib/client-ip');
+const { readBody } = require('./lib/read-body');
+const { ownerDecision } = require('./lib/owner-role');
 
 const PORT = Number(process.env.PORT || 7788);
 // HTTPS 与 http 并存：证书存在才开，端口默认 7789，可用 HTTPS_PORT 改
@@ -1120,40 +1123,7 @@ function json(res, code, obj) {
   res.end(body);
 }
 
-// 请求体接收上限：大小 1MB + 时间 30 秒。
-// 只限大小不限时间的话，客户端一点点慢慢发 body 就能长期占住连接；
-// 客户端中途关页面/切网时也不会触发 end，Promise 会一直挂着，所以 aborted/close/error 都要收口。
-const BODY_TIMEOUT_MS = 30 * 1000;
-function readBody(req) {
-  return new Promise((resolve) => {
-    let b = '';
-    let done = false;
-    let timer = null;
-    const finish = (v) => {
-      if (done) return;
-      done = true;
-      if (timer) clearTimeout(timer);
-      resolve(v);
-    };
-    timer = setTimeout(() => {
-      try { req.destroy(); } catch (e) { /* 已经断了 */ }
-      finish({});
-    }, BODY_TIMEOUT_MS);
-    req.on('data', (c) => {
-      b += c;
-      if (b.length > 1e6) {
-        try { req.destroy(); } catch (e) { /* 已经断了 */ }
-        finish({});
-      }
-    });
-    req.on('end', () => {
-      try { finish(JSON.parse(b || '{}')); } catch (e) { finish({}); }
-    });
-    req.on('aborted', () => finish({}));
-    req.on('close', () => finish({}));
-    req.on('error', () => finish({}));
-  });
-}
+// 请求体读取（1MB 上限 / 30 秒超时 / 按字节拼 UTF-8）搬到 lib/read-body.js，便于单测。
 
 // ---------------- 入库 ----------------
 
@@ -4464,30 +4434,12 @@ async function tunnelInfo() {
   return tunnelCache.data;
 }
 
-function ipOf(req) {
-  const raw = String((req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
-  const isLoop = raw === '127.0.0.1' || raw === '::1' || raw === '';
-  // 经本机反代（tailscale serve / cloudflared）进来时，真实来源在 X-Forwarded-For；
-  // 只有「连接确实来自本机」时才采信它，避免被外部伪造
-  if (isLoop) {
-    const cf = String(req.headers['cf-connecting-ip'] || '').trim();
-    if (cf && /^[0-9a-fA-F:.]+$/.test(cf)) return cf;
-    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim().replace(/^::ffff:/, '');
-    if (xff && /^[0-9a-fA-F:.]+$/.test(xff)) return xff;
-  }
-  return raw;
-}
+// ipOf / isLocal 搬到 lib/client-ip.js（防伪造 XFF），这里保留隧道识别。
 // 是不是「本机 cloudflared 隧道」送上来的（Cloudflare 会加 cf-connecting-ip / cdn-loop）
 function isTunnel(req) {
   const raw = String((req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '');
   if (!(raw === '127.0.0.1' || raw === '::1' || raw === '')) return false;
   return !!(req.headers['cf-connecting-ip'] || req.headers['cdn-loop']);
-}
-function isLocal(req) {
-  const ip = ipOf(req);
-  // 没有 remoteAddress 的请求不能当本机：正常 TCP/HTTP 一定有来源地址，
-  // 空地址只可能来自异常代理或伪造，不能因此拿到免密管理员权限。
-  return ip === '127.0.0.1' || ip === '::1';
 }
 
 // ---- 网络边界：只放行本机 / 局域网 / Tailscale，公网来源一律拒绝 ----
@@ -4876,7 +4828,7 @@ Object.assign(routes, GRAB({
   cloudCid, P, fixParsedTitle, playhouse, looksLikeVideo, settlePack,
   markLiveDirty, settleByLibrary, DAY, switchQueue: switchQueueSource,
   audit, actorOf, ipOf, PRIVATE,
-  notifyAiDownload, uidOf: accountUid,
+  notifyAiDownload, uidOf: accountUid, isAdminReq,
 }));
 // ---------------- 只读 WebDAV（lib/routes/dav.js）：给爆米花挂库用 ----------------
 try { Object.assign(routes, require('./lib/routes/dav')({})); }
@@ -4901,7 +4853,7 @@ Object.assign(routes, require('./lib/routes/subtitles')({
 // ---------------- 网盘目录（lib/routes/paths.js）：影视库根目录 / 云下载目录 ----------------
 Object.assign(routes, require('./lib/routes/paths')({
   N, getSettings, saveSettings, playhouse, cloudCid, applyRoutes, markLiveDirty,
-  audit, actorOf, ipOf,
+  audit, actorOf, ipOf, isAdminReq,
 }));
 // ---------------- 台账周边（lib/routes/library-extra.js）：相似片 / 片头 / 去重 / 统计重建 ----------------
 Object.assign(routes, require('./lib/routes/library-extra')({
@@ -4983,17 +4935,18 @@ routes['GET /api/cloud/pending'] = memoApi(routes['GET /api/cloud/pending'], 300
 // ---------------- 权限分层：超级管理员（owner）独占危险开关 ----------------
 // owner.json 里登记的 uid = 超级管理员；其它 admin = 普通管理员（审账号、删片、看队列）。
 function isOwnerReq(req) {
-  // 老「访问密码」登录没有用户身份，但它是管理员自己的钥匙，按超级管理员看
   const t = tokenOf(req);
-  const st = ACCESS.state();
-  if (st.enabled && t && t === st.token) return true;
   const me = currentUser(req);
-  // 带了一个 hub_session 但认不出用户：旧会话已失效，不能借本机地址冒充管理员
-  if (!me) return !t && isLocal(req);
-  try {
-    const o = JSON.parse(fs.readFileSync(PATHS.p('config', 'owner.json'), 'utf8') || '{}');
-    return String(o.uid || '') === String(me.id || '');
-  } catch (e) { return false; }
+  let ownerUid = '';
+  if (me) {
+    try {
+      const o = JSON.parse(fs.readFileSync(PATHS.p('config', 'owner.json'), 'utf8') || '{}');
+      ownerUid = String(o.uid || '');
+    } catch (e) { ownerUid = ''; }
+  }
+  // 访问密码只算普通管理员（isAdminReq），不再直接放行 owner；
+  // 本机无 token 直连、或 owner.json 登记账号本人，才是超级管理员。
+  return ownerDecision({ token: t, meId: me && me.id, localNoToken: isLocal(req), ownerUid });
 }
 
 // 私人片库比普通 owner 开关更严：老「访问密码」是公用钥匙，家人也可能知道，
@@ -5259,10 +5212,16 @@ const handleReq = async (req, res) => {
       const out = await fn(req, u, body, res);
       if (!res.headersSent) json(res, 200, out);   // 代理图片这类已经自己写过响应的，就不再包 JSON
     } catch (e) {
+      // 请求体超过 1MB：明确返回 413，不能静默当空 body 继续执行
+      if (e && Number(e.statusCode) === 413) {
+        console.log('[API 413]', key);
+        if (!res.headersSent) json(res, 413, { ok: false, code: 'BODY_TOO_LARGE', msg: e.message || '请求内容太大了' });
+        return;
+      }
       // 「库里找不到这条」属于客户端拿着旧 id，不该算服务器 500（日志里会误导成崩溃）
       const notFound = /没找到|不存在|缺少 id|没有能在线转码|拿不到播放凭证/.test(String(e.message || ''));
       if (!notFound) console.log('[API ERR]', key, e.message);
-      json(res, notFound ? 404 : 500, { ok: false, msg: e.message });
+      if (!res.headersSent) json(res, notFound ? 404 : 500, { ok: false, msg: e.message });
     }
     return;
   }

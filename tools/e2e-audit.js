@@ -88,6 +88,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await sleep(wait);
       return ok;
     };
+    // 单步异常不能中断后续巡检；出错后尽量把抽屉/弹窗关回去再继续
+    const runStep = async (name, fn) => {
+      try { await fn(); }
+      catch (e) { issues.push(name + '巡检异常：' + String((e && e.message) || e).slice(0, 180)); }
+      try {
+        await page.evaluate(() => {
+          const sc = document.querySelector('#setDrawer.on #setClose'); if (sc) sc.click();
+          const dx = document.querySelector('#detail.on #dClose'); if (dx) dx.click();
+          const mx = document.querySelector('.modal.on .mclose, .modal.on .m-close, .modal.on [data-close], .modal.on .btn-ghost, .modal.on .ghost'); if (mx) mx.click();
+          const qc = document.querySelector('#qrModal.on #qrClose'); if (qc) qc.click();
+        });
+      } catch (e) { /* 清理失败不报错 */ }
+      await sleep(120);
+    };
+    const panelOn = async (sel) => ev((s) => {
+      const el = document.querySelector(s);
+      if (!el) return false;
+      return el.classList.contains('on') || getComputedStyle(el).display !== 'none';
+    }, sel);
     const goView = async (v) => { await clickSel(`#vnav button[data-v="${v}"]`, 360); stats.views.push(v); };
     const checkLayout = async (where) => {
       const r = await ev(() => {
@@ -113,11 +132,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     };
     const headerCheck = async (where) => {
       const r = await ev(() => {
-        const q = document.querySelector('#q').getBoundingClientRect();
-        const web = document.querySelector('#goWeb').getBoundingClientRect();
-        const hdr = document.querySelector('header').getBoundingClientRect();
+        const qEl = document.querySelector('#q');
+        const webEl = document.querySelector('#goWeb');
+        const hdrEl = document.querySelector('header');
+        if (!qEl || !webEl || !hdrEl) return null;
+        const q = qEl.getBoundingClientRect();
+        const web = webEl.getBoundingClientRect();
+        const hdr = hdrEl.getBoundingClientRect();
         return { qx: q.x, qw: q.width, qy: q.y, qr: q.right, wx: web.x, wy: web.y, ww: web.width, wr: web.right, hr: hdr.right, iw: innerWidth };
       });
+      if (!r) { issues.push(`${where} 顶栏缺少 #q/#goWeb/header，无法检查搜索框`); return; }
       const narrow = vp.width <= 1199;
       if (narrow) {
         if (r.qw < r.iw * 0.72) issues.push(`${where} 窄屏搜索框没撑满：宽 ${Math.round(r.qw)} / 屏 ${r.iw}`);
@@ -128,13 +152,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       }
     };
 
-    try {
+    await runStep('打开首页', async () => {
       await page.goto(BASE + '/index.html?audit=' + ri + '-' + Date.now(), { waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(vp.mobile ? 2600 : 2200);
       await headerCheck(vp.name + '/首屏');
       await checkLayout(vp.name + '/首屏');
+    });
 
-      // 1) 影视库：分类、地区筛选、排序、搜索、列表/海报切换、详情
+    // 1) 影视库：分类、地区筛选、排序、搜索、列表/海报切换、详情
+    await runStep('影视库', async () => {
       await goView('lib');
       const cats = await ev(() => [...document.querySelectorAll('#tabs .tab')].filter((x) => x.offsetParent !== null && x.dataset.f !== '__fav').map((x) => x.dataset.f));
       for (const f of cats) {
@@ -183,8 +209,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       if (!openedD || !det.on || !det.play) issues.push('第一位条目详情/播放入口没打开');
       await clickSel('#dClose', 350);
       await checkLayout(vp.name + '/影视库');
+    });
 
-      // 2) 找片：搜索 / 下载列表 / 每日推荐 / AI 找片
+    // 2) 找片：搜索 / 下载列表 / 每日推荐 / AI 找片
+    await runStep('找片', async () => {
       await goView('find');
       const fts = await ev(() => [...document.querySelectorAll('#findTabs button')].map((b) => b.dataset.ft));
       for (const ft of fts) {
@@ -223,8 +251,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       }
       await clickSel('#findTabs button[data-ft="queue"]', 300);
       if (await page.locator('#refreshQ').isVisible().catch(() => false)) await clickSel('#refreshQ', 450);
+    });
 
-      // 3) 追更：订阅列表 / 更新日历 / 想看申请
+    // 3) 追更：订阅列表 / 更新日历 / 想看申请
+    await runStep('追更', async () => {
       await goView('sub');
       const sts = await ev(() => [...document.querySelectorAll('#subTabs button')].map((b) => b.dataset.st));
       for (const st of sts) {
@@ -244,8 +274,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         if (!toast) issues.push('空订阅点「＋订阅」没有提示');
       }
       await checkLayout(vp.name + '/追更');
+    });
 
-      // 4) 我的：所有可见入口逐个点，弹确认就取消，打开抽屉/页面就退回
+    // 4) 我的：所有可见入口逐个点，弹确认就取消，打开抽屉/页面就退回
+    await runStep('我的', async () => {
       await goView('me');
       const links = await ev(() => [...document.querySelectorAll('#viewMe .me-link')].filter((x) => x.offsetParent !== null).map((x) => ({ id: x.id, href: x.getAttribute('href') || '', text: x.textContent.trim().slice(0, 12) })));
       for (const l of links) {
@@ -274,20 +306,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       }
       await goView('me');
       await checkLayout(vp.name + '/我的');
+    });
 
-      // 5) 顶栏工具 / 通知 / 设置（六个分区）
-      await clickSel('#toolBtn', 260);
-      const toolOpen = await ev(() => document.querySelector('#toolPanel')?.classList.contains('on') || getComputedStyle(document.querySelector('#toolPanel')).display !== 'none');
-      if (!toolOpen) issues.push('工具面板点不开');
-      if (await page.locator('#toolAi').isVisible().catch(() => false)) {
-        await clickSel('#toolAi', 420);
-        const v = await ev(() => ({ v: document.body.dataset.v, ft: document.body.dataset.ft }));
-        if (v.v !== 'find' || v.ft !== 'ai') issues.push('工具面板 AI 找片没跳到 AI 找片页：' + JSON.stringify(v));
-      } else {
-        await clickSel('#toolBtn', 180);
-      }
+    // 5) 顶栏通知与设置（六个分区）。旧版顶栏工具面板已从页面移除，不再巡检。
+    await runStep('顶栏与设置', async () => {
       await clickSel('#notifBtn', 260);
-      const notifOn = await ev(() => document.querySelector('#notifPanel')?.classList.contains('on') || getComputedStyle(document.querySelector('#notifPanel')).display !== 'none');
+      const notifOn = await panelOn('#notifPanel');
       if (!notifOn) issues.push('通知面板点不开');
       if (await page.locator('#notifMask').isVisible().catch(() => false)) { await page.locator('#notifMask').click({ position: { x: 5, y: 5 }, force: true }).catch(() => {}); clicks += 1; await sleep(200); }
 
@@ -334,8 +358,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await clickSel('#setNav button[data-sec="ovw"]', 220);
       await clickSel('#setClose', 320);
       await checkLayout(vp.name + '/设置后');
+    });
 
-      // 6) 播放器入口（只验证详情与播放器界面打开，不长时间占带宽）
+    // 6) 播放器入口（只验证详情与播放器界面打开，不长时间占带宽）
+    await runStep('播放器', async () => {
       // 优先用《九门》剧集（稳定可播），不要拿 4K原盘/ISO 这种本来就播不了的条目来测播放器
       const opened = await page.evaluate(() => {
         const b = document.querySelector('#library [data-detail="3514871782970492050"]') || document.querySelector('#library [data-detail]');
@@ -352,12 +378,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         await page.evaluate(() => { const dx = document.querySelector('#detail.on #dClose'); if (dx) dx.click(); });
         await sleep(220);
       } else issues.push('播放器入口检查时详情没打开');
+    });
 
-      if (jsErrs.length) issues.push('JS 报错：' + [...new Set(jsErrs)].slice(0, 3).join(' | '));
-      if (badAPI.length) issues.push('接口异常：' + [...new Set(badAPI)].slice(0, 4).join(' | '));
-    } catch (e) {
-      issues.push('巡检脚本异常：' + String(e.message || e).slice(0, 180));
-    }
+    if (jsErrs.length) issues.push('JS 报错：' + [...new Set(jsErrs)].slice(0, 3).join(' | '));
+    if (badAPI.length) issues.push('接口异常：' + [...new Set(badAPI)].slice(0, 4).join(' | '));
 
     rounds.push({ round: ri + 1, vp: vp.name, clicks, issues: [...new Set(issues)], sections: stats.sections });
     for (const x of issues) allIssues.push(`R${ri + 1} ${vp.name}: ${x}`);

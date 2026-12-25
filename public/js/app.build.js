@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261225u';
+  const V = '20261226b';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -2761,6 +2761,7 @@ function startSlowUI() {
 // 115 的转码流不会把字幕带过来（它的在线字幕库没有开放接口），所以这里做三条来源：
 // 115 上给这部片挂的字幕、同一个文件夹里的 .srt/.ass（按片名自动匹配）、本地字幕文件。
 let pSubList = [], pSubCues = [], pSubOn = false, pSubName = '', pSubOff = 0, pSubLoading = false, pSubSeq = 0;
+  let pNativeFs = false, pFsBusy = false, pFsTipShown = false;
 // 当前真正生效的字幕源（kind|pc|name）。同一集可能同时匹配到「本机」和「115 同目录」
 // 两个同名字幕，不能只看文件名：否则两条都打勾，点第二条也像没反应。
 let pSubKey = '';
@@ -2897,6 +2898,7 @@ function useSubCues(cues, name) {
   $('#pSub').classList.toggle('act', pSubOn);
   $('#pSub').textContent = pSubOn ? '字幕·开' : '字幕';
   paintSubLine();
+  syncNativeSubs();
   buildSubMenu();
 }
 function resetSubs() {
@@ -2916,6 +2918,7 @@ function resetSubs() {
   if (layer) { layer.classList.remove('on'); $('#pSubLine').textContent = ''; }
   $('#pSub').classList.remove('act');
   $('#pSub').textContent = '字幕';
+  syncNativeSubs();
   setAudioMenu();
 }
 
@@ -3230,7 +3233,42 @@ function setSubOn(on) {
   $('#pSub').classList.toggle('act', pSubOn);
   $('#pSub').textContent = pSubOn ? '字幕·开' : '字幕';
   paintSubLine();
+  syncNativeSubs();
   buildSubMenu();
+}
+
+// 把当前自定义字幕同步成 <video> 的 TextTrack：原生全屏（iPhone / X5）里系统播放器也能显示字幕。
+// 平时保持 disabled，避免和画面上的自定义字幕层叠成双份。
+function syncNativeSubs(create) {
+  const v = PV();
+  if (!v) return;
+  let tr = v.__wbNativeTrack;
+  if (!tr) {
+    if (!create) return;
+    try {
+      tr = v.addTextTrack('subtitles', '中文字幕', 'zh');
+      v.__wbNativeTrack = tr;
+    } catch (e) { return; }
+  }
+  try {
+    const nativeOn = !!(pNativeFs && pSubOn && pSubCues.length);
+    if (!nativeOn && !create) { tr.mode = 'disabled'; return; }
+    // Chromium 里 mode=disabled 的 TextTrack 会丢掉 cues；先切 hidden 保住列表，真正原生全屏再切 showing
+    if (tr.mode === 'disabled') tr.mode = 'hidden';
+    while (tr.cues && tr.cues.length) tr.removeCue(tr.cues[0]);
+    const Cue = window.VTTCue || window.WebKitVTTCue;
+    if (Cue && pSubCues.length) {
+      for (let i = 0; i < pSubCues.length; i++) {
+        const c = pSubCues[i];
+        const s = Math.max(0, c.s - pSubOff);
+        const e = Math.max(s + 0.04, c.e - pSubOff);
+        if (e <= 0) continue;
+        try { tr.addCue(new Cue(s, e, c.t)); } catch (e2) {}
+      }
+    }
+    if (nativeOn) tr.mode = 'showing';
+    else tr.mode = (create && pSubOn && tr.cues && tr.cues.length) ? 'hidden' : 'disabled';
+  } catch (e) {}
 }
 
 function subBadge(name) {
@@ -4907,7 +4945,7 @@ async function playItem(id, dir, title, opt) {
     const close = () => subMenuEl.classList.remove('on');
     if (el.dataset.k) {
       const k = el.dataset.k, v = el.dataset.v;
-      if (k === 'off') { pSubOff = Number(v); pSubLast = '\u0000'; paintSubLine(); buildSubMenu(); return; }
+      if (k === 'off') { pSubOff = Number(v); pSubLast = '\u0000'; paintSubLine(); syncNativeSubs(); buildSubMenu(); return; }
       setSubPref(k, v);
       buildSubMenu();
       return;
@@ -5084,8 +5122,12 @@ async function playItem(id, dir, title, opt) {
   };
 
   // ---- 横屏 / 全屏 ----
-  // 目标：手机上点一下就能横着看，不管浏览器支不支持 orientation.lock，
-  // 也不管系统"自动旋转"有没有开。锁不了就自己把画面转 90°。
+  // 关键事实（2026-12-26 重新核对）：
+  // 1) iPhone Safari / iOS WKWebView 没有 Element.requestFullscreen()，任意 div 都进不了系统全屏，
+  //    只能对 <video> 调 webkitEnterFullscreen()，否则 Safari 地址栏/状态栏/灵动岛那一列永远让不开；
+  // 2) 安卓 Chrome/Edge 的 requestFullscreen() 能真正铺到挖孔和状态栏，继续用自定义控制条；
+  // 3) 部分国产/内置浏览器虽然 requestFullscreen() 不报错，但全屏窗口仍缩在状态栏/挖孔下面，
+  //    这时用 innerWidth/innerHeight 对比 screen.width/screen.height 能识别出来，改用原生 <video> 全屏。
   function lockLandscape() {
     try {
       if (screen.orientation && typeof screen.orientation.lock === 'function') {
@@ -5110,27 +5152,132 @@ async function playItem(id, dir, title, opt) {
     try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
   }
 
-  function isFsNow() {
-    const w = $('#pWrap');
-    return !!(document.fullscreenElement || (w && (w.classList.contains('fsrot-wrap') || w.classList.contains('fsfill'))));
+  function fsElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
   }
 
-  // 点全屏：先铺满，再尝试把画面转成横屏。
-  // 1) 浏览器支持 orientation.lock：整屏转横，用户把手机横过来就满屏；
-  // 2) 不支持（或系统关了自动旋转）：把画面自己转 90°，同样把手机横过来看；
-  // 3) 已经横着：什么都不用做。
-  async function enterFs() {
+  function isFsNow() {
+    const w = $('#pWrap');
+    return !!(pNativeFs || fsElement() || (w && (w.classList.contains('fsrot-wrap') || w.classList.contains('fsfill'))));
+  }
+
+  function isHandheldScreen() {
+    try {
+      if (!(navigator.maxTouchPoints > 0)) return false;
+      const coarse = window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
+      const sw = (screen && screen.width) || 0;
+      const sh = (screen && screen.height) || 0;
+      return !!(coarse && sw && sh && Math.min(sw, sh) < 1100);
+    } catch (e) { return false; }
+  }
+
+  function hasElementFs() {
+    const h = $('#player');
+    if (!h) return false;
+    if (document.fullscreenEnabled === false) return false;
+    return typeof h.requestFullscreen === 'function' || typeof h.webkitRequestFullscreen === 'function';
+  }
+
+  function hasWebkitVideoFs(v) {
+    return !!(v && typeof v.webkitEnterFullscreen === 'function');
+  }
+
+  function webkitVideoFsReady() {
+    const v = PV();
+    return hasWebkitVideoFs(v) && !!v && v.readyState >= 1;
+  }
+
+  // 全屏视口是不是真的等于整块屏幕（含挖孔/状态栏）。只差几像素的取整/手势条不算没铺满。
+  function fsCoversScreen() {
+    if (!fsElement()) return false;
+    try {
+      const vw = Math.round(window.innerWidth || 0), vh = Math.round(window.innerHeight || 0);
+      const sw = Math.round((screen && screen.width) || 0), sh = Math.round((screen && screen.height) || 0);
+      if (!vw || !vh || !sw || !sh) return true;
+      return Math.max(vw, vh) >= Math.max(sw, sh) - 12
+        && Math.min(vw, vh) >= Math.min(sw, sh) - 12;
+    } catch (e) { return true; }
+  }
+
+  async function tryElementFs() {
     const host = $('#player');
     const w = $('#pWrap');
     try {
       if (host && typeof host.requestFullscreen === 'function') {
         await host.requestFullscreen({ navigationUI: 'hide' });
-      } else if (w && typeof w.requestFullscreen === 'function') {
+        return true;
+      }
+      if (host && typeof host.webkitRequestFullscreen === 'function') {
+        host.webkitRequestFullscreen();
+        await new Promise(r => setTimeout(r, 80));
+        return !!fsElement();
+      }
+      if (w && typeof w.requestFullscreen === 'function') {
         await w.requestFullscreen();
+        return true;
       }
     } catch (e) { /* 浏览器不给全屏就走兜底 */ }
+    return false;
+  }
+
+  async function leaveWebFs() {
+    rotOff();
+    const w = $('#pWrap');
+    if (w) w.classList.remove('fsfill');
+    try {
+      if (fsElement()) {
+        const ex = document.exitFullscreen || document.webkitExitFullscreen;
+        if (ex) {
+          const p = ex.call(document);
+          if (p && typeof p.then === 'function') await p.catch(() => {});
+        }
+      }
+    } catch (e) {}
+  }
+
+  function enterNativeVideoFs() {
+    const v = PV();
+    if (!hasWebkitVideoFs(v)) return false;
+    try {
+      syncNativeSubs(true);
+      v.webkitEnterFullscreen();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  // iPhone/安卓原生全屏开始/结束时，把网页全屏和旋转兜底状态清干净，退出后回到原来的页面播放器
+  function bindNativeVideoFs() {
+    const v = PV();
+    if (!v || v.__wbNativeFsBound) return;
+    v.__wbNativeFsBound = true;
+    v.addEventListener('webkitbeginfullscreen', () => {
+      pNativeFs = true;
+      document.body.classList.add('native-video-fs');
+      const w = $('#pWrap');
+      if (w) w.classList.remove('fsfill', 'fsrot-wrap');
+      document.documentElement.classList.remove('fsrot');
+      try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+      syncNativeSubs(true);
+      applyFit();
+    });
+    v.addEventListener('webkitendfullscreen', () => {
+      pNativeFs = false;
+      document.body.classList.remove('native-video-fs');
+      const w = $('#pWrap');
+      if (w) w.classList.remove('fsfill', 'fsrot-wrap');
+      document.documentElement.classList.remove('fsrot');
+      try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+      syncNativeSubs();
+      applyFit();
+    });
+  }
+  bindNativeVideoFs();
+
+  async function cssPseudoFs() {
+    const w = $('#pWrap');
     if (w) w.classList.add('fsfill');
     applyFit();
+    if (!isHandheldScreen()) return;
     const locked = await lockLandscape();
     // 有些浏览器 lock() 会「成功」但屏幕根本不动（荣耀/华为内置浏览器就这样），
     // 所以必须等一会儿看视口到底横没横，没横就自己把画面转过去。
@@ -5142,6 +5289,74 @@ async function playItem(id, dir, title, opt) {
     if (isLandscapeNow()) return;
     rotOn();
     toast('把手机横过来就是满屏；系统的自动旋转关了也能看');
+  }
+
+  async function enterFs() {
+    if (pFsBusy) return;
+    const w = $('#pWrap');
+    const v = PV();
+    const handheld = isHandheldScreen();
+
+    // 电脑端：保持原来的标准全屏，不锁方向、不做安全区判断
+    if (!handheld) {
+      if (hasElementFs()) {
+        const ok = await tryElementFs();
+        if (ok) { if (w) w.classList.add('fsfill'); applyFit(); return; }
+      }
+      if (w) w.classList.add('fsfill');
+      applyFit();
+      return;
+    }
+
+    pFsBusy = true;
+    try {
+      // 1) 安卓 Chrome/Edge 等：先走元素级 Fullscreen API，自定义控制条完整保留
+      if (hasElementFs()) {
+        const ok = await tryElementFs();
+        if (ok) {
+          if (w) w.classList.add('fsfill');
+          applyFit();
+          const locked = await lockLandscape();
+          if (locked) await new Promise(r => setTimeout(r, 420));
+          else await new Promise(r => setTimeout(r, 120));
+          if (!isLandscapeNow()) rotOn();
+          await new Promise(r => setTimeout(r, 100));
+          if (fsCoversScreen()) {
+            if (w && w.classList.contains('fsrot-wrap')) toast('把手机横过来就是满屏；系统的自动旋转关了也能看');
+            return;
+          }
+          // 浏览器全屏了但视口仍缩在状态栏/挖孔下面：有原生 <video> 全屏就换过去
+          if (webkitVideoFsReady()) {
+            await leaveWebFs();
+            if (enterNativeVideoFs()) return;
+            if (hasElementFs()) {
+              const again = await tryElementFs();
+              if (again) { if (w) w.classList.add('fsfill'); applyFit(); return; }
+            }
+          } else {
+            // 没有别的真全屏能力，保留当前网页全屏，至少比退回小窗强
+            if (w && !w.classList.contains('fsrot-wrap')) w.classList.add('fsfill');
+            applyFit();
+            return;
+          }
+        }
+      }
+
+      // 2) iPhone Safari / WKWebView / 微信 X5 等没有元素级全屏：走 <video> 原生全屏
+      if (hasWebkitVideoFs(v)) {
+        if (!webkitVideoFsReady()) { toast('视频还在加载，稍等一秒再点全屏'); return; }
+        if (enterNativeVideoFs()) return;
+      }
+
+      // 3) 什么真全屏都不支持：网页全屏兜底，并明确提示当前浏览器做不到铺满
+      await cssPseudoFs();
+      if (!pFsTipShown) {
+        pFsTipShown = true;
+        toast('当前浏览器不支持真全屏，建议换 Chrome 或系统浏览器打开');
+      }
+    } finally {
+      pFsBusy = false;
+    }
   }
 
   function isLandscapeNow() {
@@ -5156,10 +5371,16 @@ async function playItem(id, dir, title, opt) {
   }
 
   function exitFs() {
-    rotOff();
-    const w = $('#pWrap');
-    if (w) w.classList.remove('fsfill');
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    const v = PV();
+    if (pNativeFs) {
+      // iOS 的原生视频全屏没有公开的退出 API，只能点系统播放器左上角“完成/返回”；
+      // 个别安卓浏览器提供 webkitExitFullscreen，就顺手退掉。
+      try {
+        if (v && typeof v.webkitExitFullscreen === 'function') { v.webkitExitFullscreen(); return; }
+      } catch (e) {}
+      return;
+    }
+    leaveWebFs();
   }
 
   // ---- 画面比例：适应（留黑边，不裁画面）/ 铺满（裁两边，不留边） ----
@@ -5205,13 +5426,15 @@ async function playItem(id, dir, title, opt) {
     if (isFsNow()) exitFs(); else enterFs();
   };
 
-  // 用户用系统返回/手势退出全屏时，把旋转状态一起收掉
-  document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement) {
-      const w = $('#pWrap');
-      if (w) w.classList.remove('fsfill');
-      if (w && !w.classList.contains('fsrot-wrap')) rotOff();
-    }
+  // 用户用系统返回/手势退出全屏时，把网页全屏和旋转状态一起收掉
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((evt) => {
+    document.addEventListener(evt, () => {
+      if (!fsElement()) {
+        const w = $('#pWrap');
+        if (w) w.classList.remove('fsfill');
+        if (!pNativeFs) rotOff();
+      }
+    });
   });
 
   // 手机自己转成横屏了（系统自动旋转开着）就把手动旋转撤掉，改成铺满，别退回小窗
@@ -12672,6 +12895,17 @@ async function loadLibrary(fresh, silentBg) {
   try {
     // 手动刷新实测十来秒，默认 15 秒就超时；这里给足 45 秒，并且超时后不自动再发一次
     const next = await api('GET', '/api/library/live' + (fresh ? '?fresh=1' : ''), undefined, fresh ? { timeoutMs: 45000, noRetry: true } : undefined);
+    // 115 还没登录：不要当 500/空库，给明确的扫码引导；已有缓存时保留缓存
+    if (next && next.need115) {
+      const msg = next.msg || '115 尚未登录，请先扫码登录';
+      if (!LIB || !Array.isArray(LIB.items) || !LIB.items.length) {
+        LIB = { ok: false, need115: true, items: [], trash: [], msg };
+        LIB_SYNCED = false;
+        renderLibrary();
+      }
+      if (fresh && libSyncOn) libSyncEnd('115 尚未登录，请先扫码登录', 'warn');
+      return;
+    }
     // 服务端旧缓存里可能混着原盘附带的 .nfo / 字幕 / 小图（不是片子，点开还播不了）；前端也过滤一层，刷新页面立刻干净
     if (Array.isArray(next.items)) next.items = next.items.filter((x) => !isSideItem(x));
     if (Array.isArray(next.trash)) next.trash = next.trash.filter((x) => !isSideItem(x));
@@ -13038,7 +13272,10 @@ function renderLibrary(noPoster) {
     let msg = '没有符合条件的条目';
     let extra = '';
     const kw = String(libQ || '').trim();
-    if (isTrash) msg = '回收站是空的';
+    if (LIB.need115) {
+      msg = esc(LIB.msg || '115 尚未登录，请先扫码登录');
+      extra = `<div style="margin-top:.8rem"><button class="sm" id="emptyQr">扫码登录 115</button></div>`;
+    } else if (isTrash) msg = '回收站是空的';
     else if (isPrivate) msg = '私人片库还是空的：在公共影视库里右键/长按一部，点「设为私人」';
     else if (isFav) msg = '还没有星标条目，点条目右边的 ☆ 就能收藏';
     else if (isTool) msg = '本工具还没有入库过东西';
@@ -13059,6 +13296,8 @@ function renderLibrary(noPoster) {
     $('#library').innerHTML = `<div class="empty">${msg}${extra}</div>`;
     const ec = $('#emptyClear');
     if (ec) ec.onclick = () => clearAllFilters();
+    const eqr = $('#emptyQr');
+    if (eqr) eqr.onclick = () => openQrLogin();
     const ef = $('#emptyFind');
     if (ef) ef.onclick = () => goFindOnline(kw, false);
     const eb = $('#emptyBest');
