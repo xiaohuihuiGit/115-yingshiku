@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261225d">
+  <link rel="stylesheet" href="/css/app.css?v=20261225l">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -68,17 +68,13 @@
       </div>
     </div>
     <div class="hdr-tools">
-      <!-- 顶栏只留工具、通知、设置。AI 找片和电视台收进「工具」，不再和内容导航抢位置 -->
-      <div class="notif-wrap tool-wrap" id="toolWrap">
-        <button class="icon tool-btn" id="toolBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="toolPanel" title="工具：AI 找片">✦ 工具</button>
-        <div class="notif-panel tool-panel" id="toolPanel" role="menu">
-          <div class="np-head"><span>工具</span><button class="ghost sm" id="toolClose" type="button">关闭</button></div>
-          <div class="tool-list">
-            <button class="tool-item" id="toolAi" type="button" role="menuitem"><span class="ti" aria-hidden="true">✦</span><span class="tx"><b>AI 找片</b><em>一句话找片，不知道片名也能找</em></span><span class="tchev" aria-hidden="true">›</span></button>
-            <a class="tool-item" href="/live.html?from=main" role="menuitem"><span class="ti" aria-hidden="true">📺</span><span class="tx"><b>电视台</b><em>央视、卫视、家乡台，点开就能看</em></span><span class="tchev" aria-hidden="true">›</span></a>
-          </div>
-        </div>
-      </div>
+      <!-- AI 找片、电视台直接放顶栏：不用再点「工具」展开，一眼就能看到；手机端自动缩成「AI」「电视」短标签 -->
+      <button class="icon hdr-entry hdr-ai" id="hdrAi" type="button" title="AI 找片：说一句想看什么，直接找片库能播的" aria-label="AI 找片">
+        <span class="hdr-ico" aria-hidden="true">✦</span><span class="hdr-lb-full">AI 找片</span><span class="hdr-lb-short">AI</span>
+      </button>
+      <a class="icon hdr-entry hdr-tv" id="hdrTv" href="/live.html?from=main" title="电视台：央视、卫视、家乡台，点开就能看" aria-label="电视台">
+        <span class="hdr-ico" aria-hidden="true">📺</span><span class="hdr-lb-full">电视台</span><span class="hdr-lb-short">电视</span>
+      </a>
       <!-- 在外看片的提醒：装 Tailscale 走直连，别拿域名硬扛 -->
       <div class="notif-wrap" id="tsWrap">
         <button class="icon" id="tsBtn" title="在外面看怎么不卡：装 Tailscale 走直连" aria-label="远程观看怎么连">
@@ -112,7 +108,7 @@
           <div class="np-list" id="notifList"></div>
         </div>
       </div>
-      <button class="icon" id="setBtn" title="设置：字号、主题、刷新频率">⚙ 设置<span class="vn" id="vnAdmin"></span></button>
+      <button class="icon" id="setBtn" title="设置：字号、主题、刷新频率"><span aria-hidden="true">⚙</span><span class="hdr-btn-lb">设置</span><span class="vn" id="vnAdmin"></span></button>
     </div>
   </header>
   <!-- 遮罩放在 body 层：header 自带 backdrop-filter，会把内部 fixed 元素变成「相对 header 定位」，遮罩就只盖住顶栏那一条 -->
@@ -161,7 +157,7 @@
         <span class="ai-mark" aria-hidden="true">✦</span>
         <div class="ai-head-txt">
           <h2>AI 找片</h2>
-          <p>说一句想看什么就行，我自己翻片库、查人物、上网找，不用再手动点「连同网上」。</p>
+          <p>说一句想看什么，我先从片库找；能播的直接点开，库里没有的加入想看，每日推荐自动找。</p>
         </div>
       </div>
       <button type="button" class="ai-new" id="aiNew" hidden>＋ 新对话</button>
@@ -170,25 +166,18 @@
       <div class="ai-hero" id="aiHero">
         <div class="ai-hero-ic" aria-hidden="true">✦</div>
         <div class="ai-hero-title">今天想看点什么？</div>
-        <div class="ai-hero-sub">直接说人话就行：片名、演员、角色线索都可以。我会先翻你家的片库，没有就自动去豆瓣和网上找。</div>
-        <div class="ai-samples" id="aiExamples" aria-label="可以这样问">
-          <button type="button" class="ai-sample" data-ai-q="我想看成龙的电影"><span class="ai-sample-tag">人物</span><b>我想看成龙的电影</b><em>按演员挑口碑电影</em></button>
-          <button type="button" class="ai-sample" data-ai-q="我想看杨幂的电视剧"><span class="ai-sample-tag">人物</span><b>我想看杨幂的电视剧</b><em>库里已有的直接找出来</em></button>
-          <button type="button" class="ai-sample" data-ai-q="我想看《洛洛历险记》"><span class="ai-sample-tag">片名</span><b>我想看《洛洛历险记》</b><em>库里没有就自动上网找</em></button>
-          <button type="button" class="ai-sample" data-ai-q="我想看《铠甲勇士》里面有个“新男”的那部电视剧，你帮我找一下它叫什么"><span class="ai-sample-tag">角色</span><b>铠甲勇士里“新男”那部叫什么</b><em>只记得角色也能帮我认片</em></button>
-          <button type="button" class="ai-sample" data-ai-q="2024 年后的高分悬疑"><span class="ai-sample-tag">口味</span><b>2024 年后的高分悬疑</b><em>不点名，按类型口碑挑</em></button>
-        </div>
+        <div class="ai-hero-sub">直接说片名、演员或角色线索，我先翻你家片库；有的直接播，没有的加入想看，让每日推荐接着找。</div>
       </div>
     </div>
     <form class="ai-composer" id="aiForm" autocomplete="off">
       <label class="ai-inputbox" for="aiQ">
         <span class="ai-input-mark" aria-hidden="true">✦</span>
-        <textarea id="aiQ" rows="1" maxlength="120" placeholder="说一句你想看什么，我来帮你找" enterkeyhint="send" aria-label="告诉 AI 找片你想看什么"></textarea>
+        <textarea id="aiQ" rows="1" maxlength="120" placeholder="说一句想看什么" enterkeyhint="send" aria-label="告诉 AI 找片你想看什么"></textarea>
       </label>
       <button type="submit" class="ai-send" id="aiGo"><span>帮我去找</span><kbd>Enter</kbd></button>
     </form>
     <div class="ai-foot">
-      <span class="ai-foot-tip">输入一句话就会自动开找：本库 → 豆瓣资料 → 网上资源，过程实时可见</span>
+      <span class="ai-foot-tip">只找片库里能直接播的片：本库 → 豆瓣认片；库里没有会帮你加入想看，由每日推荐接着找</span>
       <span class="ai-status" id="aiStatus" role="status"></span>
       <button type="button" class="ai-stop" id="aiStop" hidden>停止</button>
     </div>
@@ -201,7 +190,7 @@
       <button class="ghost sm" id="refreshQ">刷新</button>
     </h2>
     <div id="cloudBar"></div>
-    <div class="hint" style="font-size:.9rem;color:var(--sub);margin:-.15rem 0 .65rem;line-height:1.5">下载完成会自动归档进影视库，无需手动；状态每 8 秒自动同步。标有「仅你可见」的私人影片下载记录，只有你能看到，管理员和普通成员看不到。</div>
+    <div class="hint" style="font-size:.86rem;color:var(--sub);margin:-.15rem 0 .55rem;line-height:1.45">下载完成自动归档，状态每 8 秒同步；标「仅你可见」的私人记录，管理员和普通成员看不到。</div>
     <div id="queue"><div class="empty">暂无任务</div></div>
   </div>
 
@@ -1430,7 +1419,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=752288299a6a" defer></script>
+  <script src="/js/app.build.js?v=cbb0ffdfa4ba" defer></script>
 </body>
 </html>
 

@@ -1113,9 +1113,10 @@ function expandRecentRow(box) {
 function renderContinueRow() {
   const box = $('#recentRow');
   if (!box) return;
-  // 回收站是独立场景，继续观看整行收起来，别挤在上面；收起时让标签栏跟着平滑上移
-  if (document.body.classList.contains('trashing')) {
-    collapseRecentRow();
+  // 回收站、搜索/筛选或切到具体分类时先收起继续观看，把空间让给当前结果
+  if (document.body.classList.contains('trashing') || libQ || timeFilter !== 'all' || hasExtraFilter() || libFilter !== 'all') {
+    if (document.body.classList.contains('trashing')) collapseRecentRow();
+    else box.style.display = 'none';
     return;
   }
   // 已经播到结尾的不再占「继续观看」的位置：100% 的卡片点进去只能重看，
@@ -8154,6 +8155,9 @@ function setFindTab(tab, opts) {
     if (tab === 'queue' && typeof loadQueue === 'function') { loadQueue(); if (typeof markQuickRead === 'function') markQuickRead(); }
     if (tab === 'daily' && typeof loadDaily === 'function') loadDaily();
     if (tab === 'search' && typeof renderSearchIdle === 'function') renderSearchIdle();
+    if (tab === 'ai' && typeof syncAiViewport === 'function') {
+      requestAnimationFrame(() => { syncAiViewport(); requestAnimationFrame(syncAiViewport); });
+    }
     if (prev !== tab) {
       const cardId = tab === 'queue' ? 'card-queue' : tab === 'daily' ? 'card-daily' : tab === 'ai' ? 'card-ai' : 'card-res';
       replayPaneSwap($('#' + cardId));
@@ -8184,6 +8188,33 @@ function setFindTab(tab, opts) {
 
 /* ---------------- AI 找片：说一句话自动找，过程实时可见 ---------------- */
 let AI_SEQ = 0, AI_ABORT = null, AI_TIMEOUT = null, AI_CUR = null;
+// AI 找片是整页对话：卡片高度按当前视口算死，消息区自己滚，输入框始终留在视口里。
+function syncAiViewport() {
+  const card = $('#card-ai');
+  if (!card) return;
+  if (document.body.dataset.v !== 'find' || document.body.dataset.ft !== 'ai') return;
+  if (!card.offsetParent) return;
+  const docTop = card.getBoundingClientRect().top + (window.scrollY || 0);
+  const nav = document.querySelector('.vnav');
+  let navH = 0;
+  if (nav) {
+    const cs = getComputedStyle(nav);
+    if (cs.display !== 'none' && cs.position === 'fixed') {
+      const nr = nav.getBoundingClientRect();
+      if (nr.height) navH = Math.max(0, window.innerHeight - nr.top);
+    }
+  }
+  const bottomGap = Math.max(12, navH + 10);
+  const avail = Math.floor(window.innerHeight - docTop - bottomGap);
+  // 手机端矮屏（账号告警条把卡片往下挤时）不能再拿 340px 兜底，否则卡片会压到固定底栏；
+  // 按实际剩余高度算，只保留一个很低的最小可用高度。
+  const minH = window.innerWidth <= 760 ? 180 : 280;
+  const h = Math.max(minH, avail);
+  card.style.height = h + 'px';
+  card.scrollTop = 0;
+  const th = $('#aiThread');
+  if (th) th.scrollTop = Math.min(th.scrollTop, Math.max(0, th.scrollHeight - th.clientHeight));
+}
 function aiSetStatus(msg) {
   const el = $('#aiStatus');
   if (el) el.textContent = msg || '';
@@ -8209,69 +8240,23 @@ function aiItemRow(x) {
   const name = String(x.name || x.title || '影片');
   const meta = aiMetaOf(x);
   const reason = String(x.reason || x.intro || '').trim();
-  return `<div class="ai-row" data-id="${esc(x.id || '')}" data-d="${esc(x.dir || '')}" data-n="${esc(name)}" role="button" tabindex="0">
+  return `<div class="ai-row" data-id="${esc(x.id || '')}" data-d="${esc(x.dir || '')}" data-n="${esc(name)}" role="button" tabindex="0" title="点击直接播放">
     <div class="ai-poster">${aiPoster(name)}</div>
     <div class="ai-main">
       <div class="ai-name">${esc(name)}</div>
       ${meta ? `<div class="ai-meta">${esc(meta)}</div>` : ''}
       ${reason ? `<div class="ai-reason">${esc(reason)}</div>` : ''}
     </div>
-    <span class="ai-row-go" aria-hidden="true">›</span>
+    <span class="ai-row-go ai-play-go" aria-hidden="true">▶ 播放</span>
   </div>`;
-}
-function aiWebRow(x) {
-  const title = String(x.title || '网上资源');
-  const meta = [x.quality, x.sizeText, x.source].filter(Boolean).join(' · ');
-  const magnet = String(x.magnet || '');
-  const siteId = String(x.siteId || '');
-  let act = '';
-  if (magnet) act = `<a class="ai-open" href="${esc(magnet)}" target="_blank" rel="noopener">打开磁力</a>`;
-  else if (siteId) act = `<button type="button" class="ai-open ai-mag" data-ai-mag="${esc(siteId)}" data-mag-title="${esc(title)}">取磁力</button>`;
-  else act = '<span class="ai-open off">暂无磁力</span>';
-  const hint = magnet ? '网上找到的资源，点右边打开磁力自己挑版本' : (siteId ? '网上找到的资源，点右边按钮现取磁力' : '网上找到的资源，这条暂时没拿到磁力');
-  return `<div class="ai-row ai-web-row">
-    <div class="ai-main">
-      <div class="ai-name">${esc(title)}</div>
-      ${meta ? `<div class="ai-meta">${esc(meta)}</div>` : ''}
-      <div class="ai-reason">${hint}</div>
-    </div>
-    ${act}
-  </div>`;
-}
-async function aiResolveMagnet(btn) {
-  const siteId = String(btn.dataset.aiMag || '').trim();
-  if (!siteId || btn.disabled) return;
-  const old = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '正在取磁力…';
-  try {
-    const r = await api('POST', '/api/v3/ai-find/magnet', { siteId, title: btn.dataset.magTitle || '' }, { timeoutMs: 20000, noRetry: true, quiet: true });
-    if (!r || !r.ok || !r.magnet) throw new Error((r && r.msg) || '这条资源暂时取不到磁力，稍等几秒再点一次');
-    const a = document.createElement('a');
-    a.className = 'ai-open';
-    a.href = r.magnet;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.textContent = '打开磁力';
-    btn.replaceWith(a);
-    const row = a.closest('.ai-web-row');
-    const tip = row && row.querySelector('.ai-reason');
-    if (tip) tip.textContent = '磁力已取到，点右边「打开磁力」就能下载';
-    try { navigator.clipboard && navigator.clipboard.writeText && navigator.clipboard.writeText(r.magnet); } catch (e) { /* 复制失败不影响打开 */ }
-    toast('磁力已取到，点「打开磁力」就能下载');
-  } catch (e) {
-    btn.disabled = false;
-    btn.textContent = old;
-    toast((e && e.message) || '这条资源暂时取不到磁力，稍等几秒再点一次');
-  }
 }
 function aiPickRow(w) {
   const title = String(w.title || '');
   const meta = [w.year ? w.year + ' 年' : '', w.rating ? '豆瓣 ' + w.rating : '', w.type === 'tv' ? '电视剧' : (w.type === 'movie' ? '电影' : '')].filter(Boolean).join(' · ');
-  return `<button type="button" class="ai-pick" data-ai-ask="${esc('我想看《' + title + '》')}">
-    <span class="ai-pick-main"><b>${esc(title)}</b>${meta ? `<em>${esc(meta)}</em>` : ''}</span>
-    <span class="ai-pick-go">去找这部 ›</span>
-  </button>`;
+  return `<div class="ai-pick">
+    <span class="ai-pick-main"><b>${esc(title)}</b><em>${meta ? esc(meta) + ' · ' : ''}库里没有</em></span>
+    <button type="button" class="ai-pick-want" data-ai-want="${esc(title)}">＋ 想看</button>
+  </div>`;
 }
 function aiActionHtml(a) {
   if (!a || typeof a !== 'object') return '';
@@ -8303,7 +8288,7 @@ function aiMissHtml(m) {
       <div class="ai-miss-main">
         <b>${esc(title)}</b>
         ${meta ? `<span>${esc(meta)}</span>` : ''}
-        <p>库里和资源站暂时都没有可直接播放的片源，点下面「加入想看」，每日推荐会继续帮你盯着找。</p>
+        <p>片库里暂时没有能直接播放的片源，点下面「加入想看」，每日推荐会继续帮你盯着找，入库后就能直接看。</p>
       </div>
     </div>
   </div>`;
@@ -8344,13 +8329,12 @@ function aiScrollThread(force) {
 function aiBindTurn(turnEl) {
   turnEl.querySelectorAll('.ai-row[data-id]').forEach((el) => {
     if (!el.dataset.id) return;
-    const open = () => openDetail(el.dataset.id, el.dataset.d || '', el.dataset.n || '');
-    el.onclick = open;
-    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    const play = () => playItem(el.dataset.id, el.dataset.d || '', el.dataset.n || '');
+    el.onclick = play;
+    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } };
   });
   turnEl.querySelectorAll('[data-ai-ask]').forEach((b) => { b.onclick = () => aiAsk(b.dataset.aiAsk || ''); });
   turnEl.querySelectorAll('[data-ai-want]').forEach((b) => { b.onclick = () => aiAddWant(b); });
-  turnEl.querySelectorAll('[data-ai-mag]').forEach((b) => { b.onclick = () => aiResolveMagnet(b); });
   turnEl.querySelectorAll('.ai-miss-poster img').forEach((img) => {
     img.onerror = () => {
       const box = img.parentNode;
@@ -8393,23 +8377,18 @@ function aiPaintResult(turnEl, d) {
     }
     const items = Array.isArray(d.items) ? d.items : [];
     if (items.length) {
-      parts.push(`<div class="ai-sec"><div class="ai-sec-h">你库里找到 ${items.length} 部 <span>点一下看详情</span></div><div class="ai-list">${items.map(aiItemRow).join('')}</div></div>`);
+      parts.push(`<div class="ai-sec"><div class="ai-sec-h">你库里找到 ${items.length} 部 <span>点一下直接播放</span></div><div class="ai-list">${items.map(aiItemRow).join('')}</div></div>`);
     }
     const picks = Array.isArray(d.shortlist) ? d.shortlist : [];
     if (picks.length) {
       const ptype = (d.intent && d.intent.form === 'movie') ? '电影' : ((d.intent && d.intent.form === 'tv') ? '电视剧' : '作品');
       const who = (d.person && d.person.name) ? d.person.name : '';
-      parts.push(`<div class="ai-sec"><div class="ai-sec-h">${esc(who)}口碑靠前的${ptype} <span>点一部直接去找</span></div><div class="ai-picks">${picks.map(aiPickRow).join('')}</div></div>`);
-    }
-    const web = Array.isArray(d.web) ? d.web : [];
-    if (web.length) {
-      const wt = d.webTitle ? '《' + d.webTitle + '》' : '';
-      parts.push(`<div class="ai-sec"><div class="ai-sec-h">网上找到 ${web.length} 条资源 <span>${esc(wt)}点右边拿磁力</span></div><div class="ai-list">${web.map(aiWebRow).join('')}</div></div>`);
+      parts.push(`<div class="ai-sec"><div class="ai-sec-h">${esc(who)}口碑靠前的${ptype} <span>库里没有，可加想看</span></div><div class="ai-picks">${picks.map(aiPickRow).join('')}</div></div>`);
     }
     if (d.miss) parts.push(aiMissHtml(d.miss));
     const acts = Array.isArray(d.actions) ? d.actions.map(aiActionHtml).filter(Boolean) : [];
     if (acts.length) parts.push(`<div class="ai-actions">${acts.join('')}</div>`);
-    if (!items.length && !picks.length && !web.length && !d.miss && !acts.length && !a.title && !a.text) {
+    if (!items.length && !picks.length && !d.miss && !acts.length && !a.title && !a.text) {
       parts.push('<div class="ai-atext">这轮没找到很贴的结果，换个说法再问一次试试，比如带上片名、演员名或“科幻 / 悬疑”。</div>');
     }
   }
@@ -8567,7 +8546,8 @@ async function aiAsk(rawQ) {
     if (!result) throw new Error('这轮没拿到结果，稍后再试一次');
     const near = aiNearBottom(thread);
     aiPaintResult(botEl, result);
-    if (near) thread.scrollTop = thread.scrollHeight;
+    // 结果出来后停在回复开头，先让用户看到「片库里哪部能直接播」，不要一上来滚到最底下的想看清单
+    if (near) thread.scrollTop = Math.max(0, botEl.offsetTop - 8);
   } catch (e) {
     if (seq !== AI_SEQ) return;
     const aborted = !!(ctrl.signal && ctrl.signal.aborted);
@@ -8594,9 +8574,6 @@ async function aiAsk(rawQ) {
     }
   });
   qEl.addEventListener('input', aiGrow);
-  document.querySelectorAll('#aiExamples .ai-sample').forEach((b) => {
-    b.onclick = () => aiAsk(b.dataset.aiQ || b.textContent || '');
-  });
   if (stopBtn) stopBtn.onclick = () => aiStopCurrent('已停止这轮查找，可以换个说法再问。');
   if (newBtn) newBtn.onclick = () => {
     if (AI_ABORT || AI_CUR) aiStopCurrent('已开始新对话。');
@@ -8610,6 +8587,24 @@ async function aiAsk(rawQ) {
     newBtn.hidden = true;
     if (qEl) qEl.focus();
   };
+  window.addEventListener('resize', () => { if (document.body.dataset.ft === 'ai') syncAiViewport(); });
+  window.addEventListener('orientationchange', () => setTimeout(syncAiViewport, 120));
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (document.body.dataset.ft === 'ai') syncAiViewport(); });
+  // 顶部提示条/搜索栏/账号告警出现时会把卡片往下挤，自动按新位置重算高度，输入栏不会被顶出视口
+  let aiSyncQueued = false;
+  const queueAiSync = () => {
+    if (aiSyncQueued || document.body.dataset.ft !== 'ai') return;
+    aiSyncQueued = true;
+    requestAnimationFrame(() => { aiSyncQueued = false; syncAiViewport(); });
+  };
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(queueAiSync);
+    [document.querySelector('header'), document.querySelector('.findtabs'), document.querySelector('.wrap')].forEach((el) => { if (el) ro.observe(el); });
+  }
+  if (window.MutationObserver) {
+    const mo = new MutationObserver(queueAiSync);
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
 })();
 
 function setDailySub(tab) {
@@ -9020,28 +9015,12 @@ $('#vnav').querySelectorAll('button').forEach((b) => {
 });
 initVnavPill();
 initTabPills();
-// 工具菜单：AI 找片 / 电视台收在这里，顶栏只保留工具、通知、设置
-(() => {
-  const wrap = $('#toolWrap'), btn = $('#toolBtn'), panel = $('#toolPanel');
-  if (!wrap || !btn || !panel) return;
-  const close = () => { panel.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); };
-  btn.onclick = (e) => {
-    e.stopPropagation();
-    const on = !panel.classList.contains('on');
-    panel.classList.toggle('on', on);
-    btn.setAttribute('aria-expanded', on ? 'true' : 'false');
-  };
-  const closeBtn = $('#toolClose');
-  if (closeBtn) closeBtn.onclick = close;
-  panel.querySelectorAll('.tool-item').forEach((a) => a.addEventListener('click', close));
-  if ($('#toolAi')) $('#toolAi').onclick = () => {
-    switchView('find', false);
-    setFindTab('ai');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-  document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) close(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
-})();
+// 顶栏入口：AI 找片直接进找片的 AI 分区；电视台走 /live.html
+if ($('#hdrAi')) $('#hdrAi').onclick = () => {
+  switchView('find', false);
+  setFindTab('ai');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
 // 我的页快捷入口：收藏夹 = 影视库 + ★收藏夹分类
 if ($('#hdrFav')) $('#hdrFav').onclick = () => {
   switchView('lib', false);
@@ -9940,22 +9919,32 @@ function renderFixBar(r, q, nofix) {
 var REC_KEY_BASE = 'wb-recent-q';
 function recQKey() { return ME_UID ? REC_KEY_BASE + '-' + ME_UID : REC_KEY_BASE + '-local'; }
 function getRecent() {
+  // 账号还没确认（刚刷新、loadProgress 未回来）时绝不读任何本地搜索记录，避免闪出上一个人的最近搜索
+  if (!ME_UID) return [];
   const k = recQKey();
   try {
-    const a = JSON.parse(localStorage.getItem(k) || '[]');
-    if (Array.isArray(a) && a.length) return a;
-    if (ME_UID) {
-      const old = JSON.parse(localStorage.getItem(REC_KEY_BASE) || '[]');
-      if (Array.isArray(old) && old.length) {
+    const oldRaw = localStorage.getItem(REC_KEY_BASE);
+    if (oldRaw !== null) {
+      let old = [];
+      try { old = JSON.parse(oldRaw || '[]'); } catch (e) { old = []; }
+      let mine = [];
+      try { mine = JSON.parse(localStorage.getItem(k) || '[]') || []; } catch (e) { mine = []; }
+      if (!(Array.isArray(mine) && mine.length) && Array.isArray(old) && old.length) {
+        // 老共享记录只给升级后第一个「自己还没有搜索记录」的账号认领一次
         const cut = old.slice(0, 8);
         localStorage.setItem(k, JSON.stringify(cut));
+        localStorage.removeItem(REC_KEY_BASE);
         return cut;
       }
+      // 其他情况一律清掉旧共享键：已经有自己记录的账号清了，后面的新账号也不会再拿到它
+      localStorage.removeItem(REC_KEY_BASE);
     }
+    const a = JSON.parse(localStorage.getItem(k) || '[]');
     return Array.isArray(a) ? a : [];
   } catch (e) { return []; }
 }
 function pushRecent(q) {
+  if (!ME_UID) return; // 账号未确认前不写任何搜索记录，避免落到公共 local 键
   const a = getRecent().filter((x) => x !== q);
   a.unshift(q);
   try { localStorage.setItem(recQKey(), JSON.stringify(a.slice(0, 8))); } catch (e) { /* 忽略 */ }
@@ -9970,7 +9959,6 @@ function searchIdleHtml() {
     <div class="sidle-t">输入片名开始搜索</div>
     <div class="sidle-sub">支持中文名、英文名、带上年份更准</div>
     <div class="sidle-row"><span class="sidle-l">试试</span>${hot.map((x) => `<button class="chip" data-hq="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-    <div class="sidle-row sidle-recent"><span class="sidle-l">最近</span><span id="sidleRecent"></span></div>
   </div>`;
 }
 function bindSearchIdle() {
@@ -11357,6 +11345,7 @@ function qDetail(x, pct) {
   }
   if (x.state === 'settling') {
     const at = qClock(x.settlingAt);
+    if (x.waitNote) return `115 已下完，等待归档${at ? ` · 开始于 ${at}` : ''}`;
     return `115 已下完，正在搬进影视库${at ? ` · 开始于 ${at}` : ''} · 通常 1–3 分钟`;
   }
   if (x.state === 'done') {
@@ -11482,7 +11471,7 @@ async function loadQueue() {
         ));
       const autoCount = Number(x.autoSwitchCount) || 0;
       const autoMaxed = autoCount >= 2;
-      const stuckTip = live && switchReady && x.state !== 'dl_failed' && !x.switchNote
+      const stuckTip = live && switchReady && x.state !== 'dl_failed' && !x.switchNote && !x.waitNote
         ? (x.state === 'pending'
           ? `排队 ${stuckMin} 分钟还没开始；可以点「换源」手动试一个`
           : (autoMaxed
@@ -11503,6 +11492,7 @@ async function loadQueue() {
           </div>
           ${privRec ? '<div class="qdetail" style="color:var(--accent)">私人影片：这条下载记录只有你能看到，管理员和普通成员都看不到</div>' : ''}
           ${detail ? `<div class="qdetail">${esc(detail)}</div>` : ''}
+          ${live && x.waitNote ? `<div class="qdetail" style="color:var(--warn)">${esc(x.waitNote)}</div>` : ''}
           ${live && switchText ? `<div class="qdetail" style="color:var(--ok)">${esc(switchText)}</div>` : ''}
           ${live && x.switchError ? `<div class="qdetail" style="color:var(--warn)">换源没完成：${esc(x.switchError)}</div>` : ''}
           ${stuckTip ? `<div class="qdetail" style="color:var(--warn)">${esc(stuckTip)}</div>` : ''}
@@ -12125,10 +12115,15 @@ async function loadLibrary(fresh, silentBg) {
       const cached = raw && raw.data ? raw.data : raw;      // 兼容旧格式
       cacheAt = (raw && Number(raw.at)) || 0;
       if (cached && Array.isArray(cached.items) && cached.items.length) {
-        // 本地快照只存公共内容：私人影片和回收站里的私人记录可能属于上一个登录的 owner，
-        // 同一台设备换家人登录时绝不能从 localStorage 把这部分翻出来。
-        cached.items = cached.items.filter((x) => !isSideItem(x) && !x.private);
-        if (Array.isArray(cached.trash)) cached.trash = cached.trash.filter((x) => !isSideItem(x) && !x.private);
+        // 本地快照只存公共内容：私人影片、私人回收站记录、以及上一个人的星标都不能落盘，
+        // 否则同一台设备换家人登录时会从 localStorage 把私人条目或星标状态翻出来。
+        const stripStar = (x) => {
+          if (!x || x.star === undefined) return x;
+          const { star, ...rest } = x;
+          return rest;
+        };
+        cached.items = cached.items.filter((x) => !isSideItem(x) && !x.private).map(stripStar);
+        if (Array.isArray(cached.trash)) cached.trash = cached.trash.filter((x) => !isSideItem(x) && !x.private).map(stripStar);
         LIB = cached; usedCache = true;
         if (cached.rev != null) lastLibRev = Number(cached.rev) || 0;
         renderLibrary();
@@ -12165,10 +12160,15 @@ async function loadLibrary(fresh, silentBg) {
     // 存一份给下次秒开；太大就跳过，别把 localStorage 占满。
     // 私人影片/私人回收站记录不写进本机快照，避免同一浏览器换账号登录时泄露。
     try {
+      const stripStar = (x) => {
+        if (!x || x.star === undefined) return x;
+        const { star, ...rest } = x;
+        return rest;
+      };
       const pubCache = {
         ...next,
-        items: (next.items || []).filter((x) => !x.private),
-        trash: (next.trash || []).filter((x) => !x.private),
+        items: (next.items || []).filter((x) => !x.private).map(stripStar),
+        trash: (next.trash || []).filter((x) => !x.private).map(stripStar),
       };
       const s = JSON.stringify({ at: Date.now(), rev: Number(next.rev) || 0, data: pubCache });
       if (s.length < 3 * 1024 * 1024) localStorage.setItem('wb-lib-cache', s);
@@ -13868,19 +13868,22 @@ function syncSearchBar() {
   if (v === 'sub' || v === 'me') { bar.style.display = 'none'; return; }
   bar.style.display = '';
   const inLib = v === 'lib';
+  const narrow = innerWidth <= 640;
   const q = $('#q');
   if (inLib) {
-    q.placeholder = innerWidth <= 640 ? '搜片名，输入即筛选' : '在影视库里找片名…（输入即筛选）';
+    q.placeholder = narrow ? '搜片名，输入即筛选' : '在影视库里找片名…（输入即筛选）';
     $('#go').style.display = 'none';        // 输入就筛了，不用再点一下「筛选」
     $('#goWeb').style.display = '';         // 库里没有 → 去网上找
     $('#best').style.display = 'none';
   } else {
-    q.placeholder = '输入片名，例如：流浪地球 / 沙丘 / 奥本海默';
+    q.placeholder = narrow ? '搜片名，例如：流浪地球' : '输入片名，例如：流浪地球 / 沙丘 / 奥本海默';
     $('#go').style.display = '';
     $('#go').textContent = '搜索';
     $('#goWeb').style.display = 'none';
     $('#best').style.display = '';
   }
+  // 手机端把「自动挑最佳版本」收成短标签，搜索框和两个按钮才能在一行里放下
+  $('#best').textContent = narrow ? '挑最佳版本' : '自动挑最佳版本';
 }
 function submitSearch() {
   curZy = '';
@@ -13904,6 +13907,7 @@ function submitSearch() {
 
 $('#go').onclick = submitSearch;
 $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) submitSearch(); });
+window.addEventListener('resize', () => { try { syncSearchBar(); } catch (e) { /* 忽略 */ } }, { passive: true });
 // 不管当前在哪，强制去资源站搜
 $('#goWeb').onclick = () => {
   const q = ($('#q').value || '').trim();
@@ -14107,6 +14111,15 @@ $('#toolbar').addEventListener('click', (e) => {
 });
 // 手机端筛选收起/展开。桌面端这个按钮由 CSS 隐藏，三行筛选仍然常驻。
 const libFilterBtn = $('#libFilterBtn');
+// 把筛选按钮挪进影视库标题行：手机上不再单独占一整行，且仍在标题右侧一眼可见。
+{
+  const libActs = document.querySelector('#card-lib .h2acts');
+  const libFBox = $('#libFilterBox');
+  if (libFilterBtn && libActs && libFBox) {
+    libActs.insertBefore(libFilterBtn, libActs.firstChild);
+    libFBox.remove();
+  }
+}
 if (libFilterBtn) libFilterBtn.onclick = () => {
   const open = document.body.classList.toggle('lib-filter-open');
   libFilterBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -14419,6 +14432,8 @@ async function loadMe() {
 $('#meLogout').onclick = async () => {
   if (!confirm('退出登录？下次要用手机号和密码重新登录。')) return;
   await api('POST', '/api/auth/logout').catch(() => {});
+  // 只清 cookie 不够：app 每次启动会拿 localStorage 里的 hub_token 自动续回登录态
+  hubTokenClear();
   location.href = '/login.html';
 };
 // 后台对齐降频：页面在后台完全不发请求，前台也不再每十几秒读一次状态

@@ -1,5 +1,5 @@
   :root{
-    --wb-css-v:20261225d;
+    --wb-css-v:20261225l;
     --bg:#131417; --card:#1b1c20; --card2:#22242a; --line:#2e3038; --line2:#262831;
     --txt:#eceef3; --sub:#9aa1ad; --accent:#4e9ff0; --accent-soft:#152a41; --accent-line:#25507d;
     --ok:#4bc98c; --ok-soft:#12301f; --warn:#e6a942; --warn-soft:#33260f; --danger:#f0736b; --danger-soft:#3a1d1c;
@@ -61,10 +61,11 @@
   body[data-v="find"][data-ft="search"] #card-res{display:block}
   body[data-v="find"][data-ft="queue"] #card-queue{display:block}
   body[data-v="find"][data-ft="daily"] #card-daily{display:block}
-  body[data-v="find"][data-ft="ai"] #card-ai{display:block}
-  /* AI 找片：对话式找片助手，输入一句话自动查本库/豆瓣/网上，过程实时显示 */
-  .ai-card{overflow:hidden}
-  .ai-head{display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.9rem 1.05rem;border-bottom:1px solid var(--line2);background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 7%,var(--card)),var(--card))}
+  body[data-v="find"][data-ft="ai"] #card-ai{display:flex;flex-direction:column;margin-bottom:0}
+  /* AI 找片：只找片库里能直接播的片；整张卡片锁在视口内，对话区自己滚，输入栏永远可见 */
+  .ai-card{display:flex;flex-direction:column;min-height:0;overflow:hidden;height:calc(100vh - 10.6rem);height:calc(100dvh - 10.6rem)}
+  body[data-v="find"][data-ft="ai"] .wrap{padding-bottom:0}
+  .ai-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.9rem 1.05rem;border-bottom:1px solid var(--line2);background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 7%,var(--card)),var(--card))}
   .ai-head-main{display:flex;align-items:center;gap:.75rem;min-width:0}
   .ai-mark{flex:none;width:2.3rem;height:2.3rem;border-radius:.72rem;display:grid;place-items:center;color:#fff;font-size:1rem;background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 55%,#8b5cf6));box-shadow:0 8px 18px -12px var(--accent)}
   .ai-head-txt{min-width:0}
@@ -72,8 +73,8 @@
   .ai-head-txt p{margin:.12rem 0 0;font-size:.78rem;color:var(--sub);line-height:1.5}
   .ai-new{flex:none;border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:999px;padding:.3rem .7rem;font-size:.76rem;font-family:inherit;cursor:pointer;white-space:nowrap}
   .ai-new:hover{color:var(--txt);border-color:var(--accent-line)}
-  .ai-thread{position:relative;padding:.95rem 1.05rem .3rem;min-height:18rem;max-height:min(63vh,660px);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
-  .ai-thread:not(.has-turns){display:flex;align-items:center;justify-content:center;padding:1.35rem 1.05rem 1.5rem}
+  .ai-thread{position:relative;flex:1 1 0%;height:auto;min-height:0;padding:.95rem 1.05rem .3rem;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;scrollbar-gutter:stable}
+  .ai-thread:not(.has-turns){display:flex;align-items:center;justify-content:center;padding:1.1rem 1.05rem 1.15rem}
   .ai-hero{width:100%;max-width:44rem;text-align:center}
   .ai-hero[hidden]{display:none}
   .ai-hero-ic{width:3rem;height:3rem;margin:0 auto .7rem;border-radius:.95rem;display:grid;place-items:center;font-size:1.25rem;color:#fff;background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 55%,#8b5cf6));box-shadow:0 12px 26px -16px var(--accent)}
@@ -138,21 +139,17 @@
   .ai-reason{font-size:.77rem;color:var(--accent);line-height:1.5;margin-top:.2rem;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
   .ai-row-go{flex:none;align-self:center;color:var(--sub);font-size:1.05rem;line-height:1}
   .ai-row:hover .ai-row-go{color:var(--accent)}
-  .ai-web-row{cursor:default;align-items:center}
-  .ai-web-row:hover{transform:none}
-  .ai-open{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;height:2.15rem;min-width:5rem;padding:0 .8rem;border-radius:.5rem;border:1px solid var(--line);background:var(--card2);color:var(--txt);font-size:.78rem;line-height:1;text-decoration:none;white-space:nowrap;font-family:inherit;cursor:pointer}
-  .ai-open:hover{background:var(--card);border-color:var(--accent-line)}
-  .ai-open.ai-mag{border-color:var(--accent-line);background:var(--accent-soft);color:var(--accent);font-weight:600}
-  .ai-open.ai-mag:hover{filter:brightness(1.04);background:var(--accent-soft)}
-  .ai-open:disabled{opacity:.7;cursor:default}
-  .ai-open.off{opacity:.55;cursor:default;border-style:dashed}
-  .ai-open.off:hover{background:var(--card2);border-color:var(--line)}
+  .ai-play-go{display:inline-flex;align-items:center;justify-content:center;height:2rem;padding:0 .72rem;border-radius:999px;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--accent);font-size:.77rem;font-weight:600;white-space:nowrap}
+  .ai-row:hover .ai-play-go{background:var(--accent);border-color:var(--accent);color:#fff}
   .ai-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.42rem}
-  .ai-pick{display:flex;align-items:center;justify-content:space-between;gap:.55rem;padding:.52rem .68rem;border:1px solid var(--line);border-radius:.6rem;background:var(--card);color:var(--txt);font-family:inherit;text-align:left;cursor:pointer;transition:border-color .18s ease,background-color .18s ease}
+  .ai-pick{display:flex;align-items:center;justify-content:space-between;gap:.55rem;padding:.52rem .68rem;border:1px solid var(--line);border-radius:.6rem;background:var(--card);color:var(--txt);font-family:inherit;text-align:left;cursor:default;transition:border-color .18s ease,background-color .18s ease}
   .ai-pick:hover{border-color:var(--accent-line);background:color-mix(in srgb,var(--accent) 6%,var(--card))}
-  .ai-pick-main{min-width:0}
+  .ai-pick-main{flex:1;min-width:0}
   .ai-pick b{display:block;font-size:.84rem;font-weight:600;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ai-pick em{display:block;font-style:normal;font-size:.72rem;color:var(--sub);line-height:1.45;margin-top:.06rem}
+  .ai-pick-want{flex:none;display:inline-flex;align-items:center;justify-content:center;height:1.95rem;padding:0 .68rem;border-radius:999px;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--accent);font-size:.76rem;font-weight:600;font-family:inherit;line-height:1;cursor:pointer;white-space:nowrap}
+  .ai-pick-want:hover{background:var(--accent);border-color:var(--accent);color:#fff}
+  .ai-pick-want:disabled{opacity:.68;cursor:default;filter:none;background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
   .ai-pick-go{flex:none;font-size:.73rem;color:var(--accent);white-space:nowrap}
   .ai-miss{display:flex;align-items:center;gap:.8rem;margin-top:.8rem;padding:.62rem;border:1px dashed var(--line);border-radius:.7rem;background:var(--card)}
   .ai-miss-poster{width:3.9rem;flex:none;aspect-ratio:2/3;border-radius:.42rem;overflow:hidden;border:1px solid var(--line2);background:var(--card2)}
@@ -169,7 +166,7 @@
   .ai-act.ghost{background:var(--card);border-color:var(--line);color:var(--txt);font-weight:500}
   .ai-act.ghost:hover{border-color:var(--accent-line);color:var(--accent);filter:none}
   .ai-act:disabled{opacity:.68;cursor:default;filter:none}
-  .ai-composer{display:flex;align-items:flex-end;gap:.5rem;margin:.2rem .95rem .55rem;padding:.4rem .45rem .4rem .8rem;border:1px solid var(--line);border-radius:1.05rem;background:var(--card2);transition:border-color .18s ease,box-shadow .18s ease}
+  .ai-composer{flex:none;display:flex;align-items:flex-end;gap:.5rem;margin:.2rem .95rem .55rem;padding:.4rem .45rem .4rem .8rem;border:1px solid var(--line);border-radius:1.05rem;background:var(--card2);transition:border-color .18s ease,box-shadow .18s ease}
   .ai-composer:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 12%,transparent)}
   .ai-inputbox{flex:1;min-width:0;display:flex;align-items:flex-start;gap:.45rem;cursor:text}
   .ai-input-mark{flex:none;color:var(--accent);font-size:.9rem;line-height:2.4rem}
@@ -179,7 +176,7 @@
   .ai-send:hover{filter:brightness(1.06)}
   .ai-send:active{transform:scale(.98)}
   .ai-send kbd{font-family:inherit;font-size:.65rem;font-weight:500;opacity:.82;border:1px solid rgba(255,255,255,.4);border-radius:.3rem;padding:.02rem .28rem;line-height:1.35}
-  .ai-foot{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;padding:0 1rem .7rem;font-size:.72rem;color:var(--sub);line-height:1.5}
+  .ai-foot{flex:none;display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;padding:0 1rem .7rem;font-size:.72rem;color:var(--sub);line-height:1.5}
   .ai-foot-tip{min-width:0}
   .ai-status{color:var(--accent)}
   .ai-status:empty{display:none}
@@ -190,34 +187,40 @@
     .findtabs{position:static;top:auto;margin:.1rem 0 .8rem;width:100%;justify-content:space-between}
     .findtabs button{flex:1;padding:.42rem .5rem}
     .findtabs .find-ai{flex:1;justify-content:center;border-left:0;margin-left:0;padding:.42rem .5rem}
-    /* 手机端不把对话锁在卡片内小窗里：整页自然滚动，输入条吸在底部导航上方，随时能接着问 */
-    .ai-card{overflow:visible}
-    .ai-head{padding:.72rem .82rem;border-radius:.8rem .8rem 0 0}
-    .ai-mark{width:2rem;height:2rem;border-radius:.62rem;font-size:.9rem}
+    /* 手机端也让整张 AI 卡片锁在视口内：对话区自己滚，输入栏固定在卡片底部，不再被导航栏盖住 */
+    .ai-card{overflow:hidden;border-radius:.8rem}
+    .ai-head{padding:.62rem .78rem;border-radius:.8rem .8rem 0 0}
+    .ai-mark{width:1.9rem;height:1.9rem;border-radius:.6rem;font-size:.88rem}
+    .ai-head-txt h2{font-size:.94rem}
     .ai-head-txt p{display:none}
-    .ai-thread{padding:.82rem .78rem .2rem;max-height:none;overflow:visible;min-height:0}
-    .ai-thread.has-turns{padding-bottom:4.5rem}
-    .ai-thread:not(.has-turns){padding:1rem .78rem 4.6rem}
-    .ai-hero-ic{width:2.5rem;height:2.5rem;border-radius:.82rem;font-size:1.05rem;margin-bottom:.45rem}
-    .ai-hero-title{font-size:1.08rem}
-    .ai-hero-sub{font-size:.8rem;line-height:1.55}
-    .ai-samples{grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;margin-top:.85rem}
-    .ai-sample{padding:.5rem .56rem;gap:.1rem}
-    .ai-sample b{font-size:.8rem;line-height:1.4;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-    .ai-sample{min-width:0;overflow:hidden}
-    .ai-sample em{display:none}
+    .ai-thread{padding:.7rem .7rem .18rem;max-height:none;overflow-y:auto;min-height:0;height:auto;flex:1 1 0%;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-gutter:auto}
+    .ai-thread:not(.has-turns){padding:.75rem .7rem}
+    .ai-hero-ic{width:2.3rem;height:2.3rem;border-radius:.78rem;font-size:1rem;margin-bottom:.35rem}
+    .ai-hero-title{font-size:1.04rem}
+    .ai-hero-sub{font-size:.78rem;line-height:1.55}
     .ai-bubble{max-width:88%}
-    .ai-bot{padding:.6rem .7rem .66rem}
-    .ai-sec-h{display:block;padding-left:.55rem;position:relative}
+    .ai-bot{padding:.58rem .66rem .64rem}
+    .ai-avatar{width:1.65rem;height:1.65rem;border-radius:.52rem;font-size:.72rem}
+    .ai-turn{gap:.45rem;margin-bottom:.72rem}
+    .ai-sec-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 .35rem;padding-left:.55rem;position:relative}
     .ai-sec-h::before{position:absolute;left:0;top:.34rem}
-    .ai-sec-h span{display:inline;margin-left:.22rem}
+    .ai-sec-h span{display:inline;margin-left:0}
     .ai-picks{grid-template-columns:1fr}
-    .ai-row{padding:.52rem .58rem;gap:.58rem}
-    .ai-poster{width:2.95rem}
-    .ai-composer{position:fixed;left:.55rem;right:.55rem;bottom:calc(3.35rem + env(safe-area-inset-bottom,0px));z-index:16;margin:0;padding:.32rem .32rem .32rem .66rem;gap:.35rem;box-shadow:0 10px 24px -12px rgba(0,0,0,.45)}
-    .ai-send{padding:0 .78rem}
+    .ai-row{padding:.5rem .52rem;gap:.52rem;align-items:center}
+    .ai-poster{width:2.85rem}
+    .ai-name{font-size:.87rem;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.35}
+    .ai-meta{white-space:normal;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}
+    .ai-play-go{height:1.85rem;padding:0 .58rem;font-size:.73rem}
+    .ai-pick{padding:.48rem .54rem;gap:.45rem}
+    .ai-pick b{font-size:.82rem}
+    .ai-pick-want{height:1.85rem;padding:0 .56rem;font-size:.73rem}
+    .ai-miss{gap:.58rem;padding:.52rem;margin-top:.65rem}
+    .ai-miss-poster{width:3.1rem}
+    .ai-composer{position:static;left:auto;right:auto;bottom:auto;z-index:auto;margin:.12rem .55rem .4rem;padding:.3rem .3rem .3rem .62rem;gap:.32rem;box-shadow:none}
+    .ai-send{height:2.25rem;padding:0 .72rem;font-size:.82rem}
     .ai-send kbd{display:none}
-    .ai-foot{padding:0 .78rem 4.1rem}
+    #card-ai .ai-inputbox textarea{height:2.25rem;line-height:1.45;padding:.4rem 0}
+    .ai-foot{padding:0 .62rem .5rem;gap:.3rem}
     .ai-foot-tip{display:none}
   }
   @media (prefers-reduced-motion:reduce){
@@ -3292,4 +3295,227 @@ header{align-items:center}
 @media (max-width:1199px){
   .hdr-search .search{flex:1 1 100%;width:100%;min-width:0}
   .hdr-search .search #goWeb{margin-left:auto}
+}
+
+/* ===== 20261225e 手机端巡检修订：寸土寸金，少折行、少留白、少重复 =====
+   这一层全部追加在文件最后，用来压过前面按桌面思路写的旧规则。
+   1) 顶栏：窄屏工具按钮只留图标；搜索框 + 动作按钮同一行，「全网找」不再独占一行
+   2) 找片：非搜索 tab 收起无关的搜索栏；搜索空态去掉重复的「最近」
+   3) 影视库：筛选按钮收进标题行；搜索/筛选时收起「继续观看」；360 窄屏海报 3 列
+   4) 搜索结果：作品卡季数区单行不堆叠，资源行更紧凑
+   5) 每日推荐 / 追更 / 想看：压掉多余高度 */
+.hdr-tools #setBtn{display:inline-flex;align-items:center;gap:.3rem}
+#libFilterBtn{display:none}
+body.trashing #libFilterBtn{display:none!important}
+
+/* 1) 顶栏与搜索栏 */
+@media (max-width:760px){
+  /* 找片里只有「搜索」子页需要搜索框；下载列表 / 每日推荐 / AI 找片不占这 90px */
+  body[data-v="find"]:not([data-ft="search"]) .hdr-search{display:none!important}
+  header{gap:.65rem}
+}
+@media (max-width:640px){
+  .hdr-tools{gap:.35rem}
+  .findtabs{margin:.05rem 0 .55rem}
+  .recent{margin:0 0 .45rem}
+  .notes{font-size:.8rem;margin:0 0 .55rem;line-height:1.5}
+  .fixbar{margin:0 0 .55rem;font-size:.82rem;padding:.45rem .6rem}
+}
+@media (max-width:380px){
+  /* 360px：品牌 + 四个工具原本会折成两行，顶栏多出 48px；收紧间距，文字标签先收起 */
+  .hdr-btn-lb{display:none}
+  .hdr-tools #toolBtn,.hdr-tools #setBtn{gap:0}
+  #toolBtn,#setBtn{padding-left:.45rem;padding-right:.45rem}
+  .brand{gap:.4rem}
+  .brand-name{font-size:.95rem}
+}
+@media (max-width:340px){
+  .brand-text{display:none}
+}
+@media (max-width:900px), (pointer:coarse){
+  /* 搜索区一行放下：输入框吃剩余宽度，动作按钮保持可点高度，不折第二行 */
+  .hdr-search .search{flex-wrap:nowrap!important;gap:.4rem;align-items:center}
+  body[data-v="lib"] .hdr-search .search #q,
+  body[data-v="find"] .hdr-search .search #q{
+    flex:1 1 0;width:auto;min-width:0;height:2.5rem;padding:0 .65rem;font-size:.9rem;
+  }
+  body[data-v="lib"] .hdr-search .search #qClear,
+  body[data-v="find"] .hdr-search .search #qClear{
+    position:static!important;right:auto!important;top:auto!important;flex:none;
+    width:1.8rem;height:1.8rem;margin:0 0 0 -.45rem;padding:0;border:1px solid var(--line);
+    border-radius:.45rem;background:var(--card);color:var(--sub);
+    align-items:center;justify-content:center;line-height:1;font-size:.8rem;
+  }
+  body[data-v="lib"] .hdr-search .search #qClear{display:inline-flex}
+  body[data-v="find"] .hdr-search .search #qClear{display:inline-flex}
+  body[data-v="lib"] .hdr-search .search #goWeb{
+    flex:0 0 auto!important;width:auto!important;margin-left:0!important;
+    height:2.5rem;padding:0 .55rem;font-size:.84rem;line-height:1;white-space:nowrap;
+    display:inline-flex;align-items:center;justify-content:center;
+    border:1px solid var(--line);border-radius:.55rem;background:var(--card);color:var(--txt);
+    text-decoration:none;
+  }
+  body[data-v="find"] .hdr-search .search #go,
+  body[data-v="find"] .hdr-search .search #best{
+    flex:0 0 auto!important;width:auto!important;max-width:none;height:2.5rem;padding:0 .6rem;
+    font-size:.82rem;line-height:1;display:inline-flex;align-items:center;justify-content:center;
+  }
+  body[data-v="find"] .hdr-search .search #goWeb{display:none!important}
+}
+
+/* 2) 影视库：筛选收进标题行，筛选中收起继续观看，窄屏 3 列 */
+@media (max-width:820px){
+  #libFilterBtn{
+    display:inline-flex!important;align-items:center;justify-content:center;
+    height:2rem;padding:.3rem .6rem;font-size:.82rem;line-height:1;border-radius:.5rem;
+  }
+  #card-lib h2{padding:.6rem .8rem}
+  #card-lib h2 .h2acts{gap:.35rem}
+  #card-lib h2 .h2acts .ghost.sm{
+    height:2rem;min-height:0;padding:.3rem .55rem;font-size:.82rem;line-height:1;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  #card-lib .tabs{gap:.2rem;padding:.42rem .65rem}
+  #card-lib .tabs .tab{padding:.3rem .5rem;font-size:.84rem}
+  body.lib-filter-open #card-lib #toolbar{padding:.45rem .8rem;gap:.3rem}
+  body.lib-filter-open #card-lib #toolbar .chip{font-size:.78rem;padding:.24rem .55rem}
+  body.lib-filter-open #card-lib #libFilters{padding:0 .8rem .65rem;margin:-.15rem 0 .35rem;gap:.35rem .55rem;font-size:.78rem}
+  body.lib-filter-open #card-lib #libFilters select{font-size:.78rem;padding:.2rem .35rem}
+}
+@media (max-width:380px){
+  /* 360px 原本因 minmax(104px) 掉成 2 列，海报过大、首屏只见 2 部；改成 3 列 */
+  #card-lib .pgrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem .5rem;padding:.6rem .6rem 4.5rem}
+  #card-lib .pcard .pname{font-size:.82rem}
+  #card-lib .pcard .pmeta{font-size:.72rem}
+}
+
+/* 3) 搜索结果：作品卡季数带单行，标签/主演/操作收紧 */
+@media (max-width:640px){
+  .wtop{gap:.6rem;padding:.7rem .75rem;margin-bottom:.5rem}
+  .wtop .wtoposter{width:76px;height:108px}
+  .wtop .wtmain{flex:1 1 0;min-width:0}
+  .wtop .wtline{gap:.3rem;margin-bottom:.25rem}
+  .wtop .wtline h3{font-size:1rem;line-height:1.3}
+  .wtop .wtags{gap:.25rem}
+  .wtop .wcrew{
+    margin:0;font-size:.78rem;line-height:1.45;white-space:normal;
+    display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .wtop .wseason{flex-wrap:nowrap;gap:.4rem;margin-top:.35rem;width:100%}
+  .wtop .wslabel{flex:none;font-size:.78rem}
+  .wtop .wsel{flex:1 1 0;min-width:0;width:auto;max-width:none;font-size:.82rem;padding:.3rem .4rem;border-radius:.4rem}
+  .wtop .wscount{flex:none;font-size:.72rem;white-space:nowrap}
+  .wtop .wscur{display:none}
+  .wtop .wtacts{flex:1 1 100%;display:flex;justify-content:flex-end;padding-top:.05rem}
+  .wtop .wtacts .wtop-detail{min-height:2rem;padding:.3rem .65rem;font-size:.8rem;line-height:1.2}
+  #results .wtop .wtags .tag{font-size:.74rem;padding:.08rem .42rem}
+  #results .wtop .wcrew{font-size:.78rem}
+  #results .wtop .wslabel{font-size:.78rem}
+  #results .wtop .wsel{font-size:.82rem;padding:.3rem .4rem;max-width:none}
+  #results .wtop .wscount{font-size:.72rem}
+  #results .wtop .wrate{font-size:.82rem}
+  #results .wtop .wrate b{font-size:.95rem}
+
+  #results .row{padding:.62rem .75rem;gap:.45rem}
+  #results .row .t{font-size:.95rem;line-height:1.4}
+  #results .row .m{font-size:.78rem;line-height:1.45;gap:.25rem .35rem}
+  #results .row .tag{font-size:.78rem;padding:.08rem .42rem}
+  #results .row .racts{gap:.35rem;padding-top:.05rem}
+  #results .row .racts>button,#results .row .racts>a{padding:.42rem .55rem;font-size:.82rem;min-height:2rem;line-height:1.2}
+}
+
+/* 4) 每日推荐 / 追更 / 想看：手机压缩标题行与表单 */
+@media (max-width:640px){
+  #card-daily h2{padding:.65rem .8rem;gap:.3rem .5rem}
+  #card-daily .h2acts{gap:.35rem}
+  #card-daily .h2acts .sm{
+    height:2rem;min-height:0;padding:.3rem .55rem;font-size:.8rem;line-height:1;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  #card-daily h2 #dailyHint{display:block;font-size:.76rem;line-height:1.5;margin-top:.1rem}
+  #dailyBox .dpfilter{padding:.45rem .55rem 0;gap:.25rem}
+  #dailyBox .dpfilter button{font-size:.74rem;padding:.16rem .46rem}
+  #dailyBox .okbar{font-size:.76rem;line-height:1.5;padding:.5rem .65rem}
+
+  #card-sub h2{padding:.65rem .8rem;gap:.25rem .5rem}
+  #card-sub h2 span.hint{font-size:.76rem}
+  #card-sub h2 .sm{
+    height:2rem;min-height:0;padding:.3rem .55rem;font-size:.8rem;line-height:1;
+    display:inline-flex;align-items:center;justify-content:center;
+  }
+  #card-sub .subadd{padding:.65rem .8rem;gap:.45rem}
+  #card-sub .subadd input{min-width:0}
+  #card-sub .subadd #subq{flex:1 1 10rem;padding:.55rem .65rem;font-size:.9rem}
+  #card-sub .subadd #subAdd{padding:.55rem .75rem;font-size:.88rem}
+  #card-sub .subadd .subint{flex:0 0 100%;justify-content:flex-end;margin-left:0;gap:.3rem;font-size:.78rem}
+  #card-sub .subadd .subint input{flex:0 0 3.2rem;width:3.2rem;min-width:0;padding:.3rem .2rem;font-size:.84rem}
+
+  .want-hero{padding:.7rem .8rem;gap:.45rem;border-radius:.75rem}
+  .want-copy{flex:1 1 100%}
+  .want-kicker{margin-bottom:.1rem;font-size:.68rem}
+  .want-copy h3{font-size:.96rem;line-height:1.35;margin-bottom:.15rem}
+  .want-copy p{font-size:.78rem;line-height:1.5}
+  .want-form{margin-top:.5rem;padding:.6rem .7rem}
+  .want-form>label{margin-bottom:.35rem;font-size:.78rem}
+  .want-form .want-entry{flex-direction:row;gap:.4rem;align-items:stretch}
+  .want-form .want-entry input{height:2.35rem;padding:0 .6rem;font-size:.86rem}
+  .want-form .want-submit{width:auto;height:2.35rem;padding:0 .7rem;font-size:.84rem;white-space:nowrap}
+  .want-note{margin-top:.35rem;font-size:.74rem;line-height:1.45}
+  .want-listbar{margin:.65rem .05rem .05rem;font-size:.84rem}
+
+  /* 追更-更新日历/想看：左右留出内边距，不再贴着卡片边线 */
+  #subPaneCal{padding:0 .55rem .55rem}
+  #subPaneCal .dtip{padding:.35rem .15rem;font-size:.8rem;line-height:1.5}
+  #subPaneReq{padding:0 .55rem .6rem}
+  #subPaneReq .want-listbar{margin:.6rem .05rem .05rem}
+
+  /* 每日推荐：子标签和摘要之间收掉一段空白 */
+  #card-daily .daily-subtabs{margin-bottom:.4rem}
+  #dailyBox .daily-planbox{padding:.5rem .55rem .55rem}
+}
+
+/* ===== 20261225h 桌面顶栏：搜索区自动撑满导航和工具之间的空档，输入框跟着拉长 ===== */
+@media (min-width:1200px){
+  .hdr-search{flex:1 1 auto;min-width:12rem;max-width:none;margin-right:0}
+  .hdr-search .search{flex:1 1 100%;width:100%;min-width:0;flex-wrap:nowrap}
+  .hdr-search .search input#q{flex:1 1 auto;min-width:4rem}
+}
+
+/* ===== 20261225i 顶栏入口：AI 找片 / 电视台直接外露，不再藏在「工具」下拉里 ===== */
+.hdr-entry{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;text-decoration:none;white-space:nowrap;line-height:1;font-family:inherit;font-size:.86rem;font-weight:600}
+.hdr-entry .hdr-lb-short{display:none}
+.hdr-entry.hdr-ai{color:var(--accent);border-color:var(--accent-line);background:color-mix(in srgb,var(--accent) 10%,var(--card))}
+.hdr-entry.hdr-ai:hover{background:color-mix(in srgb,var(--accent) 18%,var(--card));border-color:var(--accent)}
+.hdr-entry.hdr-tv{color:var(--txt)}
+.hdr-entry.hdr-tv:hover{background:var(--card2)}
+@media (max-width:1365px){
+  .hdr-entry .hdr-lb-full{display:none}
+  .hdr-entry .hdr-lb-short{display:inline}
+  .hdr-entry{gap:.28rem;font-size:.82rem}
+  .hdr-tools{gap:.35rem}
+}
+@media (max-width:1023px){
+  .hdr-entry .hdr-ico{display:none}
+  .hdr-entry{padding-left:.55rem;padding-right:.55rem}
+}
+@media (max-width:640px){
+  .hdr-entry{padding-left:.48rem;padding-right:.48rem;font-size:.78rem}
+  .hdr-entry.hdr-ai{padding-left:.55rem;padding-right:.55rem}
+}
+/* 390 等常见手机宽度：顶栏入口从 4 个变 5 个后，「设置」文字会让品牌和按钮换行，收成图标保持一行 */
+@media (max-width:480px){
+  .hdr-btn-lb{display:none}
+  .hdr-tools{gap:.3rem}
+  .hdr-tools #setBtn{gap:0;min-width:2rem;padding-left:.45rem;padding-right:.45rem}
+  .brand{gap:.4rem}
+  .brand-name{font-size:.98rem}
+  .hdr-entry{padding-left:.42rem;padding-right:.42rem}
+  .hdr-entry.hdr-ai{padding-left:.45rem;padding-right:.45rem}
+}
+/* 1200-1279 笔记本：搜索框和 5 个入口挤同一行，入口收成纯文字短标签，别把搜索框压到只剩几十像素 */
+@media (min-width:1200px) and (max-width:1279px){
+  .hdr-entry .hdr-ico{display:none}
+  .hdr-tools #setBtn .hdr-btn-lb{display:none}
+  .hdr-tools #setBtn{gap:0;padding-left:.55rem;padding-right:.55rem}
+  .hdr-tools{gap:.3rem}
 }
