@@ -43,4 +43,12 @@ assert.strictEqual(FV.cacheIncomplete([], 10 * 1024 * 1024 * 1024), true);
 // 只有一个电影文件，体积和文件夹大小对得上 => 不重拉
 assert.strictEqual(FV.cacheIncomplete([{ n: '电影.mkv', pc: 'm', s: 5 * 1024 * 1024 * 1024 }], 5.05 * 1024 * 1024 * 1024), false);
 
+// 4) 中文剧名直接贴集号：爱的多米诺01.mp4 也要能认出集号并按 1→24 排好
+const dom = Array.from({ length: 24 }, (_, i) => ({ fid: 'd' + i, n: '爱的多米诺' + String(i + 1).padStart(2, '0') + '.mp4', pc: 'p' + i, s: 100 }));
+const domRev = dom.slice().reverse();
+const domSorted = FV.pickEpisodes(domRev);
+assert.strictEqual(FV.epNumOf({ n: '爱的多米诺01.mp4' }), 1, '贴片名两位集号应认出第 1 集');
+assert.deepStrictEqual(domSorted.slice(0, 3).map((x) => FV.epNumOf(x)), [1, 2, 3], '倒序返回时也要按集号从小到大排');
+assert.strictEqual(FV.epNumOf({ n: '银翼杀手2049.mp4' }), null, '四位年份/片名数字不能误认成集号');
+
 console.log('folder-videos PASS（短视频/多子目录/同名区分/缓存完整性均通过）');

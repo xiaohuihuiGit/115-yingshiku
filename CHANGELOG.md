@@ -1,3 +1,13 @@
+## 2026-12-25 详情简介补全 + 老剧选集统一第 N 集（3.0.22）
+
+- **详情不再因为豆瓣限流显示「暂无简介」**：`lib/meta.js` 的 `fullMeta()` 以前只请求豆瓣 rexxar 详情接口；该接口对未登录 / 机房 IP 会返回 HTTP 400 `subject_ip_rate_limit`，导致整段简介丢失。现在遇到 400 / 401 / 403 记 30 分钟冷却，改抓豆瓣移动网页版 `https://m.douban.com/movie/subject/<id>/` 的「剧情简介」；新增 `decodeHtml`、`parseMobileIntro`、`fetchMobileDetail`，电影和剧集共用该路径，简介为空的结果不再缓存 7 天。
+- **旧刮削缓存缺简介会自动重补**：`lib/routes/media.js` 的 `/api/detail` 以前只要刮削缓存里有海报或评分就直接返回，`intro` 为空也不管；现在先按片名 + 年份定位豆瓣条目并调用 `META.fullMeta()` 补简介，仍补不到再用 `RECS.maoyanLookup()` 的猫眼短评兜底并合并 `sources` 里的「猫眼」。`lib/scrape.js` 的 `resolve()` 也不再把这类型缓存当成「已经刮全」，未传 `skipIntro` 时会补一次简介。
+- **老剧文件名直接贴集号，也能显示「第 1 集、第 2 集」**：像《爱的多米诺》这种 `爱的多米诺01.mp4` 到 `爱的多米诺35.mp4` 的命名，剧名和两位集号之间没有空格、横杠或「第」字，旧规则识别不了，只能把原文件名显示出来。`public/js/app.js` 的 `epNum()` / `epLabel()` 和 `lib/folder-videos.js` 的 `epNumOf()` 在原有集号规则之后补充「片名末尾直接贴 2–3 位集号（1–999）」识别，详情选集显示「第1集」到「第35集」，文件夹选集也按第 1 集起顺序排好；`银翼杀手2049.mp4` 这类四位片名 / 年份数字不会误认成集号。
+- **测试**：`tests/folder-videos.js` 新增 `爱的多米诺01.mp4` 识别、倒序 24 集排序、`银翼杀手2049.mp4` 防误识别断言；开源版 `npm test` 38 项全部通过。
+- **验证**：`META.fullMeta('36463483', false)` 返回《白蛇：浮生》完整简介（132 字）；工作版 Playwright 真实浏览器（1440×920 深色）打开《白蛇：浮生》详情，简介正常显示，截图 `docs/screenshots/detail-intro.jpg`；打开《爱的多米诺》详情，选集显示「第1集」到「第24集」（共 35 集），截图 `docs/screenshots/episodes-numbered.jpg`；工作版 `node tools/healthcheck.js` 17 项全部通过；前端构建 `3.0.22-8c17ff953b44`。
+
+---
+
 ## 2026-12-25 AI 找片对话记录与立即入库 + 提示条重做 + 观看记录修复 + 账号数据隔离（3.0.21）
 
 - **AI 找片对话记录按账号单独保存**：新增 `lib/ai-chat-store.js`，按账号 uid 的 SHA-256 前 40 位存到 `data/db/ai-chat/<hash>.json`，每账号最多 40 个对话、每对话最多 30 轮；`/api/v3/ai-find/history` 列表 / 读取 / 删除接口按当前账号隔离，前端新增 `历史 N` / `＋ 新对话` 按钮和「对话记录 · 仅当前账号可见」浮层，支持恢复上下文、单条删除、当前对话高亮；流式每轮带 `turnId` 幂等去重，断线重试不会重复建对话。

@@ -1,15 +1,15 @@
 {
-  "version": "3.0.21",
+  "version": "3.0.22",
   "channel": "stable",
   "minVersion": "",
   "releasedAt": "2026-12-25",
-  "notes": "3.0.21：AI 找片对话记录按账号独立（历史/新对话）+ 候选卡「加入想看 / 立即入库观看」双按钮 + 寒暄查天气不乱推；修好年份片名、演员指定片名与燕双鹰系列认片；重做电脑/手机提示条（色条图标+进行中进度条）；观看满 2 秒即写入继续观看；收藏/通知/统计按账号隔离；下载失败清云下载残留、115 限流不误报归档失败；全套 38 项测试通过",
-  "size": 10006997,
-  "sha256": "20f2943ea756024e8f9bdd4e9bae6d38b326092778ff0766ad42c190894387f0",
+  "notes": "3.0.22：详情简介补全（豆瓣 rexxar 限流自动冷却 30 分钟并改抓移动网页版简介；旧刮削缓存缺简介自动按片名+年份补豆瓣，猫眼短评兜底；空简介不缓存）+ 老剧选集统一第N集（爱的多米诺01.mp4 这类剧名直贴集号显示第1集、文件夹按集号排序，四位年份片名不误认）；38 项测试全部通过",
+  "size": 10413527,
+  "sha256": "442725e5e64e42e553cc4f269c0641932a9a570ab50a6fb23e9a3e368ff72a66",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.21/115-yingshiku-3.0.21.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.21/115-yingshiku-3.0.21.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.21/115-yingshiku-3.0.21.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.21.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.22/115-yingshiku-3.0.22.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.22/115-yingshiku-3.0.22.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.22/115-yingshiku-3.0.22.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.22.zip"
   ]
 }

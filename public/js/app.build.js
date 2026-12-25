@@ -2189,6 +2189,9 @@ function epNum(nm) {
   if (br.length) return kEpPick(br, s);
   m = s.match(/^(\d{1,4})(?=$|[\s_.\-])/);
   if (m && Number(m[1]) <= 99 && !/\d{2,}/.test(s.slice(m[0].length))) return Number(m[1]);
+  // 中文剧名直接贴两位/三位集号：爱的多米诺01.mp4（中间没有空格、横杠或「第」字）
+  m = s.match(/(?:^|[^\d])(\d{2,3})$/);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 999) return Number(m[1]);
   return null;
 }
 
@@ -2231,6 +2234,9 @@ function epLabel(nm, i, oneSeason) {
   // 形如「01 HD 4K」「01_1080p」：开头就是集号，后面是画质说明（年份 2023 不算集号）
   m = s.match(/^(\d{1,4})(?=$|[\s_.\-])/);
   if (m && Number(m[1]) <= 99 && !/\d{2,}/.test(s.slice(m[0].length))) return '第' + Number(m[1]) + '集';
+  // 中文剧名直接贴两位/三位集号：爱的多米诺01 → 第1集（115 里很多老剧这么命名，不能原样把片名带出来）
+  m = s.match(/(?:^|[^\d])(\d{2,3})$/);
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 999) return '第' + Number(m[1]) + '集';
   const tail = s.match(/(\d{1,4})\s*$/);
   if (tail) return s;   // 形如 03 这种纯集号，原样显示
   return s.length > 18 ? s.slice(0, 18) : s;
