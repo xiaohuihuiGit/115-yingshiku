@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261225d';
+  const V = '20261225u';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -790,6 +790,7 @@ async function loadProgress() {
     // 账号换了：先清空内存里的旧列表，避免上一个人的记录闪一下
     if (ME_UID && ME_UID !== uid) { RECENT = []; POS = {}; }
     ME_UID = uid; ME_NAME = r.name || ''; ME_AVATAR = r.avatar || ''; ME_ROLE = r.role || ''; ME_PRIV = !!r.priv;
+    try { dlbAccountChanged(uid); } catch (e) { /* 悬浮泡泡跟着账号切位置 */ }
     RECENT = Array.isArray(r.recent) ? r.recent : [];
     POS = r.pos || {};
     saveRecentLocal(RECENT);
@@ -1401,6 +1402,142 @@ let pUserPaused = false;   // 用户自己按的暂停：看门狗别抢着起�
 
 function playerOn() { return !!($('#player') && $('#player').classList.contains('on')); }
 
+/* ---------------- 播放时屏幕常亮 ----------------
+   以前播放器完全没有申请屏幕常亮：手机浏览器里自定义全屏不是原生 <video> 全屏，
+   系统照常按自动锁屏时间息屏；电脑端只是休眠时间设得长，看起来像没事。
+   现在：能走标准 Screen Wake Lock API 就走原生锁（需 HTTPS/localhost）；
+   没有 API（老 iOS、部分内置浏览器、HTTP 访问）或系统拒绝（低电量/省电模式）时，
+   退回一段 2px 隐藏静音循环视频保持媒体播放，思路来自开源 NoSleep.js（MIT）。
+   只在播放器打开且正在播放/起播时持有；暂停、结束、投屏、报错、退出、切后台立刻释放。 */
+const P_WAKE_FALLBACK_MP4 = 'data:video/mp4;base64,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';
+let pWakeWant = false;
+let pWakeSentinel = null;
+let pWakeRequesting = false;
+let pWakeFallback = null;
+let pWakeRetryT = null;
+
+function wakeHolding() {
+  if (!pWakeWant || !playerOn() || window.CAST_ON || document.visibilityState === 'hidden') return false;
+  return !pUserPaused;
+}
+function wakeFallbackEl() {
+  if (pWakeFallback) return pWakeFallback;
+  const el = document.createElement('video');
+  el.id = 'pWakeV';
+  el.setAttribute('playsinline', '');
+  el.setAttribute('webkit-playsinline', '');
+  el.setAttribute('disableRemotePlayback', '');
+  el.setAttribute('aria-hidden', 'true');
+  el.tabIndex = -1;
+  el.muted = true;
+  el.defaultMuted = true;
+  el.loop = true;
+  el.preload = 'auto';
+  el.src = P_WAKE_FALLBACK_MP4;
+  el.style.cssText = 'position:fixed!important;right:1px!important;bottom:1px!important;width:2px!important;height:2px!important;opacity:0.01!important;pointer-events:none!important;z-index:0!important;';
+  el.addEventListener('loadedmetadata', () => {
+    if (Number(el.duration) > 1) {
+      el.addEventListener('timeupdate', () => {
+        if (el.currentTime > 0.5) { try { el.currentTime = 0; } catch (e) { /* 忽略 */ } }
+      });
+    }
+  });
+  document.body.appendChild(el);
+  pWakeFallback = el;
+  return el;
+}
+function wakeFallbackStop() {
+  if (pWakeFallback) { try { pWakeFallback.pause(); } catch (e) { /* 忽略 */ } }
+}
+function wakeFallbackPlay() {
+  if (!wakeHolding() || (pWakeSentinel && !pWakeSentinel.released)) return;
+  const el = wakeFallbackEl();
+  if (!el.paused) return;
+  try {
+    const pr = el.play();
+    if (pr && pr.catch) pr.catch(() => { /* 没手势被拦时，等用户下一次点按再补 */ });
+  } catch (e) { /* 忽略 */ }
+}
+function wakeReleaseNative() {
+  const s = pWakeSentinel;
+  pWakeSentinel = null;
+  if (s) {
+    try { const pr = s.release(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) { /* 忽略 */ }
+  }
+}
+function wakeDropLock() {
+  clearTimeout(pWakeRetryT); pWakeRetryT = null;
+  wakeReleaseNative();
+  wakeFallbackStop();
+}
+function wakeStop() {
+  pWakeWant = false;
+  wakeDropLock();
+}
+function wakeNativeRequest() {
+  if (!wakeHolding()) return;
+  if (typeof navigator === 'undefined' || !navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') return;
+  if (pWakeSentinel || pWakeRequesting) return;
+  pWakeRequesting = true;
+  let req;
+  try { req = navigator.wakeLock.request('screen'); } catch (e) { pWakeRequesting = false; return; }
+  Promise.resolve(req).then((s) => {
+    pWakeRequesting = false;
+    if (!s) return;
+    if (!wakeHolding()) { try { s.release(); } catch (e) { /* 忽略 */ } return; }
+    if (pWakeSentinel) { try { pWakeSentinel.release(); } catch (e) { /* 忽略 */ } }
+    pWakeSentinel = s;
+    // 原生锁拿到后停掉兜底视频，省一点电
+    if (pWakeFallback) { try { pWakeFallback.pause(); } catch (e) { /* 忽略 */ } }
+    if (s && s.addEventListener) s.addEventListener('release', () => {
+      if (pWakeSentinel !== s) return;
+      pWakeSentinel = null;
+      // 系统切后台/省电模式可能收回锁：还在播就补一次，实在不行靠兜底视频
+      if (wakeHolding()) {
+        clearTimeout(pWakeRetryT);
+        pWakeRetryT = setTimeout(() => {
+          if (wakeHolding() && !pWakeSentinel) { wakeNativeRequest(); wakeFallbackPlay(); }
+        }, 1000);
+      }
+    }, { once: true });
+  }).catch(() => {
+    pWakeRequesting = false;
+    if (wakeHolding()) wakeFallbackPlay();
+  });
+}
+function wakeEnsure() {
+  if (!pWakeWant) return;
+  if (!wakeHolding()) { wakeDropLock(); return; }
+  wakeNativeRequest();
+  wakeFallbackPlay();
+}
+// 在用户点播/点继续播放的手势里调用：原生锁和隐藏视频同时申请，兼容 iOS 的手势限制
+function wakeStart() {
+  pWakeWant = true;
+  wakeEnsure();
+}
+// 任何一次点按都补一次：如果刚才隐藏视频被浏览器拦了，手势里还能救回来
+function wakeGestureRetry() {
+  if (!pWakeWant || !wakeHolding()) return;
+  wakeEnsure();
+}
+document.addEventListener('pointerdown', wakeGestureRetry, { capture: true, passive: true });
+document.addEventListener('click', wakeGestureRetry, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') wakeDropLock();   // 保留播放意图，回来继续
+  else if (pWakeWant && wakeHolding()) wakeEnsure();
+});
+window.addEventListener('pageshow', () => { if (pWakeWant && wakeHolding()) wakeEnsure(); });
+window.__pWakeDebug = () => ({
+  supported: !!(navigator.wakeLock && navigator.wakeLock.request),
+  secure: !!window.isSecureContext,
+  want: pWakeWant,
+  holding: wakeHolding(),
+  native: !!(pWakeSentinel && !pWakeSentinel.released),
+  fallback: !!(pWakeFallback && !pWakeFallback.paused),
+  fallbackReady: !!pWakeFallback,
+});
+
 function paintTapPlay(text) {
   const m = $('#pMsg');
   if (!m) return;
@@ -1464,6 +1601,7 @@ function resumePlayback() {
   if (!v || !playerOn()) return;
   if (!v.paused) return;
   pUserPaused = false;
+  wakeStart();
   // 源已经被拆掉（切线路/连点打架留下空元素）：直接重挂，
   // 不然对空元素 play() 会“成功”但永远停在 0 秒，又是一个点不动的坑
   const noSrc = !v.currentSrc || v.networkState === 0 || v.networkState === 3;
@@ -1719,6 +1857,7 @@ function closePlayer() {
     }
   } catch (e) { /* 忽略 */ }
   try { v.pause(); } catch (e) { /* 忽略 */ }
+  wakeStop();
   if (pHls) { try { pHls.destroy(); } catch (e) { /* 忽略 */ } pHls = null; }
   destroyTip();
   v.removeAttribute('src'); try { v.load(); } catch (e) { /* 忽略 */ }
@@ -1748,6 +1887,7 @@ window.addEventListener('pagehide', () => {
     const v = PV();
     if (pCurItem && v && (Number(v.currentTime) || 0) >= WATCH_RECORD_MIN) recordPlaying(true);
     flushProgress();
+    wakeStop();
   } catch (e) { /* 忽略 */ }
 });
 
@@ -2393,6 +2533,7 @@ function startPlayback(pc, forceMode, auto) {
   pAudioUserPicked = false;
   { const tip = $('#pSlowTs'); if (tip) tip.style.display = 'none'; }
   pUserPaused = false;
+  wakeStart();
   $('#pOpen115').href = 'https://115.com/?ct=play&pickcode=' + encodeURIComponent(pc);
   $('#pOpen115').style.display = 'none';
   $('#pSpin').classList.add('on');
@@ -3931,6 +4072,7 @@ function showPlayerError(msg, retry) {
   box.onclick = null;   // 报错框里的按钮各管各的，别让「点一下接着播」抢走点击
   // 报错框是最终态：「正在自动加速」浮层必须停掉，否则每秒都会重新盖到报错上面
   stopSlowUI();
+  wakeStop();
   clearTimeout(pWatchdog);
   box.innerHTML = `<div>${esc(String(msg || '打不开这个文件'))}</div>`
     + '<div class="pmsgact"><button class="ghost sm" id="pErrBack">返回</button>'
@@ -3986,6 +4128,8 @@ async function playItem(id, dir, title, opt) {
   $('#pOpen115').style.display = 'none';
   $('#pEps').classList.remove('on'); pEpsOpen = false;
   $('#player').classList.add('on');
+  pUserPaused = false;
+  wakeStart();   // 仍在这次点击手势里：原生常亮锁与兜底视频一起申请
   // 3.0 播放器细节：记住上次倍速，下一集/下次打开继续用，不用每次重新点。
   try {
     const savedRate = Number(localStorage.getItem('wb-play-rate'));
@@ -4248,7 +4392,9 @@ async function playItem(id, dir, title, opt) {
       }, 2000);
     }
   };
+  v.addEventListener('play', () => { if (!pUserPaused && playerOn() && !window.CAST_ON) wakeStart(); });
   v.addEventListener('playing', () => {
+    if (!pUserPaused && playerOn() && !window.CAST_ON) wakeStart();
     if (!pGotMedia) {
       pLoading(true, '已连上片源，正在等第一帧画面…');
     } else if (pFrameNeed) {
@@ -4256,7 +4402,11 @@ async function playItem(id, dir, title, opt) {
     }
     armFirstFrame();
   });
-  v.addEventListener('pause', () => { clearStuckWatch(); syncSeek(); });
+  v.addEventListener('pause', () => {
+    clearStuckWatch(); syncSeek();
+    // 用户暂停/播完/投屏/关闭时释放；内部换线路的 pause 不动，避免 iOS 兜底视频手势丢失
+    if (v.ended || pUserPaused || window.CAST_ON || !playerOn()) wakeStop();
+  });
   v.addEventListener('error', () => {
     $('#pSpin').classList.remove('on');
     // 换 src 会顺带触发一次 error，等 400ms 再判断，避免误连跳
@@ -4308,6 +4458,7 @@ async function playItem(id, dir, title, opt) {
     if (x.paused) { resumePlayback(); return; }
     // 用户自己按的暂停：看门狗别过 6 秒又给抢着播
     pUserPaused = true;
+    wakeStop();
     clearTimeout(pStartWd);
     x.pause();
   };
@@ -4343,7 +4494,8 @@ async function playItem(id, dir, title, opt) {
       return;
     }
     const x = PV();
-    if (x.paused) resumePlayback(); else x.pause();
+    if (x.paused) resumePlayback();
+    else { pUserPaused = true; wakeStop(); x.pause(); }
   };
 
   // 空闲自动隐藏：顶部栏 / 底部条 / 切集按钮 / 鼠标指针一起淡出，全屏同样生效。
@@ -4918,6 +5070,7 @@ async function playItem(id, dir, title, opt) {
     };
     $('#pCastTxt').textContent = '正在「' + (r.device || name) + '」上播放';
     $('#pCastBar').style.display = '';
+    wakeStop();
     try { PV().pause(); } catch (e) { /* 忽略 */ }
     toast('已投到电视，手机可以锁屏了');
   }
@@ -5097,7 +5250,7 @@ async function playItem(id, dir, title, opt) {
     if (typeof wake === 'function') wake();   // 键盘操作也算「人在操作」，把控制条叫回来
     if (pAutoMuted) restoreAutoSound();      // 任意播放器快捷键都算用户手势，先把声音还回去
     const x = PV();
-    if (e.code === 'Space' || e.key === 'k') { e.preventDefault(); if (x.paused) x.play().catch(() => {}); else x.pause(); }
+    if (e.code === 'Space' || e.key === 'k') { e.preventDefault(); if (x.paused) { pUserPaused = false; wakeStart(); x.play().catch(() => {}); } else { pUserPaused = true; wakeStop(); x.pause(); } }
     else if (e.key === 'ArrowRight') { e.preventDefault(); x.currentTime = Math.min((x.duration || 0), x.currentTime + 5); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); x.currentTime = Math.max(0, x.currentTime - 5); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); x.volume = Math.min(1, x.volume + 0.1); }
@@ -5253,6 +5406,7 @@ async function playItem(id, dir, title, opt) {
   v.addEventListener('ended', () => {
     // 刚切过集子的时候，旧的那一路流被销毁也会冒一个 ended 出来，别上当
     if (Date.now() - pSwitchAt < 6000) return;
+    wakeStop();
     if ((v.duration || 0) < 60) return;
     if (localStorage.getItem('wb-autonext') === '0') return;
     if (epIndex() < 0 || epIndex() >= pEpsList.length - 1) return;
@@ -8242,7 +8396,9 @@ function setFindTab(tab, opts) {
     if (tab === 'daily' && typeof loadDaily === 'function') loadDaily();
     if (tab === 'search' && typeof renderSearchIdle === 'function') renderSearchIdle();
     if (tab === 'ai') {
-      if (typeof aiLoadHistory === 'function' && !AI_HISTORY.length) aiLoadHistory(true);
+      if (typeof aiLoadHistory === 'function' && !AI_HISTORY.length) {
+        Promise.resolve(aiLoadHistory(true)).then(() => { if (typeof aiSyncActiveConversation === 'function') aiSyncActiveConversation(); });
+      } else if (typeof aiSyncActiveConversation === 'function') aiSyncActiveConversation();
       if (typeof syncAiViewport === 'function') {
         requestAnimationFrame(() => { syncAiViewport(); requestAnimationFrame(syncAiViewport); });
       }
@@ -8277,6 +8433,7 @@ function setFindTab(tab, opts) {
 
 /* ---------------- AI 找片：说一句话自动找，过程实时可见 ---------------- */
 let AI_SEQ = 0, AI_ABORT = null, AI_TIMEOUT = null, AI_CUR = null;
+let AI_LAST_UPDATE_SIG = '', AI_UPDATE_SEEN = new Set(), AI_SYNC_BUSY = false;
 let AI_CID = null, AI_HISTORY = [], AI_TURN_SEQ = 0, AI_HIST_BUSY = false;
 // AI 找片是整页对话：卡片高度按当前视口算死，消息区自己滚，输入框始终留在视口里。
 function syncAiViewport() {
@@ -8393,8 +8550,17 @@ async function aiLoadHistory(autoRestore) {
   } catch (e) { /* 历史记录加载失败不影响找片 */ }
   finally { AI_HIST_BUSY = false; }
 }
+function aiConvUpdateKey(t) {
+  return String((t && (t.updateKey || t.id)) || '').trim();
+}
+function aiConvUpdateSig(conv) {
+  const turns = (conv && Array.isArray(conv.turns)) ? conv.turns : [];
+  return turns.filter((t) => t && t.kind === 'update').map(aiConvUpdateKey).filter(Boolean).join('|');
+}
 function aiResetConversation() {
   AI_CID = null;
+  AI_LAST_UPDATE_SIG = '';
+  AI_UPDATE_SEEN = new Set();
   const thread = $('#aiThread'), hero = $('#aiHero');
   if (thread) {
     thread.querySelectorAll('.ai-turn').forEach((el) => el.remove());
@@ -8405,7 +8571,7 @@ function aiResetConversation() {
   aiHistCountUpdate();
   aiHistRender();
 }
-function aiRenderSavedConv(conv) {
+function aiRenderSavedConv(conv, opts) {
   const thread = $('#aiThread'), hero = $('#aiHero');
   if (!thread || !conv) return;
   thread.querySelectorAll('.ai-turn').forEach((el) => el.remove());
@@ -8414,7 +8580,32 @@ function aiRenderSavedConv(conv) {
   AI_CID = conv.id;
   if (hero) hero.hidden = true;
   thread.classList.add('has-turns');
+  const updates = turns.filter((t) => t && t.kind === 'update');
+  const resolvedByTurn = new Map();
+  const resolvedTitles = [];
+  updates.forEach((u) => {
+    const title = String(u.title || '').trim();
+    if (title && !resolvedTitles.includes(title)) resolvedTitles.push(title);
+    const tid = String(u.forTurnId || '').trim();
+    if (!tid) return;
+    if (!resolvedByTurn.has(tid)) resolvedByTurn.set(tid, []);
+    resolvedByTurn.get(tid).push(u);
+  });
+  const seen = new Set();
   turns.forEach((t) => {
+    if (!t || typeof t !== 'object') return;
+    // 系统入库通知：只画机器人气泡，不画「用户提问」气泡
+    if (t.kind === 'update') {
+      const upEl = document.createElement('div');
+      upEl.className = 'ai-turn bot ai-update';
+      upEl.dataset.turnId = String(t.id || '');
+      upEl.dataset.updateKey = aiConvUpdateKey(t);
+      upEl.innerHTML = '<div class="ai-avatar" aria-hidden="true">✦</div><div class="ai-bot"><div class="ai-result"></div></div>';
+      aiPaintResult(upEl, t.result || { ok: false, msg: '这条入库通知没有内容' });
+      thread.appendChild(upEl);
+      seen.add(aiConvUpdateKey(t));
+      return;
+    }
     const userEl = document.createElement('div');
     userEl.className = 'ai-turn user';
     const bubble = document.createElement('div');
@@ -8424,12 +8615,20 @@ function aiRenderSavedConv(conv) {
     thread.appendChild(userEl);
     const botEl = document.createElement('div');
     botEl.className = 'ai-turn bot';
+    botEl.dataset.turnId = String(t.id || '');
     botEl.innerHTML = '<div class="ai-avatar" aria-hidden="true">✦</div><div class="ai-bot"><div class="ai-result"></div></div>';
-    aiPaintResult(botEl, t.result || { ok: false, msg: '这条回答没有保存成功' });
+    const resolved = resolvedByTurn.get(String(t.id || '')) || [];
+    aiPaintResult(botEl, t.result || { ok: false, msg: '这条回答没有保存成功' }, { resolved, resolvedTitles });
     thread.appendChild(botEl);
   });
   aiBindTurn(thread);
-  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; aiHistCountUpdate(); });
+  AI_UPDATE_SEEN = seen;
+  AI_LAST_UPDATE_SIG = aiConvUpdateSig(conv);
+  requestAnimationFrame(() => {
+    thread.scrollTop = thread.scrollHeight;
+    aiHistCountUpdate();
+    if (opts && opts.fromSync && opts.scrollNew) thread.scrollTop = thread.scrollHeight;
+  });
 }
 async function aiOpenConv(cid, opts) {
   const id = String(cid || '').trim();
@@ -8445,6 +8644,31 @@ async function aiOpenConv(cid, opts) {
   } catch (e) {
     if (!opts || !opts.silent) toast((e && e.message) || '读取对话记录失败');
   }
+}
+// 轮询当前对话有没有新追加的「入库完成」消息；只在 AI 找片页可见且没有正在提问时拉取
+async function aiSyncActiveConversation() {
+  if (AI_SYNC_BUSY || !AI_CID || AI_ABORT || AI_CUR) return;
+  if (document.body.dataset.v !== 'find' || document.body.dataset.ft !== 'ai') return;
+  AI_SYNC_BUSY = true;
+  const cid = AI_CID;
+  try {
+    const r = await api('GET', '/api/v3/ai-find/history?cid=' + encodeURIComponent(cid), undefined, { quiet: true, timeoutMs: 10000 });
+    if (AI_CID !== cid || AI_ABORT || AI_CUR) return;
+    if (document.body.dataset.v !== 'find' || document.body.dataset.ft !== 'ai') return;
+    if (!r || !r.ok || !r.conversation) return;
+    const sig = aiConvUpdateSig(r.conversation);
+    if (sig === AI_LAST_UPDATE_SIG) return;
+    const updates = (r.conversation.turns || []).filter((t) => t && t.kind === 'update');
+    const fresh = updates.filter((t) => !AI_UPDATE_SEEN.has(aiConvUpdateKey(t)));
+    aiRenderSavedConv(r.conversation, { fromSync: true, scrollNew: fresh.length > 0 });
+    if (fresh.length) {
+      const last = fresh[fresh.length - 1];
+      const msg = (last.result && last.result.answer && last.result.answer.title) || '有一部片已经入库，可以直接播放了';
+      toast(msg);
+    }
+    aiLoadHistory(false);
+  } catch (e) { /* 同步失败不影响当前对话 */ }
+  finally { AI_SYNC_BUSY = false; }
 }
 async function aiDeleteConv(cid) {
   const id = String(cid || '').trim();
@@ -8463,8 +8687,10 @@ function aiNowPlay(btn) {
   const title = String((btn && btn.dataset && btn.dataset.aiNow) || '').trim();
   if (!title) return;
   if (typeof quickPlay !== 'function') { toast('播放器还没准备好，刷新页面再试'); return; }
+  const turnEl = btn && btn.closest ? btn.closest('.ai-turn.bot') : null;
+  const turnId = String((turnEl && turnEl.dataset.turnId) || '').trim();
   // 复用找片页的「入库并播」：自动找种、入库、下完自动起播；没有完全同名时会先弹确认
-  quickPlay({ q: title, title, noIso: true }, btn);
+  return quickPlay({ q: title, title, noIso: true, aiCid: AI_CID || '', aiTurnId: turnId, aiTitle: title }, btn);
 }
 function aiItemRow(x) {
   const name = String(x.name || x.title || '影片');
@@ -8480,8 +8706,9 @@ function aiItemRow(x) {
     <span class="ai-row-go ai-play-go" aria-hidden="true">▶ 播放</span>
   </div>`;
 }
-function aiPickRow(w) {
+function aiPickRow(w, resolvedTitles) {
   const title = String(w.title || '');
+  const done = !!(resolvedTitles && resolvedTitles.some((t) => String(t || '').trim() === title.trim()));
   const ch = title.trim().slice(0, 1) || '影';
   const meta = [w.year ? w.year + ' 年' : '', w.rating ? '豆瓣 ' + w.rating : '', w.type === 'tv' ? '电视剧' : (w.type === 'movie' ? '电影' : '')].filter(Boolean).join(' · ');
   const cover = w.cover
@@ -8490,11 +8717,13 @@ function aiPickRow(w) {
   return `<div class="ai-pick">
     <div class="ai-pick-info">
       <span class="ai-pick-poster">${cover}</span>
-      <span class="ai-pick-main"><b>${esc(title)}</b><em>${meta ? esc(meta) + ' · ' : ''}库里没有</em></span>
+      <span class="ai-pick-main"><b>${esc(title)}</b><em>${meta ? esc(meta) + ' · ' : ''}${done ? '已入库' : '库里没有'}</em></span>
     </div>
     <div class="ai-pick-acts">
-      <button type="button" class="ai-pick-want" data-ai-want="${esc(title)}">＋ 加入想看</button>
-      <button type="button" class="ai-pick-now" data-ai-now="${esc(title)}" title="立即找片入库并开始播放">⚡ 立即入库观看</button>
+      ${done
+        ? '<span class="ai-pick-done">已入库，看下面最新消息点开播放</span>'
+        : `<button type="button" class="ai-pick-want" data-ai-want="${esc(title)}">＋ 加入想看</button>
+      <button type="button" class="ai-pick-now" data-ai-now="${esc(title)}" title="立即找片入库并开始播放">⚡ 立即入库观看</button>`}
     </div>
   </div>`;
 }
@@ -8605,13 +8834,19 @@ async function aiAddWant(btn) {
     toast((e && e.message) || '加入想看失败');
   }
 }
-function aiPaintResult(turnEl, d) {
+function aiPaintResult(turnEl, d, opts) {
   const bot = turnEl.querySelector('.ai-bot');
   const host = turnEl.querySelector('.ai-result');
   if (!bot || !host) return;
   if (Array.isArray(d.steps) && d.steps.length) d.steps.forEach((s) => aiUpsertStep(turnEl, s));
   const busy = bot.querySelector('.ai-working');
   if (busy) busy.remove();
+  const resolved = (opts && Array.isArray(opts.resolved)) ? opts.resolved : [];
+  const resolvedTitles = (opts && Array.isArray(opts.resolvedTitles)) ? opts.resolvedTitles : [];
+  const normT = (s) => String(s || '').trim();
+  const resSet = new Set(resolvedTitles.map(normT).filter(Boolean));
+  const missTitle = d.miss && d.miss.title ? normT(d.miss.title) : '';
+  const missResolved = !!(missTitle && resSet.has(missTitle));
   const parts = [];
   const a = d.answer || {};
   if (d.ok === false) {
@@ -8622,7 +8857,8 @@ function aiPaintResult(turnEl, d) {
     }
     const items = Array.isArray(d.items) ? d.items : [];
     if (items.length) {
-      parts.push(`<div class="ai-sec"><div class="ai-sec-h">你库里找到 ${items.length} 部 <span>点一下直接播放</span></div><div class="ai-list">${items.map(aiItemRow).join('')}</div></div>`);
+      const listHead = d.updateKind ? '已经入库，现在就能看' : `你库里找到 ${items.length} 部`;
+      parts.push(`<div class="ai-sec"><div class="ai-sec-h">${listHead} <span>点一下直接播放</span></div><div class="ai-list">${items.map(aiItemRow).join('')}</div></div>`);
     }
     const picks = Array.isArray(d.shortlist) ? d.shortlist : [];
     if (picks.length) {
@@ -8634,12 +8870,20 @@ function aiPaintResult(turnEl, d) {
       const sub = isSeries
         ? (total ? `系列共 ${total} 部，` : '') + '可立即入库观看或加想看'
         : '库里没有，可立即入库观看或加想看';
-      parts.push(`<div class="ai-sec"><div class="ai-sec-h">${esc(head)} <span>${esc(sub)}</span></div><div class="ai-picks">${picks.map(aiPickRow).join('')}</div></div>`);
+      parts.push(`<div class="ai-sec"><div class="ai-sec-h">${esc(head)} <span>${esc(sub)}</span></div><div class="ai-picks">${picks.map((w) => aiPickRow(w, resolvedTitles)).join('')}</div></div>`);
     }
-    if (d.miss) parts.push(aiMissHtml(d.miss));
-    const acts = Array.isArray(d.actions) ? d.actions.map(aiActionHtml).filter(Boolean) : [];
-    if (acts.length) parts.push(`<div class="ai-actions">${acts.join('')}</div>`);
-    if (!items.length && !picks.length && !d.miss && !acts.length && !a.title && !a.text) {
+    if (d.miss && !missResolved) parts.push(aiMissHtml(d.miss));
+    if (d.miss && missResolved) {
+      parts.push(`<div class="ai-update-hint">《${esc(d.miss.title)}》已经入库好了，看下面最新一条消息，点一下就能直接播放。</div>`);
+    }
+    let acts = Array.isArray(d.actions) ? d.actions.slice() : [];
+    if (resSet.size) {
+      acts = acts.filter((x) => !(x && (x.type === 'now' || x.type === 'want') && resSet.has(normT(x.title))));
+    }
+    if (missResolved) acts = acts.filter((x) => !(x && (x.type === 'now' || x.type === 'want')));
+    const actHtml = acts.map(aiActionHtml).filter(Boolean);
+    if (actHtml.length) parts.push(`<div class="ai-actions">${actHtml.join('')}</div>`);
+    if (!parts.length) {
       parts.push('<div class="ai-atext">这轮没找到很贴的结果，换个说法再问一次试试，比如带上片名、演员名或“科幻 / 悬疑”。</div>');
     }
   }
@@ -8733,6 +8977,7 @@ async function aiAsk(rawQ) {
   if (newBtn) newBtn.hidden = false;
   aiHistCountUpdate();
   const turnId = 't_' + Date.now().toString(36) + '_' + (++AI_TURN_SEQ);
+  botEl.dataset.turnId = turnId;
   const reqBody = { q, cid: AI_CID || '', turnId };
   AI_CUR = { seq, turn: botEl, q };
   aiSetStatus('正在帮你找…');
@@ -8799,6 +9044,7 @@ async function aiAsk(rawQ) {
     if (seq !== AI_SEQ) return;
     if (!result) throw new Error('这轮没拿到结果，稍后再试一次');
     if (result.conversationId) AI_CID = result.conversationId;
+    if (result.turnId) botEl.dataset.turnId = String(result.turnId);
     const near = aiNearBottom(thread);
     aiPaintResult(botEl, result);
     // 结果出来后停在回复开头，先让用户看到「片库里哪部能直接播」，不要一上来滚到最底下的想看清单
@@ -8852,6 +9098,14 @@ async function aiAsk(rawQ) {
   });
   // 进页面就把当前账号的历史对话拉回来；有记录默认续上最近一条，没有就停在空白引导页
   aiLoadHistory(true);
+  // 下载/入库完成后服务端会往当前对话追加可播放消息；停在 AI 找片页时定时拉一下，不用手动刷新
+  setInterval(() => {
+    if (document.hidden) return;
+    if (document.body.dataset.v === 'find' && document.body.dataset.ft === 'ai') aiSyncActiveConversation();
+  }, 6000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && document.body.dataset.v === 'find' && document.body.dataset.ft === 'ai') aiSyncActiveConversation();
+  });
   window.addEventListener('resize', () => { if (document.body.dataset.ft === 'ai') syncAiViewport(); });
   window.addEventListener('orientationchange', () => setTimeout(syncAiViewport, 120));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (document.body.dataset.ft === 'ai') syncAiViewport(); });
@@ -10889,6 +11143,7 @@ async function quickPlay(item, btn) {
     quality: item.quality, size: item.size, hash: item.hash,
     files: item.files, pText: item.pText,
     noIso: item.noIso !== false,
+    aiCid: item.aiCid || '', aiTurnId: item.aiTurnId || '', aiTitle: item.aiTitle || '',
   };
   try {
     r = await api('POST', '/api/play-now', payload);
@@ -10935,6 +11190,7 @@ async function quickPlay(item, btn) {
   }
 
   const id = r.id;
+  try { dlbKick(); } catch (e) { /* 主动下载立刻显示悬浮泡泡 */ }
   QP_ID = id;
   const t0 = Date.now();
   const LIMIT = 9000;           // 9 秒还没起播就转后台
@@ -10990,6 +11246,7 @@ function startWatch() {
   const run = async () => {
     let r = null;
     try { r = await api('GET', '/api/play-now/watch'); } catch (e) { return; }
+    if (typeof aiSyncActiveConversation === 'function') aiSyncActiveConversation();
     let seen = [];
     try { seen = JSON.parse(localStorage.getItem('qpSeen') || '[]'); } catch (e) { seen = []; }
     if (!(seen instanceof Array)) seen = [];
@@ -11496,6 +11753,7 @@ async function grab(item, btn, opts) {
           : `已提交：${p.name || ''}${p.mode === 'pack' ? `（${p.episodes} 集）` : ''} → ${p.dir || ''}`);
       }
       btn.textContent = wantPrivate ? '已提交私人' : (isPan ? '已转存' : '已提交');
+      try { dlbKick(); } catch (e) { /* 主动下载立刻显示悬浮泡泡 */ }
       loadQueue(); loadStatus();
     } else if (r.dup) {
       // 服务端也拦了一道，说明确实重复
@@ -11551,6 +11809,7 @@ $('#best').onclick = async () => {
     if (r.ok) {
       const fx = r.corrected ? `（原词没搜到，按「${r.corrected.to}」选的）` : '';
       toast(`已选 ${r.picked.quality} ${r.picked.sizeText}：${r.preview.name} → ${r.preview.dir}${fx}`);
+      try { dlbKick(); } catch (e) { /* 主动下载立刻显示悬浮泡泡 */ }
       loadQueue(); loadStatus();
     } else toast('失败：' + (r.msg || ''));
     loadDup();
@@ -13041,6 +13300,62 @@ var DAILY_FILTER = 'all';   // 每日推荐：all / 电影 / 剧集 / 动画
 var DAILY_PAGE = 1;         // 每日推荐当前一组（每组 6 张卡，2×3，三行）
 var DAILY_PAGE_SIZE = 6;  // 一次放 6 部：两列三行，翻页不会只露半个名字
 var DAILY_BASE = null;   // 最近一次服务端已保存的值；和表单不一致时才算「有改动」
+var DAILY_KEEP_BUSY = false;
+
+function dailyKeepDaysOf(st) {
+  const n = Number(st && st.keepDays);
+  return Number.isFinite(n) ? Math.max(1, Math.min(30, Math.floor(n))) : 1;
+}
+function paintDailyKeepState(txt, ok) {
+  const el = $('#dailyKeepState');
+  if (!el) return;
+  el.textContent = txt || '';
+  el.style.color = ok === false ? 'var(--danger)' : (ok ? 'var(--ok)' : 'var(--sub)');
+}
+async function saveDailyKeepDays(n) {
+  if (DAILY_KEEP_BUSY) return;
+  const v = Math.max(1, Math.min(30, Math.floor(Number(n) || 1)));
+  const inp = $('#dailyKeepDays');
+  if (inp) inp.value = String(v);
+  const prev = dailyKeepDaysOf(DAILY && DAILY.settings);
+  if (v === prev) { paintDailyKeepState('已保存', true); return; }
+  DAILY_KEEP_BUSY = true;
+  paintDailyKeepState('保存中…');
+  const minus = $('#dailyKeepMinus'), plus = $('#dailyKeepPlus');
+  if (minus) minus.disabled = true;
+  if (plus) plus.disabled = true;
+  try {
+    const r = await api('POST', '/api/daily/settings', { keepDays: v });
+    if (!r || !r.ok) throw new Error((r && r.msg) || '服务端没接受这次保存');
+    if (DAILY) {
+      DAILY.settings = r.settings || { ...(DAILY.settings || {}), keepDays: v };
+      if (r.nextRun) DAILY.nextRun = r.nextRun;
+    }
+    const saved = dailyKeepDaysOf(DAILY && DAILY.settings);
+    if (inp) inp.value = String(saved);
+    paintDailyKeepState('已保存', true);
+    toast(`保留天数已改为 ${saved} 天`);
+    renderDaily();
+  } catch (e) {
+    if (inp) inp.value = String(prev);
+    paintDailyKeepState('没保存上', false);
+    toast('保存失败：' + e.message);
+  } finally {
+    DAILY_KEEP_BUSY = false;
+    if (minus) minus.disabled = false;
+    if (plus) plus.disabled = false;
+  }
+}
+function batchPurgeLabel(batch, keepDays) {
+  const m = String(batch || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  dt.setDate(dt.getDate() + Math.max(1, Number(keepDays) || 1));
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (dt.getTime() <= today.getTime()) return '已到期，下次开跑前清理';
+  return `${dt.getMonth() + 1}月${dt.getDate()}日开跑前清理`;
+}
 
 async function loadDaily() {
   try { DAILY = await api('GET', '/api/daily'); } catch (e) { DAILY = DAILY || null; }
@@ -13098,6 +13413,9 @@ function renderDaily() {
     const el = $(sel);
     if (el && document.activeElement !== el) el.value = cm[key] != null ? cm[key] : def;
   });
+  const keepInp = $('#dailyKeepDays');
+  if (keepInp && document.activeElement !== keepInp) keepInp.value = String(dailyKeepDaysOf(st));
+  if ($('#dailyKeepState') && !DAILY_KEEP_BUSY) paintDailyKeepState('');
   setDailyBase(st);
 
   const a = d.auto || {};
@@ -13178,6 +13496,14 @@ function renderDaily() {
     const ww = Array.isArray(d.waiting.items) ? d.waiting.items.filter((x) => x && x.want).length : 0;
     $('#dailyHint').innerHTML += ` <span style="color:var(--sub)">· 等片源 ${d.waiting.count} 部${ww ? `（含想看 ${ww} 部）` : ''}</span>`;
   }
+  const nx = d.nextRun || null;
+  if (nx && nx.retryAt) {
+    const rt = new Date(nx.retryAt);
+    const hh = String(rt.getHours()).padStart(2, '0') + ':' + String(rt.getMinutes()).padStart(2, '0');
+    $('#dailyHint').innerHTML += ` <span style="color:var(--warn)">· ${hh} 自动重试（第 ${nx.retryNext || 1}/${nx.retryMax || 3} 次）</span>`;
+  } else if (nx && nx.failedToday) {
+    $('#dailyHint').innerHTML += ' <span style="color:var(--danger)">· 今天自动重试已用完，明天再跑</span>';
+  }
 
   const t = d.taste || {};
   const words = Object.entries(t.terms || {}).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, v]) => k);
@@ -13191,6 +13517,8 @@ function renderDaily() {
   const ownedSkip = Number((d.plan && d.plan.ownedSkip) || 0);
   if (plan.length) {
     const skipTxt = ownedSkip > 0 ? ` · <span style="color:var(--sub)">已跳过 ${ownedSkip} 部（库里已有，不再重复下载）</span>` : '';
+    const dislikeSkip = Number((d.plan && d.plan.dislikeSkip) || 0);
+    const disTxt = dislikeSkip > 0 ? ` · <span style="color:var(--sub)">已跳过不想看的 ${dislikeSkip} 部</span>` : '';
     const rep = (d.plan && d.plan.rep) || {};
     const repTxt = rep.checked
       ? ` · 评论核过 ${rep.checked} 部（剔除翻车 ${rep.bad || 0} 部、样本不足 ${rep.unknown || 0} 部）${rep.webChecked ? ` · 搜索核过 ${rep.webChecked} 部` : ''}`
@@ -13228,15 +13556,18 @@ function renderDaily() {
         ? `全家 ${wp.total} 人 · ${wp.watched || 0} 人已看 · ${wp.unseen || 0} 人没看`
         : '';
       const hide = active !== 'all' && String(x.dir || '') !== active ? ' style="display:none"' : '';
+      const stKey = x.status || 'notdown';
+      const stLabel = x.statusLabel || ({ inlib: '已入库', downloading: '下载中', failed: '没下成' }[stKey] || '未下载');
+      const reasonShort = x.reasonShort || '按你的口味挑的';
       return `<div class="dplan" data-dir="${esc(x.dir || '')}" data-di="${i}" role="button" tabindex="0" aria-label="查看推荐：${esc(x.name || '')}"${hide}>
-        <div class="dplan-top"><span class="nm">${esc(x.name)}</span>${badge ? `<span class="dpbadge ${esc(badgeCls)}">${esc(badge)}</span>` : ''}</div>
+        <div class="dplan-top"><span class="nm">${esc(x.name)}</span>${badge ? `<span class="dpbadge ${esc(badgeCls)}">${esc(badge)}</span>` : ''}<span class="dpstatus ${esc(stKey)}">${esc(stLabel)}</span></div>
         <div class="sz">${meta}${q}</div>
         ${repCount ? `<div class="dpwhy">${esc(repCount)}${rep.reason ? ' · ' + esc(rep.reason) : ''}</div>` : ''}
         ${watchTxt ? `<div class="dpwhy">${esc(watchTxt)}</div>` : ''}
-        <div class="dpfoot"><span class="dpopen">看详情 ›</span><b>推荐指数 ${Math.round(Number(x.score) || 0)}</b></div>
+        <div class="dpfoot"><span class="dpopen">看详情 ›</span><span class="dpreason" title="${esc(reasonShort)}">${esc(reasonShort)}</span><button type="button" class="dpdislike" data-dislike="${i}" aria-label="对《${esc(x.name || '')}》不感兴趣">不感兴趣</button></div>
       </div>`;
     }).join('');
-    h += `<div class="planbox daily-planbox"><div class="okbar">推荐 ${plan.length} 条 · 按评论口碑和你的偏好排序${skipTxt}${repTxt}</div>
+    h += `<div class="planbox daily-planbox"><div class="okbar">推荐 ${plan.length} 条 · 按口碑、观看和收藏挑的${skipTxt}${disTxt}${repTxt}</div>
       <div class="dpfilter pillbar">${fbtn('all', '全部', plan.length)}${fbtn('电影', '电影', catN['电影'])}${fbtn('剧集', '剧集', catN['剧集'])}${fbtn('动画', '动画', catN['动画'])}</div>
       <div class="planlist daily-planlist">${rows}</div>
       <div class="daily-planpager">
@@ -13271,23 +13602,25 @@ function renderDaily() {
       </div>`;
     }).join('');
     h += `<div class="planbox waiting-box">
-      <div class="waitbar"><b>等片源 ${waitTotal} 部${waitWantN ? `（含想看 ${waitWantN} 部）` : ''}</b><span>${waitWantN ? '「想看」优先；' : ''}每天分批重搜（普通等待每次最多 30 部，想看和久没搜到的优先），出源就自动补下；连续 30 天没资源自动移出${waitTotal > waiting.length ? ` · 先显示前 ${waiting.length} 部` : ''}</span></div>
+      <div class="waitbar"><b>等片源 ${waitTotal} 部${waitWantN ? `（含想看 ${waitWantN} 部）` : ''}</b><span>${waitWantN ? '「想看」优先；' : ''}院线在映片每周搜一次；其他每天分批重搜（普通等待每次最多 30 部，想看和久没搜到的优先），出源就自动补下；连续 30 天没资源自动移出${waitTotal > waiting.length ? ` · 先显示前 ${waiting.length} 部` : ''}</span></div>
       <div class="waitlist">${wrows}</div>
     </div>`;
   }
 
   const items = a.items || [];
   if (items.length) {
+    const keepDays = dailyKeepDaysOf(st);
     const byBatch = {};
     items.forEach((x) => { (byBatch[x.batch] = byBatch[x.batch] || []).push(x); });
-    h += '<div style="margin-top:.75rem;font-size:.86rem;color:var(--sub)">待清理台账（这些还在库里、没删；第二天开跑前会按台账逐条彻底删除，星标不动）</div>';
+    h += `<div class="ledger-head"><span>待清理台账（这些还在库里、没删；保留 ${keepDays} 天，到期后开跑前按台账逐条彻底删除，正在看和星标的不动）</span><button type="button" class="ghost sm" id="ledgerKeepBtn">调整保留天数</button></div>`;
     Object.keys(byBatch).sort().reverse().forEach((b) => {
       const arr = byBatch[b];
       const sz = arr.reduce((s, x) => s + (x.size || 0), 0);
       // 台账只写「N 项」看不出是谁，删没删、删了哪条全靠猜：逐条列出来，自己能核对
       const names = arr.map((x) => esc(x.name || '（无名）')).join('<br>');
+      const dueTxt = batchPurgeLabel(b, keepDays);
       h += `<div class="rline" style="border-top:1px solid var(--line2);padding-top:.5rem">
-        <span style="flex:1">${esc(b)} · ${arr.length} 项 · ${fmt(sz)} <span style="color:var(--warn)">（待清理）</span></span>
+        <span style="flex:1">${esc(b)} · ${arr.length} 项 · ${fmt(sz)}${dueTxt ? ` · ${esc(dueTxt)}` : ''} <span style="color:var(--warn)">（待清理）</span></span>
         <button class="danger sm" data-purge="${esc(b)}">彻底删除这批</button></div>
         <details style="margin:.35rem 0 0"><summary style="cursor:pointer;color:var(--sub);font-size:.8rem">查看这 ${arr.length} 项是什么</summary>
           <div style="font-size:.8rem;line-height:1.7;color:var(--sub);margin-top:.3rem">${names}</div></details>`;
@@ -13337,12 +13670,37 @@ function renderDaily() {
       openDailyDetail(Number(el.dataset.di));
     });
   });
+  $('#dailyBox').querySelectorAll('button[data-dislike]').forEach((b) => {
+    b.onclick = async (ev) => {
+      ev.stopPropagation();
+      const x = plan[Number(b.dataset.dislike)];
+      if (!x) return;
+      if (!confirm(`以后少推《${x.name}》和同类？\n点过的这部不再出现，同分类/同题材的也会靠后一点。`)) return;
+      b.disabled = true; b.textContent = '处理中…';
+      try {
+        const r = await api('POST', '/api/daily/dislike', { name: x.name, dir: x.dir || '', genres: Array.isArray(x.genres) ? x.genres : [] });
+        if (!r || !r.ok) throw new Error((r && r.msg) || '标记失败');
+        toast(`已标记不感兴趣：${x.name}`);
+        await loadDaily();
+      } catch (e) {
+        toast('失败：' + e.message);
+        b.disabled = false; b.textContent = '不感兴趣';
+      }
+    };
+  });
+  const ledgerBtn = $('#dailyBox').querySelector('#ledgerKeepBtn');
+  if (ledgerBtn) ledgerBtn.onclick = () => {
+    const bar = $('#dailyKeepBar');
+    if (bar && bar.scrollIntoView) bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const inp = $('#dailyKeepDays');
+    if (inp) setTimeout(() => { inp.focus(); if (inp.select) inp.select(); }, 220);
+  };
   paintDailyFilter();
 
   $('#dailyBox').querySelectorAll('button[data-purge]').forEach((b) => {
     b.onclick = async () => {
       const batch = b.dataset.purge;
-      if (!confirm(`彻底删除 ${batch} 这批「本工具自动入库」的内容？\n只按台账逐条核对删除，你自己放进回收站的东西不会动。\n（星标的不动）`)) return;
+      if (!confirm(`彻底删除 ${batch} 这批「本工具自动入库」的内容？\n只按台账逐条核对删除，你自己放进回收站的东西不会动。\n（星标和正在看的会保留）`)) return;
       b.disabled = true; b.textContent = '清理中…';
       toast('正在清理，最多约 1 分钟…');
       try {
@@ -13375,6 +13733,7 @@ function openDailyDetail(i) {
     genres ? esc(genres) : '',
     x.douban ? `豆瓣 ${esc(x.douban)}` : '',
     x.maoyan ? `猫眼 ${esc(x.maoyan)}` : '',
+    `状态：${esc(x.statusLabel || '未下载')}`,
   ].filter(Boolean).join(' · ');
   const repText = rep
     ? `评论 ${rep.total || 0} 条 · 好评 ${rep.pos || 0} · 差评 ${rep.neg || 0}`
@@ -13389,11 +13748,12 @@ function openDailyDetail(i) {
       <div class="dd-kicker">每日推荐 · ${esc(x.dir || '其他')}</div>
       <h3>${esc(x.name)}</h3>
       <div class="dd-meta">${meta || '—'}</div>
-      <div class="dd-score"><b>推荐指数 ${Math.round(Number(x.score) || 0)}</b><span>${rep ? esc(rep.label || x.badge || '') : esc(x.badge || '')}</span></div>
-      <div class="dd-sect"><b>为什么推荐</b><p>${esc((rep && rep.reason) || '按评论口碑和你的偏好排进今天这一批。')}</p></div>
+      <div class="dd-score"><b>${esc(x.reasonShort || '推荐给你')}</b><span>${esc(rep ? (rep.label || x.badge || '') : (x.badge || ''))}${x.statusLabel ? ' · ' + esc(x.statusLabel) : ''}</span></div>
+      <div class="dd-sect"><b>为什么推荐</b><p>${esc(x.reasonLong || (rep && rep.reason) || '按你的观看、收藏和口碑挑进了今天这一批。')}</p></div>
       <div class="dd-sect"><b>口碑</b><p>${esc(repText)}</p></div>
       <div class="dd-actions">
         <button class="dd-go" type="button" id="ddSearch">去找资源</button>
+        <button class="ghost sm" type="button" id="ddDislike">不感兴趣</button>
         ${x.url ? `<a class="ghost sm" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">看豆瓣页</a>` : ''}
       </div>
     </div>`;
@@ -13415,6 +13775,21 @@ function openDailyDetail(i) {
     setFindTab('search');
     $('#q').value = title;
     doSearch(title);
+  };
+  const ddDislike = div.querySelector('#ddDislike');
+  if (ddDislike) ddDislike.onclick = async () => {
+    if (!confirm(`以后少推《${x.name}》和同类？\n点过的这部不再出现，同分类/同题材的也会靠后一点。`)) return;
+    ddDislike.disabled = true; ddDislike.textContent = '处理中…';
+    try {
+      const r = await api('POST', '/api/daily/dislike', { name: x.name, dir: x.dir || '', genres: Array.isArray(x.genres) ? x.genres : [] });
+      if (!r || !r.ok) throw new Error((r && r.msg) || '标记失败');
+      toast(`已标记不感兴趣：${x.name}`);
+      close();
+      await loadDaily();
+    } catch (e) {
+      toast('失败：' + e.message);
+      ddDislike.disabled = false; ddDislike.textContent = '不感兴趣';
+    }
   };
   document.addEventListener('keydown', onKey);
   requestAnimationFrame(() => { div.classList.add('on'); });
@@ -13530,11 +13905,17 @@ function paintDailySchedule() {
   if (!st.enabled) { el.textContent = '每日自动入库已关闭，不会自动跑。'; return; }
   const parts = [];
   parts.push(last && last.at ? `上次运行：${show(last.at)}` : '上次运行：还没有跑过');
-  if (nx && nx.at) {
+  if (nx && nx.retryAt) {
+    const rAt = new Date(nx.retryAt);
+    const mins = Math.max(0, Math.round((rAt.getTime() - Date.now()) / 60000));
+    const eta = mins >= 60 ? `${Math.floor(mins / 60)} 小时 ${mins % 60} 分后` : `${mins} 分钟后`;
+    parts.push(`下次自动重试：${show(nx.at)}（${eta}，第 ${nx.retryNext || 1}/${nx.retryMax || 3} 次）`);
+  } else if (nx && nx.at) {
     const mins = Math.max(0, Math.round((nx.at - Date.now()) / 60000));
     const eta = mins >= 60 ? `${Math.floor(mins / 60)} 小时 ${mins % 60} 分后` : `${mins} 分钟后`;
     parts.push(`下次：${show(nx.at)}（${eta}）`);
   }
+  if (nx && nx.failedToday) parts.push('今天自动重试已用完，明天再跑');
   if (nx && nx.todayDone) parts.push('今天这批已经跑过');
   el.textContent = parts.join(' · ');
 }
@@ -13556,6 +13937,23 @@ $('#dailySrc').onchange = paintDailySave;
   el.onchange = paintDailySave;
 });
 $('#dailySave').onclick = dailySaveNow;
+// 保留天数：点 −/+ 立刻保存，也能直接输入数字后回车/离开输入框保存
+if ($('#dailyKeepMinus')) $('#dailyKeepMinus').onclick = () => {
+  const cur = Number($('#dailyKeepDays') && $('#dailyKeepDays').value) || dailyKeepDaysOf(DAILY && DAILY.settings);
+  saveDailyKeepDays(cur - 1);
+};
+if ($('#dailyKeepPlus')) $('#dailyKeepPlus').onclick = () => {
+  const cur = Number($('#dailyKeepDays') && $('#dailyKeepDays').value) || dailyKeepDaysOf(DAILY && DAILY.settings);
+  saveDailyKeepDays(cur + 1);
+};
+if ($('#dailyKeepDays')) {
+  $('#dailyKeepDays').onchange = () => saveDailyKeepDays($('#dailyKeepDays').value);
+  $('#dailyKeepDays').onkeydown = (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    $('#dailyKeepDays').blur();
+  };
+}
 $('#rbPassSave').onclick = async () => {
   const v = ($('#rbPass').value || '').trim();
   if (!/^\d{6}$/.test(v)) return toast('安全密钥是 6 位数字');
@@ -13595,7 +13993,8 @@ $('#dailyRun').onclick = async (e) => {
     if (dailyChanged()) return;
   }
   const st = (DAILY && DAILY.settings) || {};
-  if (!confirm(`现在就跑一次？\n会先彻底删掉上一批自动入库的（只删自己下的），再按上限 ${st.quotaGB || 5120}GB 转存今天的推荐。\n（要跑几分钟，可以关掉页面）`)) return;
+  const keepDays = dailyKeepDaysOf(st);
+  if (!confirm(`现在就跑一次？\n会先清掉超过保留天数（当前 ${keepDays} 天）的旧自动入库，正在看和星标的不动；再按上限 ${st.quotaGB || 5120}GB 转存今天的推荐。\n（要跑几分钟，可以关掉页面）`)) return;
   const b = e.target;
   b.disabled = true; b.textContent = '执行中…';
   toast('已开始，跑完这里会更新');
@@ -14516,10 +14915,528 @@ window.addEventListener('scroll', () => { if (appHeader) appHeader.classList.tog
   }, true);
 })();
 
+/* ---------------- 主动下载悬浮泡泡 ----------------
+   只有当前账号自己点的下载（入库 / 转存 / 入库并播 / 自动挑最佳）才会出现；
+   系统自动下载（每日推荐、追更等）没有主动标记，不会混进来。
+   进度用泡泡水位 + 圆环显示；全部完成后爆炸打勾再自动收起；失败变红，点一下跳到下载列表。
+   手机长按约 0.3 秒进入拖动，电脑按住拖就行；位置按账号存服务端，刷新/下次打开还在。 */
+const DLB = {
+  uid: '', items: [], active: [], failed: [], done: [], keepDone: new Map(),
+  pendingDoneIds: [], ackedDone: new Set(), ackedFail: new Set(),
+  rx: 1, ry: 1, x: 0, y: 0,
+  timer: null, doneTimer: null, okTimer: null, reqSeq: 0, busy: false, again: false,
+  dragging: false, press: null, suppressClick: false, doneAnimating: false,
+  lastDoneCount: 0, failNotified: new Set(), tipShown: {},
+};
+const DLB_SIZE = 60;
+const DLB_CIRC = 2 * Math.PI * 26;
+
+function dlbCacheKey(uid) { return 'wb-dlb-pos:' + String(uid || 'local'); }
+
+function dlbDefaultPos() {
+  // 手机默认落在右下、但抬高到提示条上方，避免刚出现/失败提示把泡泡盖住；电脑默认贴右下角
+  const narrow = window.matchMedia('(max-width:820px)').matches;
+  return { rx: 1, ry: narrow ? 0.84 : 1 };
+}
+
+function dlbBounds() {
+  const vw = Math.max(320, window.innerWidth || 360);
+  const vh = Math.max(320, window.innerHeight || 640);
+  const narrow = window.matchMedia('(max-width:820px)').matches;
+  const vnav = document.querySelector('.vnav');
+  let navH = 0;
+  if (narrow && vnav) {
+    const cs = getComputedStyle(vnav);
+    if (cs.position === 'fixed') {
+      const r = vnav.getBoundingClientRect();
+      navH = Math.max(44, Math.round(r.height || 0));
+    }
+  }
+  const mx = narrow ? 12 : 20;
+  const minY = 12;
+  const bottomReserve = narrow ? (navH || 58) + 12 : 20;
+  return {
+    minX: mx,
+    maxX: Math.max(mx, vw - DLB_SIZE - mx),
+    minY,
+    maxY: Math.max(minY, vh - DLB_SIZE - bottomReserve),
+  };
+}
+
+function dlbPlace() {
+  const el = $('#dlb'); if (!el) return;
+  const b = dlbBounds();
+  const rx = Math.max(0, Math.min(1, Number(DLB.rx) || 0));
+  const ry = Math.max(0, Math.min(1, Number(DLB.ry) || 0));
+  DLB.rx = rx; DLB.ry = ry;
+  DLB.x = b.minX + rx * (b.maxX - b.minX);
+  DLB.y = b.minY + ry * (b.maxY - b.minY);
+  el.style.transform = 'translate3d(' + DLB.x.toFixed(1) + 'px,' + DLB.y.toFixed(1) + 'px,0)';
+}
+
+function dlbClampViewport() {
+  const el = $('#dlb'); if (!el || !el.classList.contains('on') || DLB.dragging) return;
+  const b = dlbBounds();
+  DLB.x = Math.max(b.minX, Math.min(b.maxX, Number(DLB.x) || 0));
+  DLB.y = Math.max(b.minY, Math.min(b.maxY, Number(DLB.y) || 0));
+  el.style.transform = 'translate3d(' + DLB.x.toFixed(1) + 'px,' + DLB.y.toFixed(1) + 'px,0)';
+}
+
+function dlbMaybeHint(uid) {
+  const k = String(uid || 'local');
+  if (DLB.tipShown[k]) return;
+  DLB.tipShown[k] = true;
+  try { if (localStorage.getItem('wb-dlb-tip:' + k)) return; localStorage.setItem('wb-dlb-tip:' + k, '1'); } catch (e) {}
+  try { toast('点泡泡看下载进度，按住泡泡可拖动位置', { duration: 3600 }); } catch (e) {}
+}
+
+function dlbShow() {
+  const el = $('#dlb'); if (!el) return;
+  if (!el.classList.contains('on')) {
+    el.hidden = false;
+    el.classList.add('on');
+    dlbPlace();
+    dlbMaybeHint(DLB.uid);
+  } else if (el.hidden) {
+    el.hidden = false;
+  }
+}
+
+function dlbHide() {
+  const el = $('#dlb'); if (!el) return;
+  clearTimeout(DLB.okTimer);
+  el.hidden = true;
+  el.classList.remove('on', 'is-active', 'is-fail', 'is-done', 'has-fail', 'dlb-okpulse', 'drag');
+  document.body.classList.remove('dlb-dragging');
+  DLB.dragging = false;
+  DLB.press = null;
+}
+
+function dlbAllDone() {
+  const m = new Map(DLB.keepDone || []);
+  (DLB.done || []).forEach((x) => m.set(x.id, x));
+  (DLB.pendingDoneIds || []).forEach((id) => { if (!m.has(id)) m.set(id, { id, percent: 100, title: '' }); });
+  return Array.from(m.values());
+}
+
+function dlbNotifyFails(failed) {
+  if (!failed || !failed.length) return;
+  const fresh = failed.filter((x) => {
+    const k = String(x.id) + ':' + String(Number(x.failedAt) || 0);
+    if (DLB.failNotified.has(k)) return false;
+    DLB.failNotified.add(k);
+    return true;
+  });
+  if (!fresh.length) return;
+  const first = fresh[0] || {};
+  const more = fresh.length > 1 ? ' 等 ' + fresh.length + ' 个' : '';
+  try { toast('下载失败：' + (first.title || '任务') + more + '，点悬浮泡泡看详情', { kind: 'bad', duration: 4500 }); } catch (e) {}
+}
+
+function dlbPulseOk() {
+  const el = $('#dlb'); if (!el || el.classList.contains('is-done') || el.classList.contains('is-fail')) return;
+  el.classList.remove('dlb-okpulse');
+  void el.offsetWidth;
+  el.classList.add('dlb-okpulse');
+  clearTimeout(DLB.okTimer);
+  DLB.okTimer = setTimeout(() => { try { el.classList.remove('dlb-okpulse'); } catch (e) {} }, 700);
+}
+
+function dlbPlayDone(doneAll) {
+  if (!doneAll || !doneAll.length) return;
+  const el = $('#dlb'); if (!el) return;
+  if (DLB.doneAnimating) return;
+  DLB.doneAnimating = true;
+  const ids = doneAll.map((x) => String(x.id));
+  DLB.pendingDoneIds = ids;
+  clearTimeout(DLB.doneTimer);
+  dlbShow();
+  el.classList.remove('is-active', 'is-fail', 'has-fail', 'dlb-okpulse', 'drag');
+  el.classList.remove('is-done');
+  void el.offsetWidth;   // 重启打勾/爆炸动效
+  el.classList.add('is-done');
+  const badge = $('#dlbBadge');
+  if (badge) {
+    if (doneAll.length > 1) { badge.hidden = false; badge.textContent = String(doneAll.length); }
+    else badge.hidden = true;
+  }
+  const prog = $('#dlbProg'), liquid = $('#dlbLiquid');
+  if (prog) prog.style.strokeDashoffset = '0';
+  if (liquid) { liquid.style.height = '100%'; liquid.style.opacity = '1'; }
+  const btn = $('#dlbBtn');
+  if (btn) { btn.setAttribute('aria-label', '下载完成'); btn.title = '下载完成'; }
+  DLB.doneTimer = setTimeout(() => {
+    DLB.doneAnimating = false;
+    ids.forEach((id) => DLB.ackedDone.add(id));
+    DLB.keepDone.clear();
+    DLB.done = []; DLB.active = []; DLB.failed = [];
+    DLB.pendingDoneIds = [];
+    DLB.lastDoneCount = 0;
+    try { api('POST', '/api/dl-bubble/ack', { ids, kind: 'done' }).catch(() => {}); } catch (e) {}
+    dlbHide();
+    dlbSchedule();
+  }, 1600);
+}
+
+function dlbRender() {
+  const el = $('#dlb'); if (!el) return;
+  const active = DLB.active || [];
+  const failed = (DLB.failed || []).filter((x) => !DLB.ackedFail.has(String(x.id)));
+  const doneAll = dlbAllDone();
+  const pctEl = $('#dlbPct'), capEl = $('#dlbCap'), badge = $('#dlbBadge'), prog = $('#dlbProg'), liquid = $('#dlbLiquid'), btn = $('#dlbBtn');
+  if (active.length) {
+    const total = active.length + doneAll.length;
+    const sum = doneAll.length * 100 + active.reduce((s, x) => s + (Number(x.percent) || 0), 0);
+    const pct = total ? Math.max(0, Math.min(100, Math.round(sum / total))) : 0;
+    dlbShow();
+    el.classList.remove('is-fail', 'is-done');
+    el.classList.add('is-active');
+    if (pctEl) pctEl.textContent = pct + '%';
+    let cap = '下载中';
+    if (!active.some((x) => x.state === 'downloading')) {
+      if (active.every((x) => x.state === 'settling')) cap = '归档中';
+      else if (active.every((x) => x.state === 'pending')) cap = '排队中';
+      else if (active.some((x) => x.state === 'settle_failed')) cap = '重试中';
+    }
+    if (capEl) capEl.textContent = cap;
+    if (prog) prog.style.strokeDashoffset = (DLB_CIRC * (1 - pct / 100)).toFixed(2);
+    if (liquid) { liquid.style.height = pct + '%'; liquid.style.opacity = pct > 0 ? '1' : '0'; }
+    const hasFail = failed.length > 0;
+    el.classList.toggle('has-fail', hasFail);
+    if (badge) {
+      if (hasFail) { badge.hidden = false; badge.textContent = '!'; }
+      else if (active.length > 1) { badge.hidden = false; badge.textContent = String(active.length); }
+      else badge.hidden = true;
+    }
+    if (btn) {
+      const label = '下载进度 ' + pct + '%，' + active.length + ' 个任务'
+        + (hasFail ? '，另有 ' + failed.length + ' 个下载失败' : '') + '。点一下查看下载列表，按住可拖动位置';
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    }
+    dlbNotifyFails(failed);
+    const doneCount = doneAll.length;
+    if (doneCount > 0 && DLB.lastDoneCount >= 0 && doneCount > DLB.lastDoneCount) dlbPulseOk();
+    DLB.lastDoneCount = doneCount;
+    return;
+  }
+  DLB.lastDoneCount = 0;
+  if (failed.length) {
+    dlbShow();
+    el.classList.remove('is-active', 'is-done', 'has-fail');
+    el.classList.add('is-fail');
+    if (pctEl) pctEl.textContent = '!';
+    if (capEl) capEl.textContent = '失败' + (failed.length > 1 ? ' ' + failed.length : '');
+    if (prog) prog.style.strokeDashoffset = '0';
+    if (badge) {
+      if (failed.length > 1) { badge.hidden = false; badge.textContent = String(failed.length); }
+      else badge.hidden = true;
+    }
+    if (btn) {
+      const first = failed[0] || {};
+      btn.setAttribute('aria-label', '下载失败 ' + failed.length + ' 个，点一下查看下载列表，按住可拖动位置');
+      btn.title = '下载失败：' + (first.title || '任务') + (failed.length > 1 ? ' 等 ' + failed.length + ' 个' : '')
+        + '。点一下查看下载列表，按住可拖动位置';
+    }
+    dlbNotifyFails(failed);
+    return;
+  }
+  if (doneAll.length) {
+    if (DLB.doneAnimating) return;
+    dlbPlayDone(doneAll);
+    return;
+  }
+  if (DLB.doneAnimating) return;
+  DLB.keepDone.clear();
+  dlbHide();
+}
+
+function dlbApply(r) {
+  if (!r || !r.ok) return;
+  const uid = String(r.uid || 'local');
+  if (DLB.uid !== uid) dlbSetAccount(uid, true);
+  const items = Array.isArray(r.items) ? r.items : [];
+  const active = items.filter((x) => x && x.phase === 'active');
+  const failed = items.filter((x) => x && x.phase === 'failed' && !DLB.ackedFail.has(String(x.id)));
+  const done = items.filter((x) => x && x.phase === 'done' && !DLB.ackedDone.has(String(x.id)));
+  DLB.active = active;
+  DLB.failed = failed;
+  DLB.done = done;
+  if (active.length) {
+    if (DLB.doneAnimating) {
+      clearTimeout(DLB.doneTimer);
+      DLB.doneAnimating = false;
+      const el = $('#dlb'); if (el) el.classList.remove('is-done');
+      (DLB.pendingDoneIds || []).forEach((id) => DLB.keepDone.set(id, { id, percent: 100, title: '' }));
+      DLB.pendingDoneIds = [];
+    }
+    done.forEach((x) => DLB.keepDone.set(String(x.id), x));
+    dlbRender();
+    return;
+  }
+  if (failed.length) {
+    const doneIds = new Set();
+    done.forEach((x) => doneIds.add(String(x.id)));
+    (DLB.keepDone || new Map()).forEach((v, id) => doneIds.add(String(id)));
+    (DLB.pendingDoneIds || []).forEach((id) => doneIds.add(String(id)));
+    if (DLB.doneAnimating) { clearTimeout(DLB.doneTimer); DLB.doneAnimating = false; }
+    if (doneIds.size) {
+      const arr = Array.from(doneIds);
+      arr.forEach((id) => DLB.ackedDone.add(id));
+      try { api('POST', '/api/dl-bubble/ack', { ids: arr, kind: 'done' }).catch(() => {}); } catch (e) {}
+    }
+    DLB.keepDone.clear(); DLB.pendingDoneIds = []; DLB.done = [];
+    dlbRender();
+    return;
+  }
+  const doneAll = dlbAllDone();
+  if (doneAll.length) {
+    if (DLB.doneAnimating) return;
+    dlbPlayDone(doneAll);
+    return;
+  }
+  DLB.keepDone.clear();
+  DLB.lastDoneCount = 0;
+  dlbHide();
+}
+
+function dlbSchedule() {
+  clearTimeout(DLB.timer);
+  const busy = (DLB.active && DLB.active.length) || (DLB.failed && DLB.failed.length)
+    || DLB.doneAnimating || (DLB.done && DLB.done.length);
+  const wait = busy ? 2000 : 15000;
+  DLB.timer = setTimeout(() => {
+    if (!document.hidden) dlbRefresh();
+    else dlbSchedule();
+  }, wait);
+}
+
+function dlbRefresh(force) {
+  if (document.hidden && !force) return;
+  if (DLB.busy) { if (force) DLB.again = true; return; }
+  DLB.busy = true;
+  const seq = ++DLB.reqSeq;
+  api('GET', '/api/dl-bubble').then((r) => {
+    if (seq !== DLB.reqSeq) return;
+    dlbApply(r);
+  }).catch(() => {}).finally(() => {
+    DLB.busy = false;
+    if (DLB.again) { DLB.again = false; dlbRefresh(true); }
+    dlbSchedule();
+  });
+}
+
+function dlbKick() {
+  clearTimeout(DLB.timer);
+  dlbRefresh(true);
+}
+
+function dlbSetAccount(uid, skipRefresh) {
+  uid = String(uid || 'local');
+  if (DLB.uid === uid) {
+    if (!skipRefresh) dlbRefresh(true);
+    return;
+  }
+  DLB.uid = uid;
+  clearTimeout(DLB.doneTimer);
+  clearTimeout(DLB.okTimer);
+  DLB.doneAnimating = false; DLB.pendingDoneIds = [];
+  DLB.keepDone = new Map();
+  DLB.ackedDone = new Set(); DLB.ackedFail = new Set();
+  DLB.failNotified = new Set(); DLB.lastDoneCount = 0;
+  DLB.active = []; DLB.failed = []; DLB.done = [];
+  dlbHide();
+  const dp = dlbDefaultPos();
+  DLB.rx = dp.rx; DLB.ry = dp.ry;
+  try {
+    const raw = localStorage.getItem(dlbCacheKey(uid));
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && Number.isFinite(Number(p.rx)) && Number.isFinite(Number(p.ry))) {
+        DLB.rx = Math.min(1, Math.max(0, Number(p.rx)));
+        DLB.ry = Math.min(1, Math.max(0, Number(p.ry)));
+      }
+    }
+  } catch (e) {}
+  dlbPlace();
+  api('GET', '/api/ui-prefs').then((r) => {
+    if (String((r && r.uid) || 'local') !== DLB.uid) return;
+    const p = r && r.dlBubble;
+    if (p && Number.isFinite(Number(p.rx)) && Number.isFinite(Number(p.ry))) {
+      DLB.rx = Math.min(1, Math.max(0, Number(p.rx)));
+      DLB.ry = Math.min(1, Math.max(0, Number(p.ry)));
+      try { localStorage.setItem(dlbCacheKey(uid), JSON.stringify({ rx: DLB.rx, ry: DLB.ry })); } catch (e) {}
+      if (!DLB.dragging) dlbPlace();
+    }
+  }).catch(() => {});
+  if (!skipRefresh) dlbRefresh(true);
+}
+
+function dlbAccountChanged(uid) {
+  try { dlbSetAccount(uid, false); } catch (e) {}
+}
+
+function dlbSavePos() {
+  const uid = DLB.uid || 'local';
+  try { localStorage.setItem(dlbCacheKey(uid), JSON.stringify({ rx: DLB.rx, ry: DLB.ry })); } catch (e) {}
+  const payload = { dlBubble: { rx: DLB.rx, ry: DLB.ry } };
+  DLB.saveP = (DLB.saveP || Promise.resolve()).catch(() => {}).then(() => api('POST', '/api/ui-prefs', payload)).catch(() => {});
+}
+
+function dlbGoQueue() {
+  try {
+    switchView('find', false);
+    setFindTab('queue', { noScroll: true });
+    if (typeof loadQueue === 'function') loadQueue();
+    setTimeout(() => {
+      const el = $('#card-queue');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  } catch (e) {
+    try { location.hash = '#view=find'; } catch (e2) {}
+  }
+}
+
+function dlbClick() {
+  const el = $('#dlb'); if (!el) return;
+  if (el.classList.contains('is-done')) return;
+  const failIds = (DLB.failed || []).map((x) => String(x.id));
+  if (failIds.length) {
+    failIds.forEach((id) => DLB.ackedFail.add(id));
+    DLB.failed = [];
+    try { api('POST', '/api/dl-bubble/ack', { ids: failIds, kind: 'failed' }).catch(() => {}); } catch (e) {}
+  }
+  dlbGoQueue();
+  if (!DLB.active || !DLB.active.length) dlbHide();
+  else { try { dlbRender(); } catch (e) {} }
+}
+
+function dlbBeginDrag() {
+  DLB.dragging = true;
+  const el = $('#dlb'); if (el) el.classList.add('drag');
+  document.body.classList.add('dlb-dragging');
+}
+
+function dlbEndDrag() {
+  DLB.dragging = false;
+  const el = $('#dlb'); if (el) el.classList.remove('drag');
+  document.body.classList.remove('dlb-dragging');
+}
+
+function dlbPointerDown(e) {
+  const btn = $('#dlbBtn'), el = $('#dlb');
+  if (!btn || !el || DLB.doneAnimating || DLB.press) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const p = {
+    id: e.pointerId, type: e.pointerType || 'mouse',
+    sx: e.clientX, sy: e.clientY, ox: DLB.x, oy: DLB.y,
+    moved: false, active: false, aborted: false, timer: null,
+  };
+  DLB.press = p;
+  try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+  if (p.type !== 'mouse') {
+    p.timer = setTimeout(() => {
+      if (!DLB.press || DLB.press !== p || DLB.doneAnimating) return;
+      p.active = true;
+      p.moved = true;
+      dlbBeginDrag();
+      try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) {}
+    }, 280);
+  }
+}
+
+function dlbPointerMove(e) {
+  const p = DLB.press, el = $('#dlb'); if (!p || !el || p.id !== e.pointerId) return;
+  const dx = e.clientX - p.sx, dy = e.clientY - p.sy;
+  if (!p.active) {
+    const dist = Math.hypot(dx, dy);
+    if (p.type === 'mouse') {
+      if (dist <= 4) return;
+      p.active = true; p.moved = true;
+      dlbBeginDrag();
+    } else {
+      if (dist > 10) {
+        p.aborted = true;
+        if (p.timer) { clearTimeout(p.timer); p.timer = null; }
+      }
+      return;
+    }
+  }
+  p.moved = true;
+  if (e.cancelable) e.preventDefault();
+  const b = dlbBounds();
+  const nx = Math.max(b.minX, Math.min(b.maxX, p.ox + dx));
+  const ny = Math.max(b.minY, Math.min(b.maxY, p.oy + dy));
+  DLB.x = nx; DLB.y = ny;
+  el.style.transform = 'translate3d(' + nx.toFixed(1) + 'px,' + ny.toFixed(1) + 'px,0)';
+}
+
+function dlbPointerUp(e) {
+  const p = DLB.press; if (!p || p.id !== e.pointerId) return;
+  if (p.timer) { clearTimeout(p.timer); p.timer = null; }
+  DLB.press = null;
+  try { const btn = $('#dlbBtn'); if (btn) btn.releasePointerCapture(e.pointerId); } catch (err) {}
+  if (p.active) {
+    dlbEndDrag();
+    if (e.type === 'pointerup') {
+      const b = dlbBounds();
+      DLB.rx = b.maxX > b.minX ? Math.min(1, Math.max(0, (DLB.x - b.minX) / (b.maxX - b.minX))) : 1;
+      DLB.ry = b.maxY > b.minY ? Math.min(1, Math.max(0, (DLB.y - b.minY) / (b.maxY - b.minY))) : 1;
+      dlbSavePos();
+    }
+    DLB.suppressClick = true;
+    setTimeout(() => { DLB.suppressClick = false; }, 360);
+  } else if (p.aborted || p.moved) {
+    DLB.suppressClick = true;
+    setTimeout(() => { DLB.suppressClick = false; }, 360);
+  }
+}
+
+function dlbKeyDown(e) {
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+  e.preventDefault();
+  const b = dlbBounds();
+  const step = e.shiftKey ? 28 : 12;
+  let x = Number.isFinite(DLB.x) ? DLB.x : b.maxX;
+  let y = Number.isFinite(DLB.y) ? DLB.y : b.maxY;
+  if (e.key === 'ArrowLeft') x -= step;
+  if (e.key === 'ArrowRight') x += step;
+  if (e.key === 'ArrowUp') y -= step;
+  if (e.key === 'ArrowDown') y += step;
+  x = Math.max(b.minX, Math.min(b.maxX, x));
+  y = Math.max(b.minY, Math.min(b.maxY, y));
+  DLB.rx = b.maxX > b.minX ? (x - b.minX) / (b.maxX - b.minX) : 1;
+  DLB.ry = b.maxY > b.minY ? (y - b.minY) / (b.maxY - b.minY) : 1;
+  DLB.x = x; DLB.y = y;
+  dlbPlace();
+  dlbSavePos();
+}
+
+(function dlbInitDom() {
+  const btn = $('#dlbBtn'), prog = $('#dlbProg');
+  if (!btn || !prog) return;
+  prog.style.strokeDasharray = DLB_CIRC.toFixed(2);
+  prog.style.strokeDashoffset = DLB_CIRC.toFixed(2);
+  btn.addEventListener('click', (e) => {
+    if (DLB.suppressClick || DLB.doneAnimating || DLB.dragging) { e.preventDefault(); return; }
+    dlbClick();
+  });
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  btn.addEventListener('pointerdown', dlbPointerDown);
+  btn.addEventListener('pointermove', dlbPointerMove);
+  btn.addEventListener('pointerup', dlbPointerUp);
+  btn.addEventListener('pointercancel', dlbPointerUp);
+  btn.addEventListener('keydown', dlbKeyDown);
+  window.addEventListener('resize', dlbClampViewport, { passive: true }); // 手机地址栏收缩只夹回可视区，不跟着漂
+  window.addEventListener('orientationchange', () => setTimeout(() => { if (!DLB.dragging) dlbPlace(); }, 250));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) dlbRefresh(true); });
+})();
+
 /* ---- 首屏：只做「看片」必须的三件事，并行发出去，互不等待 ----
    以前是 loadStatus → loadQueue → loadSettings().then(loadLibrary).then(loadDup)
    再叠 8 个次要接口，远程链路上光「读状态」就转半天。 */
 loadProgress();      // 我自己这个账号的「继续观看 / 最近观看」
+setTimeout(() => { try { dlbRefresh(true); } catch (e) { /* 主动下载悬浮泡泡首次同步 */ } }, 0);
 loadLibrary();       // 影片列表（服务端落盘缓存，秒回）
 loadSettings();      // 外观 / 容量，不阻塞列表
 loadMe();            // 当前账号名

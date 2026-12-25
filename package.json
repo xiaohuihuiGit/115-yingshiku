@@ -1,7 +1,7 @@
 {
   "name": "115hub",
-  "version": "3.0.22",
-  "description": "115 网盘 NAS 平替：Windows 免安装影音库，AI 找片（片库直接播）、115 离线下载、自动整理刮削、豆瓣简介补全、选集统一第N集、多音轨/硬字幕防重网页播放、DLNA 投屏、WebDAV / STRM、容量守则自动腾空间",
+  "version": "3.0.23",
+  "description": "115 网盘 NAS 平替：Windows 免安装影音库，AI 找片（片库直接播）、115 离线下载与主动下载悬浮泡泡、自动整理刮削、豆瓣简介补全、选集统一第N集、多音轨/硬字幕防重网页播放、每日推荐保留天数、播放屏幕常亮与手机刘海真全屏、DLNA 投屏、WebDAV / STRM、容量守则自动腾空间",
   "author": "小灰灰 <3050162909@qq.com> (QQ: 3050162909)",
   "homepage": "https://xiaohuihuigit.github.io/115-yingshiku/",
   "main": "server.js",
@@ -9,7 +9,7 @@
     "build": "node tools/build-frontend.js",
     "prestart": "node tools/build-frontend.js",
     "start": "node server.js",
-    "test": "node tests/json-safe.js && node tests/store-recovery.js && node tests/backup-restore.js && node tests/trash-time.js && node tests/logrot.js && node tests/scrape-name.js && node tests/subtitle-text.js && node tests/subtitle-auto.js && node tests/subtitle-online.js && node tests/authz.js && node tests/progress-guard.js && node tests/grab-guard.js && node tests/notif-scope.js && node tests/private-records.js && node tests/private-trash.js && node tests/folder-videos.js && node tests/session-epoch.js && node tests/daily-balance.js && node tests/daily-waiting.js && node tests/security-watch.js && node tests/single-flight.js && node tests/submit-outbox.js && node tests/n115-submit-guard.js && node tests/dav-cache.js && node tests/dav-routes.js && node tests/dav-admin.js && node tests/strm-token.js && node tests/strm-routes.js && node tests/edge-worker.js && node tests/maint-lock.js && node tests/audit-fixes.js && node tests/update.js && node tests/intro-rules.js && node tests/audio-meta.js && node tests/account-isolation.js && node tests/queue-cloud-clean.js && node tests/queue-hold.js && node tests/ai-find-chat.js",
+    "test": "node tests/json-safe.js && node tests/store-recovery.js && node tests/backup-restore.js && node tests/trash-time.js && node tests/logrot.js && node tests/scrape-name.js && node tests/subtitle-text.js && node tests/subtitle-auto.js && node tests/subtitle-online.js && node tests/authz.js && node tests/progress-guard.js && node tests/grab-guard.js && node tests/notif-scope.js && node tests/private-records.js && node tests/private-trash.js && node tests/folder-videos.js && node tests/session-epoch.js && node tests/daily-balance.js && node tests/daily-waiting.js && node tests/daily-b-plan.js && node tests/security-watch.js && node tests/single-flight.js && node tests/submit-outbox.js && node tests/n115-submit-guard.js && node tests/dav-cache.js && node tests/dav-routes.js && node tests/dav-admin.js && node tests/strm-token.js && node tests/strm-routes.js && node tests/edge-worker.js && node tests/maint-lock.js && node tests/audit-fixes.js && node tests/update.js && node tests/intro-rules.js && node tests/audio-meta.js && node tests/account-isolation.js && node tests/queue-cloud-clean.js && node tests/queue-hold.js && node tests/ai-find-chat.js && node tests/ai-find-intent.js && node tests/wake-lock.js && node tests/dl-bubble.js && node tests/ai-download-notice.js && node tests/workcard-match.js && node tests/offline-redownload.js",
     "release": "node tools/make-release.js",
     "test:edge": "node tests/edge-worker.js",
     "test:maint": "node tests/maint-lock.js",

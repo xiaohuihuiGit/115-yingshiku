@@ -36,8 +36,8 @@
 <meta name="apple-mobile-web-app-title" content="影视库">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261225r">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="stylesheet" href="/css/app.css?v=20261225u">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -267,6 +267,20 @@
     <div class="daily-subtabs pillbar" id="dailyTabs" role="tablist" aria-label="每日热门分区">
       <button type="button" data-dt="list" class="on">今日推荐</button>
       <button type="button" data-dt="rules" class="owner-only">规则设置</button>
+    </div>
+    <!-- 保留天数放在每日热门最上面，不论在哪个标签都一眼能看到、直接调 -->
+    <div class="daily-keepbar owner-only" id="dailyKeepBar">
+      <div class="dkb-main">
+        <b>保留天数</b>
+        <span class="dkb-note">每日推荐自动下载的片保留几天；到期后下次开跑前自动清理，正在看和星标的不动。</span>
+      </div>
+      <div class="dkb-ctl" role="group" aria-label="调整自动下载保留天数">
+        <button type="button" class="dkb-btn" id="dailyKeepMinus" aria-label="减少一天">−</button>
+        <input type="number" id="dailyKeepDays" class="num" min="1" max="30" step="1" inputmode="numeric" aria-label="保留天数">
+        <span class="dkb-unit">天</span>
+        <button type="button" class="dkb-btn" id="dailyKeepPlus" aria-label="增加一天">+</button>
+        <span class="dkb-state" id="dailyKeepState" aria-live="polite"></span>
+      </div>
     </div>
     <div class="rules">
       <div class="daily-pane owner-only" id="dailyRulesPane">
@@ -1410,6 +1424,28 @@
   </div>
 </div>
 
+<!-- 主动下载悬浮泡泡：只有当前账号自己点下载才显示；可拖动，位置按账号保存 -->
+<div class="dlb" id="dlb" hidden>
+  <button type="button" class="dlb-btn" id="dlbBtn" aria-label="下载进度" title="点一下查看下载列表，按住可拖动位置">
+    <span class="dlb-shell" aria-hidden="true">
+      <span class="dlb-liquid" id="dlbLiquid"></span>
+      <svg class="dlb-ring" viewBox="0 0 60 60">
+        <circle class="dlb-track" cx="30" cy="30" r="26"></circle>
+        <circle class="dlb-prog" id="dlbProg" cx="30" cy="30" r="26"></circle>
+      </svg>
+    </span>
+    <span class="dlb-center" aria-hidden="true">
+      <span class="dlb-pct" id="dlbPct">0%</span>
+      <span class="dlb-cap" id="dlbCap">下载中</span>
+    </span>
+    <span class="dlb-check" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+    </span>
+    <span class="dlb-burst" aria-hidden="true"><i style="--a:0"></i><i style="--a:1"></i><i style="--a:2"></i><i style="--a:3"></i><i style="--a:4"></i><i style="--a:5"></i><i style="--a:6"></i><i style="--a:7"></i></span>
+    <span class="dlb-badge" id="dlbBadge" hidden></span>
+  </button>
+</div>
+
 <script>
 /* hls.js 压缩后还有 125KB，以前是同步 <script>：慢链路下它一卡住，
    后面整段内联脚本都不会执行 —— 页面看着打开了，其实所有按钮都没绑上。
@@ -1430,7 +1466,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=8c17ff953b44" defer></script>
+  <script src="/js/app.build.js?v=2519d59ed6d1" defer></script>
 </body>
 </html>
 

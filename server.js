@@ -32,6 +32,8 @@ const QCLEAN = require('./lib/queue-cleanup');
 const QHOLD = require('./lib/queue-hold');
 const DAILY_PICK = require('./lib/daily-pick');
 const DALPLAN = require('./lib/daily-balance');
+const DAILY_REASON = require('./lib/daily-reason');
+const DAILY_STATUS = require('./lib/daily-status');
 const DUP = require('./lib/dup');
 const GRAB = require('./lib/routes/grab');
 const FIX = require('./lib/fix');
@@ -86,7 +88,10 @@ const REP = require('./lib/reputation');
 const META = require('./lib/meta');
 const SCRAPE = require('./lib/scrape');
 const PROG = require('./lib/progress');
+const UIPREFS = require('./lib/ui-prefs');
 const PATHS = require('./lib/paths');
+const AI_CHAT = require('./lib/ai-chat-store');
+const AI_NOTICE = require('./lib/ai-notice');
 
 // 进程兜底：单个请求里漏掉的 Promise 异常不能把整个服务带走（Node 22 默认会直接退出）。
 // 只记日志不退出；真正的根因仍要修，日志落在 data/logs/crash.log。
@@ -1304,6 +1309,29 @@ async function settlePack(rec, pk, ph) {
   };
 }
 
+// AI 找片发起的「立即入库观看」：下载并归档完成后，往同一条 AI 对话里追加一条可播放消息。
+// 老记录没带 aiCid 的，不在这里处理；打开对话时由历史接口对账当前片库补上。
+function notifyAiDownload(rec, opts) {
+  try {
+    const r = AI_NOTICE.notify(rec, opts || {}, {
+      chat: AI_CHAT,
+      metaOf: (name) => { try { return (SCRAPE && SCRAPE.get && SCRAPE.get(name)) || {}; } catch (e) { return {}; } },
+      liveItems: () => (LIVE.cache && LIVE.cache.items) || [],
+    });
+    if (r && r.ok) {
+      try { store.upsert({ id: rec.id, aiNotifiedAt: Date.now() }); } catch (e) { /* 忽略 */ }
+      if (r.added) {
+        const item = r.update && r.update.result && r.update.result.items && r.update.result.items[0];
+        console.log('[AI入库通知]', (item && item.name) || rec.title || rec.id);
+      }
+    }
+    return !!(r && r.ok);
+  } catch (e) {
+    console.log('[AI入库通知] 写入失败', (e && e.message) || e);
+    return false;
+  }
+}
+
 async function settle(rec, ctx) {
   const ph = (ctx && ctx.ph) || await playhouse();
   const cloud = (ctx && ctx.cloud) || await cloudCid();
@@ -1442,6 +1470,16 @@ async function settle(rec, ctx) {
   }
 
   if (dupInfo) { try { store.upsert({ id: rec.id, dup: dupInfo }); } catch (e) {} }
+  // 入库完成（或库里本来就有同一版）时，给发起这次「立即入库观看」的 AI 对话补一条可播放消息
+  if (r.moved) {
+    const removedDup = !!(dupInfo && dupInfo.removed);
+    const keep = removedDup && dupInfo.hits && dupInfo.hits[0];
+    if (keep) {
+      notifyAiDownload(rec, { title: rec.aiTitle || rec.title, kind: 'exists', item: { id: keep.id, name: keep.name, dir: keep.dir } });
+    } else if (!removedDup) {
+      notifyAiDownload(rec, { title: rec.aiTitle || rec.title, item: { id: r.fid, name: r.finalName, dir: r.dir } });
+    }
+  }
   return { ...rec2, dup: dupInfo, packNote: pk.note };
 }
 
@@ -2643,29 +2681,35 @@ const MIN_DAILY_BYTES = 100 * 1024 ** 2;
 const MIN_SETTLE_VIDEO_BYTES = 30 * 1024 ** 2;
 
 // 每日任务开始/中途的健康探针：用一部一定能查到的老片，确认资源站搜索链路真的活着。
-// 不能只看登录态：登录还在、搜索接口空返回，同样会让整批任务白跑。
+// 只看「能不能搜到、能不能拿到磁力」，不因为列表偶尔缺体积（size）就误判整站挂掉；
+// 大小留到挑种/下载前再卡（DAILY_PICK.usable 同一套口径）。
 async function dailySearchProbe() {
-  try {
-    // 手动找片与每日推荐共用同一套搜索层：列表 hash 被资源站藏起来时只带 siteId，
-    // 以前这里硬性要求 x.magnet，导致搜索明明有结果却被判“无响应”，整轮任务直接停摆。
-    const r = await S.search('琅琊榜', { pages: 1, timeoutMs: 4500, limit: 10 });
-    const base = (r && r.items || []).filter((x) => x && x.kind !== 'pan' && x.sub !== '预告'
-      && Number(x.size) >= MIN_DAILY_BYTES);
-    const direct = base.filter((x) => x.magnet);
-    if (direct.length) return { ok: true, count: direct.length, notes: (r && r.notes) || [] };
-    const pending = base.find((x) => x.siteId);
-    if (pending) {
-      // 只带 siteId 的结果还要验证“按需取磁力”也活着，搜索 + 取磁力两步都通才算健康
-      const rm = await site.resMagnet(pending.siteId, { timeoutMs: 6000 }).catch(() => null);
-      if (rm && rm.ok && rm.magnet) {
-        return { ok: true, count: base.length, via: 'siteId', notes: (r && r.notes) || [] };
+  const notes = [];
+  for (const q of ['琅琊榜', '庆余年']) {
+    try {
+      // 手动找片与每日推荐共用同一套搜索层：列表 hash 被资源站藏起来时只带 siteId，
+      // 以前这里硬性要求 x.magnet，导致搜索明明有结果却被判“无响应”，整轮任务直接停摆。
+      const r = await S.search(q, { pages: 1, timeoutMs: 4500, limit: 10 });
+      const rows = (r && r.items) || [];
+      const base = rows.filter((x) => DAILY_PICK.usable(x));
+      const direct = base.filter((x) => x.magnet);
+      if (direct.length) return { ok: true, count: base.length, via: 'magnet', notes: (r && r.notes) || [] };
+      const pending = base.find((x) => x.siteId);
+      if (pending) {
+        // 只带 siteId 的结果还要验证“按需取磁力”也活着，搜索 + 取磁力两步都通才算健康
+        const rm = await site.resMagnet(pending.siteId, { timeoutMs: 6000 }).catch(() => null);
+        if (rm && rm.ok && rm.magnet) {
+          return { ok: true, count: base.length, via: 'siteId', notes: (r && r.notes) || [] };
+        }
+        notes.push(`${q}：有结果，但按需取磁力失败（${(rm && rm.msg) || '无返回'}）`);
+        continue;
       }
-      return { ok: false, count: 0, notes: ['搜索有结果，但按需取磁力失败：' + ((rm && rm.msg) || '无返回')] };
+      notes.push(rows.length ? `${q}：搜到 ${rows.length} 条，但没有可用磁力/资源页` : `${q}：搜索返回 0 条`);
+    } catch (e) {
+      notes.push(`${q}：${e.message || '搜索异常'}`);
     }
-    return { ok: false, count: 0, notes: (r && r.notes) || [] };
-  } catch (e) {
-    return { ok: false, count: 0, notes: [e.message || '搜索异常'] };
   }
+  return { ok: false, count: 0, notes };
 }
 
 // 推荐的年份：优先 year，其次上映日期 release，最后从片名里的 (2026) 取
@@ -2766,6 +2810,32 @@ async function makeDailyPlan(opts = {}) {
   const taste = DAY.getTaste();
   // 按账号归并观看记录：谁看过、谁没看、没看的人偏好哪个分类
   const watch = WATCH.build(USERS.all());
+  // 给「因为你看过 X」找一部家里最近看过的同分类片名（只做推荐理由，不改评分）
+  const watchSeeds = {};
+  watch.active.forEach((p) => {
+    p.items.forEach((it) => {
+      const d = String(it.dir || '');
+      if (!d) return;
+      if (!watchSeeds[d] || (Number(it.lastAt) || 0) > (Number(watchSeeds[d].lastAt) || 0)) {
+        watchSeeds[d] = { name: it.name || '', lastAt: Number(it.lastAt) || 0 };
+      }
+    });
+  });
+  // 收藏也是真信号：收藏最多的分类小幅加分
+  const favDirs = {};
+  let favTotal = 0;
+  try {
+    Object.values(favs.map() || {}).forEach((f) => {
+      const d = String((f && f.dir) || '').trim();
+      if (!d) return;
+      favDirs[d] = (favDirs[d] || 0) + 1;
+      favTotal++;
+    });
+  } catch (e) { /* 收藏读不到就不加这项 */ }
+  const favShare = (d) => (favTotal ? (favDirs[d] || 0) / favTotal : 0);
+  // 「不感兴趣」：点过的这部直接跳过，同分类/同题材的软降权
+  const disStats = DAY.dislikeStats ? DAY.dislikeStats() : { dirs: {}, genres: {}, total: 0 };
+  let dislikeSkip = 0;
   let watchedSkip = 0;
   let repeatedSkip = 0;
   // 整批候选都没有评分（比如退回站内、且站内不再带豆瓣分）时，就别按「没评分」扣分
@@ -2779,6 +2849,8 @@ async function makeDailyPlan(opts = {}) {
     seen.add(k);
     // 用户关掉了某类（比如只看电影），就别推那类
     if (dirAllow && x.dir && !dirAllow.includes(x.dir)) continue;
+    // 点过「不感兴趣」的这部以后不再推（同分类/同题材只在下面降权，不一刀切）
+    if (DAY.disliked && DAY.disliked(x.name)) { dislikeSkip++; continue; }
     // 已有就别再下：库里 / 回收站 / 队列 / 台账 任一处有同名同季的都算
     // 同名但年份明确对不上的（悲惨世界 2026 vs 2012）不算已有，交给下面正常推荐
     const candYear = itemYearOf(x);
@@ -2809,9 +2881,14 @@ async function makeDailyPlan(opts = {}) {
       sc -= 18;
     }
     // 没看的人里喜欢这个分类的越多，越往前排；8 个人爱看动画，动画自然更容易进
-    sc += Math.min(24, watch.unseenAffinity(ws, x.dir || '') * 8);
+    // 「真正看完/收藏」比「搜过的词」更重：观看亲和力提高，收藏分类再加一点。
+    sc += Math.min(30, watch.unseenAffinity(ws, x.dir || '') * 10);
     // 全家长期观看量也计入分类权重；不能因为推给「已经看过的人」就完全忽略他们的口味
-    sc += Math.min(12, watch.dirShare(x.dir || '') * 20);
+    sc += Math.min(16, watch.dirShare(x.dir || '') * 24);
+    sc += Math.min(10, favShare(x.dir || '') * 24);
+    // 点过「不感兴趣」的同分类/同题材软降权，让它们自然靠后
+    const genresOfX = Array.isArray(x.genres) ? x.genres : [];
+    if (disStats.total && DAY.dislikePenalty) sc -= DAY.dislikePenalty(x.dir || '', genresOfX);
     if (sc < Number(st.minScore)) continue;
     out.push({
       ...x, score: Number(sc.toFixed(2)),
@@ -2911,9 +2988,19 @@ async function makeDailyPlan(opts = {}) {
   const balanced = DALPLAN.balance(out, {
     st, cats: catsForPlan, displayLimit, planLimit, tier,
   });
+  // 把「推荐指数 232」换成一句人话理由（卡片显示短句，详情显示完整版）
+  const reasonCtx = { watchSeeds, year: new Date().getFullYear() };
+  (balanced.list || []).forEach((x) => {
+    try {
+      const r = DAILY_REASON.reasonFor(x, reasonCtx);
+      x.reasonShort = r.short;
+      x.reasonLong = r.long;
+    } catch (e) { /* 理由生成失败不影响推荐 */ }
+  });
   return {
     list: balanced.list,
     ownedSkip,
+    dislikeSkip,
     repMeta: { ...repMeta, catMin: balanced.catMin, displayLimit },
     watchMeta: { accounts: watch.activeCount, coverage: watch.coverageCount, watchedSkip, repeatedSkip },
     waiting: cinemaWaiting,
@@ -3076,39 +3163,65 @@ function syncAutoLedger() {
   return added;
 }
 
-// 清台账（每日任务用）：onlyBatch 指定批次，keepBatch 排除今天这批
+// 清台账（每日任务用）：onlyBatch 指定批次（手动点「彻底删除这批」，立刻删，不看保留天数）；
+// keepBatch 排除今天这批；自动清理按 settings.keepDays 判断，只清超过保留天数的旧批次。
+// 正在看的（有播放进度）和星标一样转手动保留，不再自动清。
 async function dailyPurge(onlyBatch, keepBatch) {
-  const list = DAY.autoOfBatch(onlyBatch).filter((x) => !keepBatch || x.batch !== keepBatch);
+  const st = DAY.settings();
+  const keepDays = DAY.clampKeepDays ? DAY.clampKeepDays(st.keepDays) : 1;
+  const list = DAY.autoList().filter((x) => {
+    if (keepBatch && String(x.batch) === String(keepBatch)) return false;
+    if (onlyBatch) return String(x.batch) === String(onlyBatch);
+    if (DAY.shouldPurgeBatch) return DAY.shouldPurgeBatch(x.batch, keepDays, dayStr());
+    return true;
+  });
   const batchOfId = new Map();
   list.forEach((x) => batchOfId.set(String(x.id), String(x.batch || onlyBatch || '')));
   let alive = list;
   const out = [];
+  let watch = null;
+  try { watch = WATCH.build(USERS.all()); } catch (e) { watch = null; }
+  // 先处理「不能删的」：星标和正在看的都转为手动保留，不管缓存新不新都要保护
+  const candidates = [];
+  const keepManual = (it, why, recAuto) => {
+    DAY.untrack(it.id);
+    const rec = store.all().find((r) => String(r.fid) === String(it.id) || String(r.id) === String(it.id));
+    if (rec) store.upsert({ id: rec.id, auto: recAuto });
+    out.push({ ok: false, name: it.name, id: it.id, why });
+  };
+  list.forEach((it) => {
+    // 星标了 = 你要留着：转成手动内容，计入容量配额，不再被每日任务自动清
+    if (favs.has(String(it.id))) { keepManual(it, '已收藏，转为手动保留（不再自动清理）', false); return; }
+    // 正在看/看过一点的（进度 ≥20% 或看了 5 分钟）也不要删，转手动保留
+    const ws = watch
+      ? (typeof watch.statsOfLoose === 'function' ? watch.statsOfLoose(it.name) : watch.statsOf(it.name))
+      : null;
+    if (ws && ws.watchers && ws.watchers.size) {
+      keepManual(it, '有人正在看，转为手动保留（不再自动清理）', false);
+      return;
+    }
+    candidates.push(it);
+  });
   // 台账里记过、但库里已经找不到的（被手动删 / 移走 / 已被清空）：直接从台账移除。
   // 否则每次清理都要拿空 id 去撞一遍 115，既慢又容易触发限流（表现就是「点了没反应」）。
   const c = LIVE.cache;
   if (c && !LIVE.dirty && liveAge() < 10 * 60 * 1000) {
     const exist = new Set([...(c.items || []), ...(c.trash || [])].map((x) => String(x.id)));
     alive = [];
-    for (const it of list) {
+    for (const it of candidates) {
       if (!exist.has(String(it.id))) {
         DAY.untrack(it.id);
         out.push({ ok: false, name: it.name, id: it.id, why: '已从台账移除（文件已不在库里）' });
         continue;
       }
-      // 星标了 = 你要留着：转成手动内容，计入容量配额，不再被每日任务自动清
-      if (favs.has(String(it.id))) {
-        DAY.untrack(it.id);
-        const rec = store.all().find((r) => String(r.fid) === String(it.id) || String(r.id) === String(it.id));
-        if (rec) store.upsert({ id: rec.id, auto: false });
-        out.push({ ok: false, name: it.name, id: it.id, why: '已收藏，转为手动保留（不再自动清理）' });
-        continue;
-      }
       alive.push(it);
     }
+  } else {
+    alive = candidates;
   }
   const result = out.concat(await preciseDelete(alive));
   // 清理成功后记一条「已删除，仅保留记录日志」的批次日志（和活台账分开，最多留最近 30 批）。
-  // 收藏保留/删除失败的不记成已删除，它们仍留在活台账里等下次处理。
+  // 收藏/正在看保留、删除失败的不记成已删除，它们仍留在活台账里等下次处理（或已转手动）。
   try {
     const groups = new Map();
     result.forEach((x) => {
@@ -3151,8 +3264,8 @@ async function dailyRun(opts = {}) {
     // 已经下好的推荐清空、今天又补不回来。
     const probe = await dailySearchProbe();
     if (!probe.ok) {
-      log.error = '资源站搜索当前无响应，今天没有清理上一批，也没有入库';
-      log.shortReason = `搜索探针返回 0 条${probe.notes.length ? '：' + String(probe.notes[0]).slice(0, 80) : ''}`;
+      log.error = '资源站搜索当前不可用，今天没有清理上一批，也没有入库';
+      log.shortReason = `搜索探针不通${probe.notes.length ? '：' + String(probe.notes[0]).slice(0, 80) : ''}`;
       DAY.saveRun({ ...log, status: 'error', finishedAt: Date.now() });
       return { ok: false, msg: log.error, ...log };
     }
@@ -3188,6 +3301,7 @@ async function dailyRun(opts = {}) {
       plan = savedPlan.items;
       log.candidates = plan.length;
       log.ownedSkip = savedPlan.ownedSkip;
+      log.dislikeSkip = savedPlan.dislikeSkip || 0;
       log.rep = savedPlan.rep;
     } else {
       // 展示清单还是 60 条；下载循环多拿一些候选补配额，避免 60 条里有大量
@@ -3196,10 +3310,11 @@ async function dailyRun(opts = {}) {
       plan = planRes.list;
       log.candidates = plan.length;
       log.ownedSkip = planRes.ownedSkip;
+      log.dislikeSkip = planRes.dislikeSkip || 0;
       log.rep = planRes.repMeta;
       // 所有在映新片（包括没进今天 120 条候选的）都记进「等片源」，不靠每天重排碰运气
       try { if (planRes.waiting && planRes.waiting.length) DAY.waitingSync(planRes.waiting); } catch (e) { /* 忽略 */ }
-      DAY.setPlan(plan.slice(0, 60), { batch, ownedSkip: planRes.ownedSkip, rep: planRes.repMeta, watch: planRes.watchMeta });
+      DAY.setPlan(plan.slice(0, 60), { batch, ownedSkip: planRes.ownedSkip, dislikeSkip: planRes.dislikeSkip || 0, rep: planRes.repMeta, watch: planRes.watchMeta });
     }
 
     if (opts.planOnly) {
@@ -3305,8 +3420,17 @@ async function dailyRun(opts = {}) {
       || (Number(a.tries) || 0) - (Number(b.tries) || 0)
       || (Number(a.addedAt) || 0) - (Number(b.addedAt) || 0);
     const waitIsWant = (w) => !!(w && (w.want || w.source === 'want'));
+    // 院线在映片每周搜一次就行：刚上映基本没源，天天搜白占普通重试名额（想看的照旧优先）。
+    const WAIT_ONSHOW_GAP = 7 * 24 * 3600 * 1000;
+    const waitOnShowDue = (w) => {
+      if (!w || !w.onShow) return true;
+      const lt = Number(w.lastTry) || 0;
+      return !lt || (Date.now() - lt >= WAIT_ONSHOW_GAP);
+    };
     const wantRows = waitAll.filter(waitIsWant).sort(waitRank);
-    const otherRows = waitAll.filter((w) => !waitIsWant(w)).sort(waitRank);
+    const otherRows = waitAll.filter((w) => !waitIsWant(w))
+      .filter(waitOnShowDue)
+      .sort(waitRank);
     const retryRows = wantRows.concat(otherRows.slice(0, Math.max(0, WAITING_RETRY_MAX - wantRows.length)));
     const queue = [];
     const queued = new Set();
@@ -3760,13 +3884,26 @@ function pruneStaleRecords(c) {
   const ids = new Set(all.map((x) => String(x.id)));
   const names = new Set(all.map((x) => nmKey(x.name)));
   let n = 0;
+  const staleHash = [];
   store.all().forEach((r) => {
     if (r.state !== 'done') return;
     if (Date.now() - (Number(r.settledAt) || Number(r.addedAt) || 0) < 10 * 60 * 1000) return;
     const idHit = r.fid && ids.has(String(r.fid));
     const nameHit = r.finalName && names.has(nmKey(r.finalName));
-    if (!idHit && !nameHit) { store.remove(r.id); n++; }
+    if (!idHit && !nameHit) {
+      store.remove(r.id); n++;
+      if (r.hash) staleHash.push(String(r.hash));
+    }
   });
+  // 文件已经不在片库了，115 离线任务列表里那条「下载成功」记录也别留着：
+  // 否则隔一会儿再搜同一种子重下，115 会回“任务已存在，请勿输入重复的链接地址”。
+  if (staleHash.length && N && typeof N.offlineClear === 'function') {
+    setTimeout(() => {
+      N.offlineClear(staleHash)
+        .then((ok) => { if (ok) console.log('[记录清理] 已清掉旧离线任务记录', staleHash.length, '条'); })
+        .catch(() => {});
+    }, 100);
+  }
   return n;
 }
 
@@ -4405,11 +4542,11 @@ function secHeaders(req) {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
-    'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+    'Permissions-Policy': 'geolocation=(), microphone=(), camera=(), screen-wake-lock=(self)',
     'Cross-Origin-Opener-Policy': 'same-origin',
     // 秒播直连：master 列表由本站签发，后续分片由浏览器原生播放器直接向 115 CDN 请求，
     // 所以 CSP 必须放行 *.115.com，否则列表能拿到、分片会被静默拦掉（表现为一直转圈）。
-    'Content-Security-Policy': `default-src 'self'; img-src 'self' data: blob: https://*.doubanio.com https://*.tutu.pm; media-src 'self' blob: ${edgeOrigin} https://*.115.com https://115.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' blob: https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' ${edgeOrigin} https://cloudflareinsights.com https://*.115.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`,
+    'Content-Security-Policy': `default-src 'self'; img-src 'self' data: blob: https://*.doubanio.com https://*.tutu.pm; media-src 'self' blob: data: ${edgeOrigin} https://*.115.com https://115.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' blob: https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' ${edgeOrigin} https://cloudflareinsights.com https://*.115.com; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`,
   };
   if (isHttps(req)) h['Strict-Transport-Security'] = 'max-age=31536000';
   return h;
@@ -4739,6 +4876,7 @@ Object.assign(routes, GRAB({
   cloudCid, P, fixParsedTitle, playhouse, looksLikeVideo, settlePack,
   markLiveDirty, settleByLibrary, DAY, switchQueue: switchQueueSource,
   audit, actorOf, ipOf, PRIVATE,
+  notifyAiDownload, uidOf: accountUid,
 }));
 // ---------------- 只读 WebDAV（lib/routes/dav.js）：给爆米花挂库用 ----------------
 try { Object.assign(routes, require('./lib/routes/dav')({})); }
@@ -4774,7 +4912,7 @@ Object.assign(routes, require('./lib/routes/library-extra')({
 }));
 // ---------------- 观看记录与通知（lib/routes/profile.js） ----------------
 Object.assign(routes, require('./lib/routes/profile')({
-  currentUser, progressUid, PROG, LIVE, ownerName, ownerOf, isOwnerReq, isPrivateOwnerReq, NOTIF, PRIVATE,
+  currentUser, progressUid, PROG, LIVE, ownerName, ownerOf, isOwnerReq, isPrivateOwnerReq, NOTIF, PRIVATE, UIPREFS,
 }));
 // ---------------- 每日热门（lib/routes/daily.js）：状态 / 设置 / 清单 / 跑一轮 / 清理 ----------------
 Object.assign(routes, require('./lib/routes/daily')({
@@ -5550,17 +5688,37 @@ setTimeout(() => { subAuto(); }, 3 * 60 * 1000);
 setInterval(() => { subAuto(); }, 20 * 60 * 1000);
 
 // ---------- 每日热门自动入库 ----------
-// 每 10 分钟问一次「到点没」，真正执行有当天的去重保护
+// 每 10 分钟问一次「到点没」；当天失败会在 1 小时后自动重试，最多 3 次。
+// dailyDay 保留给外部 resetDailyDay 用，不再作为「今天跑过就永远跳过」的闸门。
 let dailyDay = '';
-// 下一次到点时间（给设置页显示，证明这个时间是活的）
+// 下一次到点时间（给设置页显示，证明这个时间是活的；失败后显示自动重试时间）
 function dailyNext(st) {
   const s = st || DAY.settings();
   if (!s || !s.enabled) return null;
   const now = new Date();
   const h = Number(s.hour == null ? 4 : s.hour);
+  const today = dayStr(now);
   const last = DAY.get().lastRun;
-  const todayDone = !!(last && last.batch === dayStr(now) && !last.planOnly) ||
-    DAY.get().auto.some((x) => x && x.batch === dayStr(now));
+  const retry = DAY.get().retry;
+  const lastDone = !!(last && last.batch === today && !last.planOnly && last.status === 'done');
+  const retrySame = !!(retry && String(retry.batch) === today);
+  const retryMax = Number(DAY.RETRY_MAX) || 3;
+  // 今天失败还没用完重试次数：下一次就是自动重试时间，别显示成明天 5 点
+  if (!lastDone && retrySame) {
+    const attempts = Number(retry.attempts) || 0;
+    if (attempts < retryMax) {
+      const atRetry = Math.max(now.getTime(), Number(retry.nextAt) || now.getTime());
+      return {
+        at: atRetry, hour: h, todayDone: false, enabled: true,
+        retryAt: atRetry, retryNext: attempts + 1, retryMax,
+      };
+    }
+    const tm = new Date(now);
+    tm.setDate(tm.getDate() + 1);
+    tm.setHours(h, 0, 0, 0);
+    return { at: tm.getTime(), hour: h, todayDone: false, enabled: true, failedToday: true };
+  }
+  const todayDone = lastDone || DAY.get().auto.some((x) => x && x.batch === today);
   const at = new Date(now);
   at.setHours(h, 0, 0, 0);
   if (todayDone || at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
@@ -5573,16 +5731,28 @@ function dailyAuto() {
   if (DAILY_BUSY) return;
   const now = new Date();
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  if (dailyDay === day) return;
-  if (now.getHours() < Number(st.hour == null ? 4 : st.hour)) return;
+  const h = Number(st.hour == null ? 4 : st.hour);
   const last = DAY.get().lastRun;
+  const retry = DAY.get().retry;
+  const todayRun = last && last.batch === day && !last.planOnly ? last : null;
+  if (todayRun && todayRun.status === 'done') return;
+  const retrySame = !!(retry && String(retry.batch) === day);
+  // 升级前留下的失败记录没有重试状态，不自动补跑，避免半夜突然清旧片、下一大批
+  if (todayRun && todayRun.status === 'error' && !retrySame) return;
+  const retryMax = Number(DAY.RETRY_MAX) || 3;
+  if (retrySame) {
+    const attempts = Number(retry.attempts) || 0;
+    if (attempts >= retryMax) return;
+    const nextAt = Number(retry.nextAt) || 0;
+    if (nextAt && now.getTime() < nextAt) return;
+  }
+  if (now.getHours() < h) return;
+  const retryTag = retrySame ? `（第 ${(Number(retry.attempts) || 0) + 1} 次自动重试）` : '';
   const hasTodayBatch = store.all().some((x) => x.auto && String(x.batch) === day);
-  if (last && last.batch === day && !last.planOnly && last.status !== 'running') { dailyDay = day; return; }
   // 今天已经有一批自动任务在跑/跑过，但上一轮可能被重启打断：不能再直接跳过，
   // 否则 400GB 只下了几项就永远停在那里。接着这批没跑完的配额继续提交。
   if (hasTodayBatch) {
-    dailyDay = day;
-    console.log('[每日] 续跑未完成批次', day);
+    console.log('[每日] 续跑未完成批次', day + retryTag);
     dailyRun({ resume: true })
       .then((r) => {
         console.log('[每日] 续跑完成：', r.ok ? `本批共 ${r.added.length} 项，累计 ${(r.totalSize / 1024 ** 3).toFixed(1)}GB` : r.msg);
@@ -5592,8 +5762,7 @@ function dailyAuto() {
       .catch((e) => console.log('[每日] 续跑失败', e.message));
     return;
   }
-  dailyDay = day;
-  console.log('[每日] 开始执行', day);
+  console.log('[每日] 开始执行', day + retryTag);
   dailyRun()
     .then((r) => {
       console.log('[每日] 完成：', r.ok ? `转入 ${r.added.length} 项，清理 ${(r.purged || []).filter((x) => x.ok).length} 项` : r.msg);

@@ -82,6 +82,29 @@ assert.strictEqual(_internal.detectChatIntent('谢谢你').type, 'thanks');
 assert.strictEqual(_internal.detectChatIntent('燕双鹰的电视剧'), null);
 assert.strictEqual(_internal.detectChatIntent('你好，李焕英'), null, '片名里有“你好”不能被当寒暄');
 
+// 3.5) 自然口语外包装：嗯/那/呢/怎么样/帮我看看 不能混进片名，也不能误伤真片名
+const nlDom = parseQuery('嗯，那神兵小将呢？');
+assert.strictEqual(nlDom.title, '神兵小将', '口语问句应还原出核心片名「神兵小将」');
+assert.strictEqual(_internal.detectChatIntent('嗯，那神兵小将呢？'), null, '带片名的口语问句不能当闲聊拦掉');
+for (const q of ['那神兵小将呢', '神兵小将呢？', '那个 神兵小将 怎么样', '请问神兵小将好看吗', '帮我看看神兵小将', '我现在想看神兵小将']) {
+  assert.strictEqual(parseQuery(q).title, '神兵小将', q + ' 应还原为首片名 神兵小将，实际：' + parseQuery(q).title);
+}
+const nlGongfu = parseQuery('嗯，那周星驰的功夫呢？');
+assert.strictEqual(nlGongfu.personHint, '周星驰');
+assert.strictEqual(nlGongfu.workHint, '功夫');
+for (const q of ['那山那人那狗', '那山那人那狗呢', '那个男人来自地球呢', '那些年我们一起追的女孩呢']) {
+  const want = q.replace(/呢$/, '');
+  assert.strictEqual(parseQuery(q).title, want, q + ' 是完整片名，开头“那”不能被误删');
+}
+assert.strictEqual(parseQuery('《你好，李焕英》呢？').title, '你好 李焕英', '书名号里的片名不能被口语清理误伤');
+assert.strictEqual(parseQuery('《神兵小将》呢？').title, '神兵小将');
+const nl2046 = parseQuery('2046电影呢');
+assert.strictEqual(nl2046.title, '2046');
+assert.strictEqual(nl2046.form, 'movie');
+const nlYear = parseQuery('那2024年的科幻电影呢');
+assert.strictEqual(nlYear.yearMin, 2024);
+assert.strictEqual(nlYear.form, 'movie');
+
 // 4) 对话记录：账号隔离 + 同一 turnId 重试不重复新建
 const first = AI_CHAT.saveTurn('u_a', '', '燕双鹰的电视剧', { ok: true, msg: '第一版' }, 't_retry_1');
 assert.ok(first && first.conversation && first.conversation.id);
