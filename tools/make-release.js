@@ -131,12 +131,11 @@ function main() {
     notes: notes(),
     size: size,
     sha256: digest,
-    // 国内直连 GitHub 经常连不上，前面两个是公益反代，跑得比 GitHub 原链快；后面才是原链和自家备用源。
+    // 官方 GitHub 源为准；两个公益反代只作加速镜像，清单和下载文件都会校验 sha256。
     sources: [
+      'https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v' + VER + '/115-yingshiku-' + VER + '.zip?download=1',
       'https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v' + VER + '/115-yingshiku-' + VER + '.zip',
       'https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v' + VER + '/115-yingshiku-' + VER + '.zip',
-      'https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v' + VER + '/115-yingshiku-' + VER + '.zip?download=1',
-      'https://hub.xiaohuihui001.xyz/update/115-yingshiku-' + VER + '.zip',
     ],
   };
   fs.writeFileSync(path.join(ROOT, 'version.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');

@@ -184,6 +184,7 @@ cloudflared tunnel run --url http://127.0.0.1:7788 115-yingshiku
 | **跨站请求拦截** | POST 请求的 `Origin` 与本站不一致就拒绝，防止别的网页借你的浏览器偷偷调用接口（CSRF）。 |
 | **安全响应头** | 禁止被 iframe 嵌入、禁止猜测文件类型、不带 referrer、CSP 限制只能加载本站资源；走 HTTPS 时自动加 HSTS。 |
 | **登录限速** | 同一 IP 连错 5 次锁 10 分钟，失败还会故意延迟 350ms，拖慢暴力破解。 |
+| **WebDAV 限速** | `/dav` 和 `/strm` 的 Basic 密码同样按 IP 计数：10 分钟失败 5 次锁 10 分钟，锁定期间返回 429。 |
 | **密码强哈希** | scrypt + 16 字节随机盐，比裸 sha256 抗暴力得多；Cookie 是 HttpOnly、SameSite=Lax，HTTPS 下自动加 Secure。 |
 | **反代识别** | 经 `tailscale serve` / Cloudflare 反代进来时按 `X-Forwarded-For` 的真实来源判断，不会因为是 localhost 就免密。 |
 
@@ -191,14 +192,19 @@ cloudflared tunnel run --url http://127.0.0.1:7788 115-yingshiku
 
 ### 防火墙（Windows，一次性）
 
-Windows 默认会拦截入站。为了确保 7788 只对「专用网络」开放、对公网彻底关闭，右键**以管理员身份**运行项目里的 `remote-setup.bat`，它会：
+Windows 默认会拦截入站。为了确保 7788/7789/7790 只对「专用/域」网络开放、对公用网络彻底关闭，右键**以管理员身份**运行项目里的 `remote-setup.bat`，它会：
 
-1. 允许「专用/域」网络的 7788 入站；
-2. 明确**阻止公网（Public）**的 7788 入站。
+1. 兼容旧安装自动创建的「115影视库 7788」等规则，把放行网络改为「专用/域」；
+2. 允许「专用/域」网络的 7788/7789 (TCP) 和 7790 (UDP) 入站；
+3. 明确**阻止公用网络（Public）**的 7788/7789 (TCP) 和 7790 (UDP) 入站。
 
-也可以手动执行：
+脚本可重复运行；如果以前单独建过旧规则，也会被一起收紧。也可以手动执行：
 
 ```bat
-netsh advfirewall firewall add rule name="115-yingshiku-允许内网" dir=in action=allow protocol=TCP localport=7788 profile=private,domain
-netsh advfirewall firewall add rule name="115-yingshiku-拦截公网" dir=in action=block protocol=TCP localport=7788 profile=public
+netsh advfirewall firewall add rule name="115-yingshiku-允许内网" dir=in action=allow protocol=TCP localport=7788,7789 profile=private,domain
+netsh advfirewall firewall add rule name="115-yingshiku-发现-允许内网" dir=in action=allow protocol=UDP localport=7790 profile=private,domain
+netsh advfirewall firewall add rule name="115-yingshiku-拦截公网-TCP" dir=in action=block protocol=TCP localport=7788,7789 profile=public
+netsh advfirewall firewall add rule name="115-yingshiku-拦截公网-UDP" dir=in action=block protocol=UDP localport=7790 profile=public
 ```
+
+注：阻止规则优先于允许规则，所以旧规则和 Node.js 自动放行都盖不住公用网络的入站。

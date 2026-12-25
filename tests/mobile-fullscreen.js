@@ -16,7 +16,8 @@ const built = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.build.js'), '
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.build.json'), 'utf8'));
 
 assert.ok(/<meta name="viewport" content="[^"]*viewport-fit=cover/.test(html), 'index.html 缺少 viewport-fit=cover');
-assert.ok(/app\.css\?v=20261226b/.test(html), 'index.html 的 CSS 版本没有同步');
+const cssVer = (css.match(/--wb-css-v:\s*([\w.-]+)/) || [])[1];
+assert.ok(cssVer && html.includes(`app.css?v=${cssVer}`), 'index.html 的 CSS 版本没有同步');
 assert.ok(html.includes(`/js/app.build.js?v=${manifest.hash}`), 'index.html 脚本版本与 app.build.json 不一致');
 assert.ok(app.includes('webkitEnterFullscreen()'), '缺少 iPhone/原生 <video> 全屏调用');
 assert.ok(app.includes("addEventListener('webkitbeginfullscreen'") && app.includes("addEventListener('webkitendfullscreen'"), '缺少原生视频全屏开始/结束监听');

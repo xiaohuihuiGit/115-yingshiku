@@ -139,6 +139,14 @@
       $('#go').disabled = false; $('#go').textContent = '进入';
     }
   };
+  fetch('/api/auth/state', { credentials: 'include' }).then((r) => r.json()).then((s) => {
+    if (s && s.registration && s.registration.open === false) {
+      const a = document.querySelector('.apply');
+      if (a) a.style.display = 'none';
+      const tip = document.querySelector('.tip');
+      if (tip) tip.innerHTML = '新用户注册已暂停，已有账号可直接登录或联系管理员。<br>管理员密码是在这台电脑的「⚙ 设置 → 远程访问」里设置的。';
+    }
+  }).catch(() => {});
 </script>
 </body>
 </html>

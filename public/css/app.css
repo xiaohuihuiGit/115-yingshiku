@@ -1,5 +1,5 @@
   :root{
-    --wb-css-v:20261226b;
+    --wb-css-v:20261226d;
     --bg:#131417; --card:#1b1c20; --card2:#22242a; --line:#2e3038; --line2:#262831;
     --txt:#eceef3; --sub:#9aa1ad; --accent:#4e9ff0; --accent-soft:#152a41; --accent-line:#25507d;
     --ok:#4bc98c; --ok-soft:#12301f; --warn:#e6a942; --warn-soft:#33260f; --danger:#f0736b; --danger-soft:#3a1d1c;
@@ -921,10 +921,13 @@
   .meter i.over{background:linear-gradient(90deg,var(--warn),var(--danger))}
   .rstat{display:flex;justify-content:space-between;font-size:.85rem;color:var(--sub);gap:.6rem;flex-wrap:wrap}
   .switch{display:inline-flex;align-items:center;gap:.45rem;cursor:pointer;user-select:none;font-size:.9rem}
-  .switch input{appearance:none;width:2.3rem;height:1.25rem;border-radius:1rem;background:var(--card2);border:1px solid var(--line);position:relative;cursor:pointer;transition:.2s;margin:0}
+  .switch input{appearance:none;width:2.3rem;height:1.25rem;border-radius:1rem;background:var(--card2);border:1px solid var(--line);position:relative;cursor:pointer;transition:transform .2s var(--ease-spring-soft),background-color .2s ease,border-color .2s ease;margin:0}
   .switch input:checked{background:var(--accent);border-color:var(--accent)}
-  .switch input::after{content:"";position:absolute;top:.12rem;left:.14rem;width:.9rem;height:.9rem;border-radius:50%;background:var(--sub);transition:.2s}
+  /* 开关圆点仍用 left 位移，不换 translate；只在按下时额外叠加轻压扁与横向拉长，避免和滑到位冲突 */
+  .switch input::after{content:"";position:absolute;top:.12rem;left:.14rem;width:.9rem;height:.9rem;border-radius:50%;background:var(--sub);transition:left .24s cubic-bezier(.22,1.28,.36,1),background-color .2s ease,transform .2s var(--ease-spring-soft)}
   .switch input:checked::after{left:1.1rem;background:#fff}
+  .switch:active input:not(:disabled), .switch.is-pressing input:not(:disabled){transform:scale(.97,.93);transition:transform .08s var(--ease-press),background-color .2s ease,border-color .2s ease}
+  .switch:active input:not(:disabled)::after, .switch.is-pressing input:not(:disabled)::after{transform:scale(1.12,1.02);transition:left .24s cubic-bezier(.22,1.28,.36,1),background-color .2s ease,transform .08s var(--ease-press)}
   .switch input:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.5)}
   .switch:has(input:disabled){cursor:not-allowed;color:var(--sub)}
   .planbox{border-top:1px solid var(--line);padding:.8rem 1rem;font-size:.88rem}
@@ -1174,7 +1177,7 @@
   /* 设置抽屉 */
   .drawer-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);backdrop-filter:blur(2px);opacity:0;pointer-events:none;transition:.2s;z-index:9300}
   .drawer-mask.on{opacity:1;pointer-events:auto}
-  .drawer{position:fixed;top:0;right:0;height:100%;width:36rem;max-width:94vw;background:var(--card);border-left:1px solid var(--line);z-index:9301;display:flex;flex-direction:column;transform:translateX(105%);transition:transform .42s var(--ease-spring);box-shadow:-16px 0 44px rgba(0,0,0,.3)}
+  .drawer{position:fixed;top:0;right:0;height:100%;width:36rem;max-width:94vw;background:var(--card);border-left:1px solid var(--line);z-index:9301;display:flex;flex-direction:column;transform:translateX(105%);transition:transform .42s var(--ease-out-soft);box-shadow:-16px 0 44px rgba(0,0,0,.3)}
   .drawer.on{transform:none}
   .dhead{display:flex;align-items:center;justify-content:space-between;padding:.85rem 1.1rem;border-bottom:1px solid var(--line);flex:none}
   .dhead h3{margin:0;font-size:1rem;font-weight:600}
@@ -1894,6 +1897,7 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   :root{
     --ease-ios: cubic-bezier(.32,.72,0,1);   /* 苹果那套「起步快、收尾柔」的曲线 */
     --ease-out-soft: cubic-bezier(.22,1,.36,1);
+    --ease-press: cubic-bezier(.2,0,.2,1);   /* 只给局部按压使用：起步快、不抖 */
     /* Q 弹：末端轻微过冲再落回，按钮/弹层/切页都用它，不要再一套硬切 */
     --ease-spring: cubic-bezier(.18,1.32,.32,1);
     --ease-spring-soft: cubic-bezier(.24,1.16,.38,1);
@@ -1907,6 +1911,20 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
     transition: transform .3s var(--ease-spring), background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow var(--dur) var(--ease-ios);
   }
   button:active, .sm:active, .pplay:active, .dtab:active, .tab:active, .chip:active, .pg:active, .vnav button:active, .me-links button:active{ transform: scale(.955); }
+
+  /* 局部按压节奏：只给顶栏主按钮、主操作按钮和设置页按钮做跟手按下，不动导航、筛选、列表卡片、选集按钮的原有过渡 */
+  #hdrAi, #tsBtn, #setBtn, #setClose, #d115, #go, #goWeb, #best, #subAdd, #setDrawer .dbody button{
+    transition: transform .26s var(--ease-spring-soft), background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow var(--dur) var(--ease-ios);
+  }
+  #hdrAi:active:not(:disabled), #tsBtn:active:not(:disabled), #setBtn:active:not(:disabled), #setClose:active:not(:disabled), #d115:active:not(:disabled),
+  #go:active:not(:disabled), #goWeb:active:not(:disabled), #best:active:not(:disabled), #subAdd:active:not(:disabled),
+  #setDrawer .dbody button:active:not(:disabled),
+  #hdrAi.is-pressing:not(:disabled), #tsBtn.is-pressing:not(:disabled), #setBtn.is-pressing:not(:disabled), #setClose.is-pressing:not(:disabled), #d115.is-pressing:not(:disabled),
+  #go.is-pressing:not(:disabled), #goWeb.is-pressing:not(:disabled), #best.is-pressing:not(:disabled), #subAdd.is-pressing:not(:disabled),
+  #setDrawer .dbody button.is-pressing:not(:disabled){
+    transform: scale(.955);
+    transition: transform .08s var(--ease-press), background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow var(--dur) var(--ease-ios);
+  }
 
   /* 切页：像华为那种「一镜到底」——往哪边翻就从哪边滑进来，方向跟着导航顺序走 */
   @keyframes viewInFwd{
@@ -2010,7 +2028,7 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
     to  { opacity:.001; transform: translate3d(0,10px,0); }
   }
   /* 只在内容卡上做位移/缩放；遮罩由 ::before 单独淡入，避免整棵树一起重绘 */
-  .detail.on .dbox{ animation: sheetIn .42s var(--ease-spring) both; will-change: transform, opacity; backface-visibility:hidden; }
+  .detail.on .dbox{ animation: sheetIn .42s var(--ease-out-soft) both; will-change: transform, opacity; backface-visibility:hidden; }
   /* 入场动画走完就固定住：按钮不再随 scale/translate 位移，点哪落哪 */
   .detail.on.settled .dbox{ animation:none !important; transform:none !important; opacity:1 !important; will-change:auto; }
   /* 播放器：整屏淡入 + 内容轻微放大，顶栏/底栏一上一下滑入，不再「啪」地出现 */
@@ -2033,12 +2051,12 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   /* 播放器不再让整层 .player 做透明淡入：那会把视频和控件整棵树一起重绘，
      而且从详情点播放时，退场再入场会有一次“先缩回卡片再展开”的割裂感。
      现在背景直接铺满，只有内容 .pwrap 从略小展开，顶栏/底栏各自滑入。 */
-  .player.on .pwrap{ animation: playerIn .48s var(--ease-spring-soft) both; will-change: transform, opacity; backface-visibility:hidden; }
+  .player.on .pwrap{ animation: playerIn .48s var(--ease-out-soft) both; will-change: transform, opacity; backface-visibility:hidden; }
   /* 电脑端：入场动画结束后必须把 opacity 交还给普通样式，否则 fill-mode:both 会把顶栏/底栏
      的 opacity 固定在 1，盖掉 .pwrap.idle 的 opacity:0，空闲自动隐藏就失效。
      手机端在下面媒体查询里本来就是 animation:none，不受这条影响。 */
-  .player.on .phead{ animation: pHeadIn .42s var(--ease-spring) backwards; }
-  .player.on .pctl{ animation: pCtlIn .46s var(--ease-spring) backwards; }
+  .player.on .phead{ animation: pHeadIn .42s var(--ease-out-soft) backwards; }
+  .player.on .pctl{ animation: pCtlIn .46s var(--ease-out-soft) backwards; }
   /* 手机/触屏：视频层不要做 scale，部分安卓浏览器对 <video> 的缩放动画会闪黑；
      改成只淡入。毛玻璃在移动 GPU 上很贵，统一关掉。 */
   @media (max-width:820px), (pointer:coarse){
@@ -2121,8 +2139,8 @@ html[data-theme="light"] #logsGroup .logact.act-play{background:var(--ok-soft);c
   .drawer.on .card.in-drawer:nth-of-type(n+5){ animation-delay: 190ms }
 
   /* 卡片 → 详情：同名元素做 View Transition，位置/尺寸自动补间，就是「一镜到底」 */
-  ::view-transition-group(hubZoom){ animation-duration: .44s; animation-timing-function: var(--ease-spring-soft); }
-  ::view-transition-old(hubZoom), ::view-transition-new(hubZoom){ animation-duration: .44s; animation-timing-function: var(--ease-spring-soft); }
+  ::view-transition-group(hubZoom){ animation-duration: .44s; animation-timing-function: var(--ease-out-soft); }
+  ::view-transition-old(hubZoom), ::view-transition-new(hubZoom){ animation-duration: .44s; animation-timing-function: var(--ease-out-soft); }
   .vt-on .detail.on{ animation: none !important; }
   .vt-on .detail.on .dbox{ animation: none !important; }
   .detail.morphing .dbox{ animation: none !important; }

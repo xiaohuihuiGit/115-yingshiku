@@ -44,6 +44,7 @@
   .msg{border-radius:.5rem;padding:.6rem .75rem;font-size:.85rem;margin-top:.85rem;display:none;line-height:1.6}
   .msg.err{display:block;color:var(--danger);background:var(--danger-soft)}
   .msg.ok{display:block;color:var(--ok);background:var(--accent-soft)}
+  .box.closed > label,.box.closed > .hint,.box.closed > .pw,.box.closed > input,.box.closed > button,.box.closed > #msg{display:none}
   .tip{color:var(--sub);font-size:.76rem;line-height:1.7;margin-top:1rem;border-top:1px solid var(--line);padding-top:.8rem}
   .tip a{color:var(--accent)}
   @media (max-width:380px){
@@ -60,6 +61,7 @@
 <form class="box" id="f" novalidate>
   <h1>申请使用</h1>
   <div class="sub">提交后会发一封提醒给管理员，审批通过后你就能用手机号 + 密码登录。</div>
+  <div class="msg err" id="closed" style="display:none"></div>
 
   <label for="name">你是谁（方便管理员认人）</label>
   <input type="text" id="name" maxlength="20" placeholder="例如：老王 / 妹妹 / 张伟" autocomplete="name" required>
@@ -111,6 +113,16 @@
   }
   bindEye('pass', 'passEye');
   bindEye('pass2', 'pass2Eye');
+  fetch('/api/auth/state', { credentials: 'include' }).then((r) => r.json()).then((s) => {
+    if (s && s.registration && s.registration.open === false) {
+      $('#f').classList.add('closed');
+      const h = document.querySelector('h1'); if (h) h.textContent = '暂停注册';
+      const sub = document.querySelector('.sub'); if (sub) sub.textContent = '管理员已暂停新用户注册。';
+      const box = $('#closed');
+      box.textContent = '现在暂停新用户申请，已有账号可以直接登录；需要账号请联系管理员。';
+      box.style.display = 'block';
+    }
+  }).catch(() => {});
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     const name = $('#name').value.trim();

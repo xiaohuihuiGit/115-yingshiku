@@ -454,7 +454,7 @@ async function settleByLibrary(rec, why) {
 
 // 收藏夹是虚拟分类，不建实体目录
 const FAV_TAB = '收藏夹';
-const DEF_SETTINGS = { quotaTB: 20, autoClean: false, trashKeepMin: 1440, autoTrash: true, subIntervalH: 6, autoDupClean: true, cleanLog: [] };
+const DEF_SETTINGS = { quotaTB: 20, autoClean: false, trashKeepMin: 1440, autoTrash: true, subIntervalH: 6, autoDupClean: true, registrationOpen: false, cleanLog: [] };
 const TB = 1024 ** 4;
 
 function getSettings() {
@@ -498,6 +498,7 @@ function bootStateJson() {
       trashKeepMin: st.trashKeepMin,
       autoTrash: !!st.autoTrash,
       autoDupClean: st.autoDupClean !== false,
+      registrationOpen: !!st.registrationOpen,
       subIntervalH: Number(st.subIntervalH) || 6,
     },
     daily: {
@@ -4787,7 +4788,7 @@ Object.assign(routes, require('./lib/routes/auth')({
   ipOf, currentUser, authed, isLocal, ipScope, isHttps, tokenOf,
   ALLOW_PUBLIC, isAdminReq, isOwnerReq,
   regTooMany, bumpReg, tooMany, bumpFail, clearFail,
-  deviceOf, GEO, ownerOf, saveOwnerProfile,
+  deviceOf, GEO, ownerOf, saveOwnerProfile, getSettings,
 }));
 // ---------------- 追更（lib/routes/subs.js）：订阅 / 检查 / 确认下载 / 重新数集 ----------------
 Object.assign(routes, require('./lib/routes/subs')({

@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <link rel="stylesheet" href="/css/app.css?v=20261226b">
+  <link rel="stylesheet" href="/css/app.css?v=20261226d">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -1041,6 +1041,10 @@
       <div class="apcard" id="apCard">
         <div class="apt">待审批申请：<em id="apCardCount">0</em> 个</div>
         <div class="dtip">别人点「申请账号」后会出现在这里，点「通过」他就能登录。页面每 20 秒自动查一次，右上角 ⚙ 也会亮红点。</div>
+        <label class="switch" for="regOpen" style="margin:.55rem 0 .35rem">
+          <input type="checkbox" id="regOpen"><span>允许新用户通过申请页注册（默认关闭）</span>
+        </label>
+        <div class="dtip" id="regOpenTip">关闭后申请页只显示暂停提示，不影响管理员在下面直接新建账号。</div>
         <div class="row2">
           <button class="ghost sm" id="apCopy">复制申请页网址</button>
           <button class="ghost sm" id="apRefresh">刷新列表</button>
@@ -1466,7 +1470,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=34ef831a9c89" defer></script>
+  <script src="/js/app.build.js?v=f02d549b26ed" defer></script>
 </body>
 </html>
 

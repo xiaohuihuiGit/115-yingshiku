@@ -43,6 +43,7 @@ function applyBootState() {  try {
     if ($('#autoClean') && s.autoClean != null) $('#autoClean').checked = !!s.autoClean;
     if ($('#autoTrash') && s.autoTrash != null) $('#autoTrash').checked = !!s.autoTrash;
     if ($('#dupAuto') && s.autoDupClean != null) $('#dupAuto').checked = !!s.autoDupClean;
+    if ($('#regOpen') && s.registrationOpen != null) $('#regOpen').checked = !!s.registrationOpen;
     if ($('#subInt') && s.subIntervalH != null) $('#subInt').value = s.subIntervalH;
     if (s.trashKeepMin != null && $('#trashKeepSel')) {
       const sel = $('#trashKeepSel');
@@ -7836,6 +7837,7 @@ async function loadUsers() {
     // 是否管理员交给分区逻辑统一判断，别直接改 display，否则会把分区筛选冲掉
     group.setAttribute('data-noAdmin', s.admin ? '' : '1');
     group.setAttribute('data-noOwner', s.owner ? '' : '1');
+    if ($('#regOpen')) $('#regOpen').checked = !!(s.registration && s.registration.open);
     refreshPending(s);
     applySetSec();
     if (!s.owner) return;
@@ -12360,6 +12362,7 @@ async function loadSettings() {
   $('#autoClean').checked = !!SET.autoClean;
   $('#autoTrash').checked = !!SET.autoTrash;
   if ($('#dupAuto')) $('#dupAuto').checked = SET.autoDupClean !== false;
+  if ($('#regOpen')) $('#regOpen').checked = !!SET.registrationOpen;
   $('#favHint').textContent = `收藏夹 ${SET.favCount || 0} 项（不会被自动清理）`;
   renderUsage();
   if (LIB) renderLibrary();   // 让标题里的「保留 X」同步成最新设置
@@ -12420,7 +12423,7 @@ function renderUsage() {
 
 async function saveSettings(patch) {
   const r = await api('POST', '/api/settings', patch);
-  if (r.ok) { SET.quotaTB = r.quotaTB; SET.autoClean = r.autoClean; SET.trashKeepMin = r.trashKeepMin; SET.autoTrash = r.autoTrash; syncQuotaInput(); renderUsage(); }
+  if (r.ok) { SET.quotaTB = r.quotaTB; SET.autoClean = r.autoClean; SET.trashKeepMin = r.trashKeepMin; SET.autoTrash = r.autoTrash; if (r.registrationOpen != null) SET.registrationOpen = !!r.registrationOpen; syncQuotaInput(); renderUsage(); }
   return r;
 }
 
@@ -12458,6 +12461,23 @@ $('#trashKeepSel').onchange = (e) => saveKeep(Number(e.target.value));
 $('#autoClean').onchange = (e) => saveSettings({ autoClean: e.target.checked }).then(() => toast(e.target.checked ? '已开启自动清理' : '已关闭自动清理'));
 $('#autoTrash').onchange = (e) => saveSettings({ autoTrash: e.target.checked }).then(() => toast(e.target.checked ? '已开启：到期自动移入 115 回收站' : '已关闭：到期也不再自动清'));
 if ($('#dupAuto')) $('#dupAuto').onchange = (e) => saveSettings({ autoDupClean: e.target.checked }).then(() => toast(e.target.checked ? '归档时会自动删掉同版本重复件' : '已关闭：重复件只提示，不自动删'));
+if ($('#regOpen')) $('#regOpen').onchange = async (e) => {
+  const open = !!e.target.checked;
+  e.target.disabled = true;
+  try {
+    const r = await saveSettings({ registrationOpen: open });
+    // 旧进程没有这个字段：说明后端还没重启，不能假装保存成功。
+    if (!r || !r.ok || r.registrationOpen !== open) { e.target.checked = !open; toast((r && r.msg) || '保存失败，请确认服务已更新并重启'); return; }
+    AUTH_AT = 0;
+    refreshPending(null, true);
+    toast(open ? '已开启新用户申请' : '已关闭新用户申请');
+  } catch (err) {
+    e.target.checked = !open;
+    toast('保存失败');
+  } finally {
+    e.target.disabled = false;
+  }
+};
 
 $('#rebuild').onclick = async () => {
   toast('正在重新统计…');
@@ -16178,3 +16198,30 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
   } catch (e) { /* 老浏览器：只处理首屏那一批 */ }
 })();
 
+
+/* 局部按压反馈：顶栏/主操作/设置页按钮 + 开关。只加轻量 is-pressing 类，不拦截点击、不 preventDefault、不改原有业务逻辑 */
+(function(){
+  const BTN_SEL = '#hdrAi,#tsBtn,#setBtn,#setClose,#d115,#go,#goWeb,#best,#subAdd,#setDrawer .dbody button';
+  const clearPress = () => document.querySelectorAll('.switch.is-pressing, button.is-pressing').forEach(el => el.classList.remove('is-pressing'));
+  const markPress = (target) => {
+    if (!target || !target.closest) return;
+    const sw = target.closest('.switch');
+    if (sw) {
+      const input = sw.querySelector('input');
+      if (!input || input.disabled) return;
+      sw.classList.add('is-pressing');
+      return;
+    }
+    const btn = target.closest(BTN_SEL);
+    if (!btn || btn.disabled) return;
+    btn.classList.add('is-pressing');
+  };
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    markPress(e.target);
+  }, true);
+  document.addEventListener('pointerup', clearPress, true);
+  document.addEventListener('pointercancel', clearPress, true);
+  window.addEventListener('blur', clearPress);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearPress(); });
+})();

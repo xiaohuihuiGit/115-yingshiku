@@ -22,9 +22,13 @@ function mockFetch() {
     const s = String(u);
     calls.push(s);
     if (s.includes('webapi.115.com/files/video')) {
-      return new Response(JSON.stringify({ state: true, video_url: 'https://cdn.115.com/master.m3u8' }), {
+      const vu = s.includes('pickcode=missingaudio') ? 'https://cdn.115.com/audio-missing.m3u8' : 'https://cdn.115.com/master.m3u8';
+      return new Response(JSON.stringify({ state: true, video_url: vu }), {
         status: 200, headers: { 'content-type': 'application/json' },
       });
+    }
+    if (s === 'https://cdn.115.com/audio-missing.m3u8') {
+      return new Response('#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=15000000,RESOLUTION=720x540,AUDIO="Audio-Group",NAME="YH"\nhttps://cdn.115.com/missing.m3u8\n', { status: 200 });
     }
     if (s.startsWith('https://cdn.115.com/master.m3u8')) {
       return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=7500000,RESOLUTION=3840x2160\nhttps://cdn.115.com/4k/index.m3u8\n', { status: 200 });
@@ -73,6 +77,16 @@ function mockFetch() {
   assert.strictEqual(r.status, 200);
   const direct = await r.text();
   assert.ok(direct.includes('https://cdn.115.com/4k/index.m3u8'), '直连列表应保留 115 绝对地址');
+  m.restore();
+
+  // 3.1) 115 单音轨 master 悬空 AUDIO="Audio-Group"：必须去掉，否则手机原生 HLS 无声
+  m = mockFetch();
+  r = await worker.fetch(new Request(urlFor('/d.m3u8', { pc: 'missingaudio' }, 600, NOW)), env);
+  assert.strictEqual(r.status, 200);
+  const oneAudio = await r.text();
+  assert.ok(!/\bAUDIO=/.test(oneAudio), '没有 #EXT-X-MEDIA 对应音轨组时必须去掉悬空 AUDIO 声明');
+  assert.ok(oneAudio.includes('RESOLUTION=720x540'), '画质属性不能误删');
+  assert.ok(oneAudio.includes('https://cdn.115.com/missing.m3u8'), '子列表地址应保留');
   m.restore();
 
   // 4) 兼容代理：主列表里的子地址必须重新签成 Worker 地址

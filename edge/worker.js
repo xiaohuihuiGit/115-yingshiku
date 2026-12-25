@@ -269,6 +269,12 @@ function directList(txt, baseUrl, q) {
   const lines = txt.split('\n');
   const idxOf = (re) => lines.map((l, i) => (/^#/.test(l.trim()) && re.test(l) ? i : -1)).filter((i) => i >= 0);
   const audioIdx = idxOf(/#EXT-X-MEDIA.*TYPE=AUDIO/);
+  // 列表里真实声明过的音轨组；STREAM-INF 的 AUDIO= 只能指向这些组。
+  const audioGroups = new Set();
+  for (const i of audioIdx) {
+    const m = /GROUP-ID="([^"]+)"/.exec(lines[i]);
+    if (m) audioGroups.add(m[1]);
+  }
   const stereoIdx = audioIdx.filter((i) => /stereo|AAC2\.0/i.test(lines[i]));
   const preferAudio = new Set(stereoIdx.length ? stereoIdx : (audioIdx.length ? [audioIdx[0]] : []));
   const streamIdx = idxOf(/#EXT-X-STREAM-INF/);
@@ -294,7 +300,15 @@ function directList(txt, baseUrl, q) {
     }
     if (s.startsWith('#EXT-X-STREAM-INF')) {
       if ((dropHi && hiIdx.includes(i)) || (dropLow && !hiIdx.includes(i))) { skipNext = true; continue; }
-      out.push(line);
+      // 115 的单音轨转码会把音频混在 TS 里，却在 STREAM-INF 写 AUDIO="Audio-Group"
+      // 而不给任何 #EXT-X-MEDIA 行。手机原生 HLS 会按外置音轨去找这个空组 → 有画面没声音。
+      // 只清理指向不存在音轨组的 AUDIO 属性；真实多音轨组（如白蛇）保持不变。
+      const am = /\bAUDIO="([^"]*)"/.exec(s);
+      let t = line;
+      if (am && !audioGroups.has(am[1])) {
+        t = t.replace(/,\s*AUDIO="[^"]*"/i, '').replace(/\bAUDIO="[^"]*",?\s*/i, '');
+      }
+      out.push(t);
       continue;
     }
     if (s && !s.startsWith('#')) { out.push(abs(s)); continue; }
