@@ -324,7 +324,7 @@
   </nav>
   <div class="top-right">
     <span class="clock" id="clock"></span>
-    <a class="back" href="/">← 返回影视库</a>
+    <a class="back" id="backMain" href="/">← 返回影视库</a>
   </div>
 </header>
 
@@ -410,7 +410,7 @@
 (function(){
   'use strict';
   var $ = function(s, root){ return (root || document).querySelector(s); };
-  var CH = [], GROUP = '全部', Q = '', CUR = null, CUR_AT = -1;
+  var CH = [], GROUP = '全部', Q = '', CUR = null, CUR_AT = -1, livePushed = false;
   var SW_GROUP = '全部', SW_Q = '';
   var hls = null, srcIdx = 0, srcToken = 0, epgToken = 0, watchdog = null, lastTime = -1, stillTicks = 0;
   var player = $('#player'), video = $('#video'), loading = $('#loading'), pError = $('#pError');
@@ -603,17 +603,34 @@
     document.body.style.overflow = '';
     CUR = null;
     if (!fromHistory) {
-      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      if (livePushed) {
+        // 从频道墙点进来的：退回频道墙那一条历史，不留重复记录
+        livePushed = false;
+        try { history.back(); } catch (e) { livePushed = false; }
+      } else {
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      }
+    } else {
+      livePushed = false;
     }
     if (returnFocus && returnFocus.isConnected) { try { returnFocus.focus({ preventScroll: true }); } catch (e) {} }
   }
   function play(ch, pushHash){
     if (!ch) return;
+    var wasOpen = !player.hidden;
     closeSwitch(false);
     CUR_AT = CH.indexOf(ch);
     openPlayer(ch);
     if (pushHash !== false) {
-      try { history.pushState({ live: ch.id }, '', '#' + encodeURIComponent(ch.id)); } catch (e) {}
+      try {
+        if (wasOpen) {
+          // 播放器里换台只替换当前这条，别再压历史；否则点返回要按好几次才能回频道墙
+          history.replaceState({ live: ch.id }, '', '#' + encodeURIComponent(ch.id));
+        } else {
+          history.pushState({ live: ch.id }, '', '#' + encodeURIComponent(ch.id));
+          livePushed = true;
+        }
+      } catch (e) {}
     }
   }
   function playSource(){
@@ -913,7 +930,7 @@
   });
   window.addEventListener('popstate', function(){
     var id = decodeURIComponent(String(location.hash || '').replace(/^#/, ''));
-    if (!id) { if (!player.hidden) closePlayer(true); return; }
+    if (!id) { livePushed = false; if (!player.hidden) closePlayer(true); return; }
     var ch = CH.find(function(c){ return c.id === id; });
     if (ch) play(ch, false); else if (!player.hidden) closePlayer(true);
   });
@@ -924,6 +941,12 @@
     var d = new Date();
     $('#clock').textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   }
+  var backMain = $('#backMain');
+  if (backMain) backMain.addEventListener('click', function(e){
+    var fromMain = false;
+    try { fromMain = new URLSearchParams(location.search).get('from') === 'main'; } catch (err) {}
+    if (fromMain && history.length > 1) { e.preventDefault(); history.back(); }
+  });
   tick(); setInterval(tick, 15000);
   loadChannels();
 })();

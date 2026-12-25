@@ -5,13 +5,15 @@
 ![Release](https://img.shields.io/github/v/release/xiaohuihuiGit/115-yingshiku?label=Release)
 ![CI](https://github.com/xiaohuihuiGit/115-yingshiku/actions/workflows/test.yml/badge.svg)
 
-不用买大容量 NAS，也不用把片子全下载到本地：用 115 网盘当存储，整理、刮削、播放、腾空间都在本机跑。
+不用买大容量 NAS，也不用把片子全下载到本地：用 115 网盘当存储，自动找片、整理、刮削、多音轨 / 字幕播放、DLNA 投屏、腾空间都在本机跑。
 
 **它不是 Emby / Jellyfin 的插件，也不用 Docker，不用先有一台 NAS**：整个项目就是一个文件夹，装个 Node，双击 `启动.bat` 就能跑。115 负责存，整理、刮削、播放、腾空间都在你自己的 Windows 电脑上做。
 **下载**：[最新 Windows 安装包](https://github.com/xiaohuihuiGit/115-yingshiku/releases/latest)（自动指向最新版本） ｜ 解压后双击 `启动.bat`，需要 Node.js 18+，零依赖、不用 `npm install` ｜ 全部版本见 [Releases](https://github.com/xiaohuihuiGit/115-yingshiku/releases) ｜ 英文说明见 [README.en.md](README.en.md)
 **在线看**：[网页介绍与 33 秒演示](https://xiaohuihuigit.github.io/115-yingshiku/) ｜ 不想装可以直接看 [演示视频](docs/media/demo.mp4)（真实录屏，带旁白与中文字幕）
 
-> **2026-12-23 3.0.19 更新**：私人片库隐私隔离收口——私人影片的下载记录、队列、每日推荐和回收站都只有超级管理员本人可见，找片结果新增「🔒 私人入库」；文件夹剧集 / 合集一次递归读全，多集不再只读到一个；WebDAV / STRM 同步按完整目录树输出。详见 [CHANGELOG](CHANGELOG.md)。
+> **2026-12-25 3.0.20 更新**：修复多音轨 115 影片只显示一条音轨、没有切换入口的问题（英语 / 国语等音轨完整列出）；新增原片硬字幕识别，画面已自带字幕时默认不再叠外挂字幕，需要仍可手动打开；AI 找片升级成“说一句话就自动找”的对话助手，想看清单免审批自动进入每日推荐；115 账号异常时整队暂停并提示去手机 App 验证激活，不再空转刷日志。详见 [CHANGELOG](CHANGELOG.md) 与 [3.0.20 发布说明](docs/release-3.0.20.md)。
+
+> **2026-12-13 3.0 正式并入**：网页端已移除 TV 大屏模式和语音 AI，只保留「电视台」入口；AI 找片改成首页「找片」里的原生分区，不再跳 3.0 预览页；「我的」新增控制台 3.0、私人片库、AI 找片入口，设置里的「控制台 3.0」直接进正式控制台，旧运行日志收为二级页。自动片头片尾 v3、多用户/私人片库、字幕与播放器修复继续保留。
 
 > **2026-12-13 3.0 正式并入**：网页端已移除 TV 大屏模式和语音 AI，只保留「电视台」入口；AI 找片改成首页「找片」里的原生分区，不再跳 3.0 预览页；「我的」新增控制台 3.0、私人片库、AI 找片入口，设置里的「控制台 3.0」直接进正式控制台，旧运行日志收为二级页。自动片头片尾 v3、多用户/私人片库、字幕与播放器修复继续保留。
 

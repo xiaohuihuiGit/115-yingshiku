@@ -144,7 +144,7 @@
       <button class="btn" id="btnCheck">重新体检</button>
       <button class="btn" id="btnIndex">重建字幕索引</button>
       <button class="btn" id="btnCache">按上限清理缓存</button>
-      <a class="btn" href="/">回主界面</a>
+      <a class="btn" id="backMain" href="/">回主界面</a>
     </div>
   </div>
 
@@ -630,6 +630,16 @@
       note('backupNote', r.msg);
       await loadPeople();
     } catch (err) { note('backupNote', err.message, true); b.disabled = false; }
+  });
+})();
+// 从主界面点进控制台的，回主界面时退回刚才那一层（比如「我的」），别总是重置到影视库首页
+(() => {
+  const b = document.getElementById('backMain');
+  if (!b) return;
+  b.addEventListener('click', (e) => {
+    let fromMain = false;
+    try { fromMain = new URLSearchParams(location.search).get('from') === 'main'; } catch (err) { /* 忽略 */ }
+    if (fromMain && history.length > 1) { e.preventDefault(); history.back(); }
   });
 })();
 </script>

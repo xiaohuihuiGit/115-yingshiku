@@ -9,6 +9,7 @@ const os = require('os');
 const { URL } = require('url');
 
 const N = require('./lib/n115');
+const { sourceMeta } = require('./lib/audio-meta');
 const DAVCACHE = require('./lib/dav-cache');
 const DAVDIRS = require('./lib/dav-dirs');
 const { directList } = require('./lib/hls-direct');
@@ -26,6 +27,7 @@ const OB = require('./lib/submit-outbox');
 const subLib = require('./lib/sub');
 const HOT = require('./lib/hot');
 const DAY = require('./lib/daily');
+const DAILY_PICK = require('./lib/daily-pick');
 const DALPLAN = require('./lib/daily-balance');
 const DUP = require('./lib/dup');
 const GRAB = require('./lib/routes/grab');
@@ -233,7 +235,13 @@ function liveRemove(id) {
   const before = (c.items || []).length + (c.trash || []).length;
   c.items = (c.items || []).filter((x) => String(x.id) !== k);
   c.trash = (c.trash || []).filter((x) => String(x.id) !== k);
-  if ((c.items || []).length + (c.trash || []).length !== before) liveTouch(c);
+  if ((c.items || []).length + (c.trash || []).length !== before) {
+    liveTouch(c);
+    // 彻底不在库里了：同步清掉跟着条目走的私人片库标记和星标。
+    // 移进回收站走 liveMoveToTrash，不会经过这里，所以回收站里的私人片/星标会保留。
+    try { if (PRIVATE && typeof PRIVATE.forget === 'function') PRIVATE.forget(k); } catch (e) { /* 忽略 */ }
+    try { if (favs && typeof favs.remove === 'function') favs.remove(k); } catch (e) { /* 忽略 */ }
+  }
 }
 // 新归档进来的文件：先塞进内存列表，前端下一次取库就能看到，不用等 115 全量重扫
 function liveInsert(entry) {
@@ -656,50 +664,8 @@ function subStem(name) {
     .toLowerCase();
 }
 
-// 115 的 /files/video 除了转码 m3u8，还带源片规格、HDR/杜比视界标记与音轨列表。
-// 网页只能拿到转码流，把源片规格如实回传，前端才能解释「为什么没有杜比音轨」，
-// 也避免把 115 的「4K」档误当成原始 4K 母版（源文件可能只有 1080P）。
-// multitrack_list 是 115 转码时可切的音轨清单，下标就是 m3u8 的 audio_track 参数。
-function audioTrackMeta(v) {
-  let list = v.multitrack_list;
-  if (typeof list === 'string') {
-    try { list = JSON.parse(list); } catch (e) { list = []; }
-  }
-  if (!Array.isArray(list)) list = [];
-  // 声道数：115 的标题写的是「7.1环绕声 / 5.1环绕声 / 立体声」。
-  // 浏览器 MSE 只认到 5.1（6 声道），7.1 的 AAC 一 append 就 bufferAppendError，
-  // 所以前端要知道哪条能播，起播先挑能播的那条。
-  const chOf = (t) => {
-    const s = String(t || '');
-    const m = s.match(/([1-8])\.([0-8])/);
-    if (m) return Number(m[1]) + (Number(m[2]) > 0 ? 1 : 0);
-    if (/立体声|stereo|双声道/i.test(s)) return 2;
-    return 0;
-  };
-  return list.map((t, i) => {
-    const raw = typeof t === 'string' ? t : (t && (t.title || t.name || t.label));
-    const title = String(raw || ('音轨 ' + (i + 1))).trim();
-    const sel = !!(t && typeof t === 'object' && (t.is_selected === true || t.is_selected === 1 || t.is_selected === '1' || t.is_selected === 'true'));
-    const ch = chOf(title);
-    return { index: i, title, selected: sel, ch, webSafe: !ch || ch <= 6 };
-  });
-}
-function sourceMeta(v) {
-  const al = Array.isArray(v.audio_list) ? v.audio_list : (v.audio_list ? String(v.audio_list).split(',') : []);
-  const tracks = audioTrackMeta(v);
-  const defs = v.definition_list || {};
-  const bps = Object.keys(defs).map(Number).filter((n) => Number.isFinite(n) && n > 0);
-  return {
-    width: Number(v.width) || 0,
-    height: Number(v.height) || 0,
-    hdr: String(v.hdr_type || '') || 'sdr',
-    dolbyVision: Number(v.is_dolby_vision) > 0,
-    audioCount: tracks.length || al.filter(Boolean).length,
-    maxKbps: bps.length ? Math.round(Math.max(...bps) / 1000) : 0,
-    defaultDef: Number(v.play_default_definition) || 0,
-    audioTracks: tracks,
-  };
-}
+// 115 的 /files/video 音轨元数据统一在 lib/audio-meta.js 解析：
+// multitrack_list 有数组和「键为音轨下标」的对象两种形态，都要识别。
 
 // 把 115 的列表改写成「全部经本机代理」：浏览器不带 115 Cookie，直连会被拒。
 // 抽成函数是为了在 /api/play/info 返回时就能后台预生成一份，前端紧接着请求列表直接命中缓存。
@@ -2545,9 +2511,23 @@ const MIN_SETTLE_VIDEO_BYTES = 30 * 1024 ** 2;
 // 不能只看登录态：登录还在、搜索接口空返回，同样会让整批任务白跑。
 async function dailySearchProbe() {
   try {
-    const r = await S.search('琅琊榜', { pages: 1, timeoutMs: 4500, limit: 5 });
-    const usable = (r && r.items || []).filter((x) => x && x.kind !== 'pan' && x.magnet && Number(x.size) >= MIN_DAILY_BYTES);
-    return { ok: usable.length > 0, count: usable.length, notes: (r && r.notes) || [] };
+    // 手动找片与每日推荐共用同一套搜索层：列表 hash 被资源站藏起来时只带 siteId，
+    // 以前这里硬性要求 x.magnet，导致搜索明明有结果却被判“无响应”，整轮任务直接停摆。
+    const r = await S.search('琅琊榜', { pages: 1, timeoutMs: 4500, limit: 10 });
+    const base = (r && r.items || []).filter((x) => x && x.kind !== 'pan' && x.sub !== '预告'
+      && Number(x.size) >= MIN_DAILY_BYTES);
+    const direct = base.filter((x) => x.magnet);
+    if (direct.length) return { ok: true, count: direct.length, notes: (r && r.notes) || [] };
+    const pending = base.find((x) => x.siteId);
+    if (pending) {
+      // 只带 siteId 的结果还要验证“按需取磁力”也活着，搜索 + 取磁力两步都通才算健康
+      const rm = await site.resMagnet(pending.siteId, { timeoutMs: 6000 }).catch(() => null);
+      if (rm && rm.ok && rm.magnet) {
+        return { ok: true, count: base.length, via: 'siteId', notes: (r && r.notes) || [] };
+      }
+      return { ok: false, count: 0, notes: ['搜索有结果，但按需取磁力失败：' + ((rm && rm.msg) || '无返回')] };
+    }
+    return { ok: false, count: 0, notes: (r && r.notes) || [] };
   } catch (e) {
     return { ok: false, count: 0, notes: [e.message || '搜索异常'] };
   }
@@ -2567,100 +2547,9 @@ function itemYearOf(x) {
   return py >= 1900 && py <= 2035 ? py : 0;
 }
 
-// 搜种子的候选片名写法：原名 → 去副标题 → 简称（复仇者联盟5 → 复联5）→ 去季数主干
-function torrentQueries(name) {
-  const raw = String(name || '').trim();
-  if (!raw) return [];
-  const out = [];
-  const add = (s) => {
-    const v = String(s || '').replace(/[：:·\-—]+$/g, '').replace(/\s+/g, ' ').trim();
-    if (v.length >= 2 && !out.includes(v)) out.push(v);
-  };
-  const base = raw
-    .replace(/第\s*[一二三四五六七八九十\d]+\s*季/g, '')
-    .replace(/年番\s*\d+/g, '')
-    .replace(/特别篇|剧场版|番外篇?/g, '')
-    .trim();
-  const mainOnly = (s) => String(s || '').split(/\s*[：:]\s*|\s+[-—–]\s+/)[0].trim();
-  const short = (s) => String(s || '').replace(/复仇者联盟/g, '复联');
-  add(raw);
-  add(mainOnly(raw));
-  add(base);
-  add(mainOnly(base));
-  add(short(mainOnly(base)));
-  add(short(base));
-  return out.slice(0, 5);
-}
-
-// 拿一个片名去搜，挑综合最优的种子
-async function bestTorrent(name, want4k, yearHint) {
-  const raw = String(name || '').trim();
-  const base = raw
-    .replace(/第\s*[一二三四五六七八九十\d]+\s*季/g, '')
-    .replace(/年番\s*\d+/g, '')
-    .replace(/特别篇|剧场版|番外篇?/g, '')
-    .trim();
-  const tries = torrentQueries(name);
-  if (!tries.length) return null;
-  const primary = new Set([HOT.norm(C.cleanTitle(raw)), HOT.norm(C.cleanTitle(base || raw))].filter(Boolean));
-  const allNorms = new Set([...primary, ...tries.map((q) => HOT.norm(C.cleanTitle(q))).filter(Boolean)]);
-  const wantYear = Number(yearHint) || 0;
-  // 片名里的季数标记，避免把第一季当成最新季
-  const seasonTag = (String(name).match(/第\s*([一二三四五六七八九十\d]+)\s*季|年番\s*(\d+)|S(?:eason)?\s*(\d{1,2})/i) || [])
-    .slice(1).find(Boolean) || '';
-
-  const rate = (x) => {
-    let s = 0;
-    const main = HOT.norm(C.cleanTitle(x.title));
-    const rawTitle = HOT.norm(x.title);
-    if (primary.has(main)) s += 100;
-    else if (allNorms.has(main)) s += 75;
-    else if ([...allNorms].some((n) => main.startsWith(n) || n.startsWith(main))) s += 40;
-    else if (![...allNorms].some((n) => main.includes(n) || n.includes(main))) s -= 45;
-    if (seasonTag && rawTitle.includes(HOT.norm(seasonTag))) s += 30;
-    if (x.sub) s += 25;
-    if (want4k && (x.quality === '4K' || x.quality === 'REMUX')) s += 40;
-    else if (x.quality === '1080P') s += 18;
-    // 同名片按年份避坑：要 2026 版就别把 2012 老版当新版下
-    if (wantYear) {
-      const ry = Number((C.parse(String(x.title || '')) || {}).year) || 0;
-      if (ry && ry === wantYear) s += 20;
-      else if (ry && ry !== wantYear) s -= 120;
-    }
-    // 集数越全越好（「全76集」比「更新到12集」划算）
-    const epm = String(x.title).match(/全\s*(\d{1,4})\s*[集话]/);
-    if (epm) s += Math.min(20, Number(epm[1]) / 4);
-    if (/国语|国配|国英|简繁|中字/.test(x.title)) s += 8;
-    s += Math.min(Number(x.seeders) || 0, 15);
-    return s;
-  };
-  // 护栏：只认主标题能对上的结果，避免「谷雨」被下成「倾世锦鳞谷雨来」这种误匹配
-  const accept = (x) => {
-    const main = HOT.norm(C.cleanTitle(x.title));
-    if (!main) return false;
-    const byName = allNorms.has(main) || [...allNorms].some((n) => main.startsWith(n) || n.startsWith(main));
-    if (!byName) return false;
-    if (wantYear) {
-      const ry = Number((C.parse(String(x.title || '')) || {}).year) || 0;
-      if (ry && ry !== wantYear) return false;
-    }
-    return true;
-  };
-
-  // 先搜原名；原名搜不到或结果对不上，再试副标题/简称，不额外增加正常片的搜索次数
-  for (const q of tries) {
-    const r = await S.search(q, { limit: 80 }).catch(() => null);
-    const got = (r && r.items || []).filter((x) => x.kind !== 'pan' && x.magnet
-      && Number(x.size) >= MIN_DAILY_BYTES);
-    if (got.length) {
-      got.sort((a, b) => rate(b) - rate(a));
-      const hit = got.find(accept);
-      if (hit) return hit;
-    }
-    await N.sleep(500);
-  }
-  return null;
-}
+// 拿一个片名去搜，挑综合最优的种子（具体匹配与按需磁力在 lib/daily-pick.js，
+// 和手动找片共用 search.js + site.resMagnet 同一条链路）
+const bestTorrent = (name, want4k, yearHint, opt) => DAILY_PICK.bestTorrent(name, want4k, yearHint, opt);
 
 // 生成推荐清单（不下载）
 // 下载前最后一道查重：直接问 115「全盘有没有这部」（不限于影视库，
@@ -3055,6 +2944,8 @@ function syncAutoLedger() {
 // 清台账（每日任务用）：onlyBatch 指定批次，keepBatch 排除今天这批
 async function dailyPurge(onlyBatch, keepBatch) {
   const list = DAY.autoOfBatch(onlyBatch).filter((x) => !keepBatch || x.batch !== keepBatch);
+  const batchOfId = new Map();
+  list.forEach((x) => batchOfId.set(String(x.id), String(x.batch || onlyBatch || '')));
   let alive = list;
   const out = [];
   // 台账里记过、但库里已经找不到的（被手动删 / 移走 / 已被清空）：直接从台账移除。
@@ -3080,7 +2971,28 @@ async function dailyPurge(onlyBatch, keepBatch) {
       alive.push(it);
     }
   }
-  return out.concat(await preciseDelete(alive));
+  const result = out.concat(await preciseDelete(alive));
+  // 清理成功后记一条「已删除，仅保留记录日志」的批次日志（和活台账分开，最多留最近 30 批）。
+  // 收藏保留/删除失败的不记成已删除，它们仍留在活台账里等下次处理。
+  try {
+    const groups = new Map();
+    result.forEach((x) => {
+      if (!x || !x.id) return;
+      const b = batchOfId.get(String(x.id));
+      if (!b) return;
+      const dropped = !!(x.why && /已从台账移除/.test(String(x.why)));
+      if (!(x.ok || dropped)) return;
+      if (!groups.has(b)) groups.set(b, { batch: b, count: 0, size: 0, dropped: 0, items: [] });
+      const g = groups.get(b);
+      if (x.ok) { g.count++; g.size += Number(x.size) || 0; }
+      if (dropped) g.dropped++;
+      g.items.push({ name: x.name || '', size: Number(x.size) || 0, ok: !!x.ok, why: dropped ? (x.why || '') : '' });
+    });
+    for (const g of groups.values()) {
+      try { DAY.recordPurge(g); } catch (e) { /* 日志写失败不影响清理结果 */ }
+    }
+  } catch (e) { /* 忽略 */ }
+  return result;
 }
 
 // 本地日期（东八区）：batch 一律按本机日期算。以前用 toISOString 的 UTC 日期，
@@ -3111,6 +3023,13 @@ async function dailyRun(opts = {}) {
     }
     // 等片源队列里超过 30 天的自动移出，避免名单越滚越大
     try { log.waitingPruned = DAY.waitingPrune(30); } catch (e) { /* 忽略 */ }
+    // 1) 先把旧日期的自动入库清掉（只删自己下的那几条，星标豁免）。
+    // 不管今天这一批是全新开跑还是续跑，都要清旧台账：否则前一天漏清的条目
+    // 会一直挂在页面上，直到下一轮成功开跑才消失。
+    if (st.purgePrev !== false) {
+      log.purged = await dailyPurge(null, batch);
+      log.freed = (log.purged || []).reduce((a, x) => a + (x.ok ? (Number(x.size) || 0) : 0), 0);
+    }
     if (resume) {
       // 续跑：今天的批次已经有提交记录，不能重下一遍，也不能重新把上一批当“今天”清掉。
       // 计划额度只算还没释放的记录；实际体积和换源追加单独记，换源不重新扣 400GB。
@@ -3125,10 +3044,6 @@ async function dailyRun(opts = {}) {
       log.actualSize = existing.reduce((a, r) => a + (Number(r.size) || 0), 0);
       log.switchExtra = existing.reduce((a, r) => a + Math.max(0, Number(r.switchDelta) || (Number(r.size) || 0) - plannedSizeOf(r)), 0);
       log.resumedAt = Date.now();
-    } else {
-      // 1) 先把上一批自动入库的清掉（只删自己下的那几条，星标豁免）
-      if (st.purgePrev !== false) log.purged = await dailyPurge(null, batch);
-      log.freed = (log.purged || []).reduce((a, x) => a + (x.ok ? (Number(x.size) || 0) : 0), 0);
     }
 
     // 2) 生成今天的推荐；续跑优先用今天已经保存的清单，避免清单变化后重复提交
@@ -3211,20 +3126,24 @@ async function dailyRun(opts = {}) {
     const cap = AUTO_SWITCH_CAP_MAX;
     let used = log.totalSize;
     let emptyStreak = 0;
-    const todayNames = new Set(existing.map((r) => nmKey(r.pText || r.finalName || r.title || '')));
+    // 和 lib/daily.js 的 waitingKey 用同一个归一化，避免片名里带引号/标点时对不上号
+    const waitKey = (s) => {
+      try { return DAY.recoKey ? DAY.recoKey(s) : nmKey(s); } catch (e) { return nmKey(s); }
+    };
+    const todayNames = new Set(existing.map((r) => waitKey(r.pText || r.finalName || r.title || '')));
     // 115 的“任务已存在”是按种子 hash 判的，光按片名查重挡不住；
     // 先把当前离线任务 hash 取回来，命中就不再重复提交。
     // 同样要读全量：历史任务远超 200 条时，只翻两页会漏判、白提交一次再被 115 拒。
     const taskHashes = new Set();
     try { (await allOfflineTasks()).forEach((t) => { if (t.hash) taskHashes.add(String(t.hash).toLowerCase()); }); } catch (e) { /* 取不到就退回片名查重 */ }
 
-    // 等片源队列：每天先重试最多 12 部之前没搜到种子的新片/在映片（不占候选名额），出源就自动补下
-    const WAITING_RETRY_MAX = 12;
+    // 等片源队列：每天先重试一批（最多 30 部；想看的一部都不落），不占候选名额，出源就自动补下
+    const WAITING_RETRY_MAX = 30;
     const cyNow = new Date().getFullYear();
     const isFreshItem = (it) => !!(it && (it.onShow || it.isNew || itemYearOf(it) >= cyNow));
-    const waitingKeys = new Set((DAY.waitingList ? DAY.waitingList() : []).map((w) => nmKey(w.name)));
+    const waitingKeys = new Set((DAY.waitingList ? DAY.waitingList() : []).map((w) => waitKey(w.name)));
     const rememberWaiting = (item, why) => {
-      const k = nmKey(item.name);
+      const k = waitKey(item.name);
       if (!k) return;
       try {
         if (waitingKeys.has(k)) {
@@ -3234,23 +3153,30 @@ async function dailyRun(opts = {}) {
             name: item.name, year: itemYearOf(item), release: item.release || '', dir: item.dir || '',
             cover: item.cover || '', onShow: !!item.onShow, why,
           });
+          // 当天这次失败也算一次尝试，页面不会出现“没搜到种子但已搜 0 次”
+          DAY.waitingTouch(item.name, { why });
           waitingKeys.add(k);
         }
       } catch (e) { /* 等片源记录失败不影响主流程 */ }
     };
     const forgetWaiting = (name) => {
-      const k = nmKey(name);
-      if (!k || !waitingKeys.has(k)) return;
+      const k = waitKey(name);
+      if (!k) return;
       try { DAY.waitingTouch(name, { ok: true }); } catch (e) { /* 忽略 */ }
       waitingKeys.delete(k);
     };
-    const retryRows = (DAY.waitingList ? DAY.waitingList() : []).slice()
-      .sort((a, b) => (Number(a.tries) || 0) - (Number(b.tries) || 0) || (Number(a.addedAt) || 0) - (Number(b.addedAt) || 0))
-      .slice(0, WAITING_RETRY_MAX);
+    const waitAll = (DAY.waitingList ? DAY.waitingList() : []).slice();
+    const waitRank = (a, b) => (Number(a.lastTry) || 0) - (Number(b.lastTry) || 0)
+      || (Number(a.tries) || 0) - (Number(b.tries) || 0)
+      || (Number(a.addedAt) || 0) - (Number(b.addedAt) || 0);
+    const waitIsWant = (w) => !!(w && (w.want || w.source === 'want'));
+    const wantRows = waitAll.filter(waitIsWant).sort(waitRank);
+    const otherRows = waitAll.filter((w) => !waitIsWant(w)).sort(waitRank);
+    const retryRows = wantRows.concat(otherRows.slice(0, Math.max(0, WAITING_RETRY_MAX - wantRows.length)));
     const queue = [];
-    const queued = new Set(plan.map((x) => nmKey(x.name)));
+    const queued = new Set();
     retryRows.forEach((w) => {
-      const k = nmKey(w.name);
+      const k = waitKey(w.name);
       if (!k || queued.has(k) || todayNames.has(k)) return;
       queue.push({
         ...w, _waiting: true, year: Number(w.year) || 0, release: w.release || '',
@@ -3259,19 +3185,24 @@ async function dailyRun(opts = {}) {
       queued.add(k);
     });
     plan.forEach((it) => {
-      queue.push(waitingKeys.has(nmKey(it.name)) ? { ...it, _waiting: true } : it);
+      const k = waitKey(it.name);
+      // 等片源已在上面优先排过，清单里同名项跳过，避免等待片被挤到清单后面才重试
+      if (k && queued.has(k)) return;
+      queue.push(waitingKeys.has(k) ? { ...it, _waiting: true } : it);
+      if (k) queued.add(k);
     });
     log.waitingTried = 0;
 
     for (const item of queue) {
       if (used >= quota) break;
       if (log.added.length >= 60) break;
-      if (todayNames.has(nmKey(item.name))) {
+      const itemKey = waitKey(item.name);
+      if (todayNames.has(itemKey)) {
         log.skipped.push({ name: item.name, why: '本批已经提交过' });
         continue;
       }
       const candYear = itemYearOf(item);
-      const wasWaiting = !!item._waiting || waitingKeys.has(nmKey(item.name));
+      const wasWaiting = !!item._waiting || waitingKeys.has(itemKey);
       if (item._waiting) log.waitingTried = (log.waitingTried || 0) + 1;
       // 二次查重：直接问 115 全盘有没有这部（防止清单生成后你又手动存了/并发重复）
       const exists = await ownedOnDisk(item.name, candYear);
@@ -3331,7 +3262,8 @@ async function dailyRun(opts = {}) {
       const g = await N.offlineAdd(best.magnet);
       if (!g.ok) {
         log.skipped.push({ name: item.name, why: g.msg || '提交失败' });
-        if (wasWaiting) rememberWaiting(item, g.msg || '115 提交失败，等下次再试');
+        // 本来在等待的、或今年新片/在映片，提交失败也留在队列里，下一轮接着补下
+        if (wasWaiting || isFreshItem(item)) rememberWaiting(item, g.msg || '115 提交失败，等下次再试');
         continue;
       }
       store.upsert({
@@ -3357,7 +3289,7 @@ async function dailyRun(opts = {}) {
       log.added.push({ name: item.name, size, actualSize: size, quality: best.quality || item.quality });
       log.totalSize = used;
       log.actualSize = (Number(log.actualSize) || 0) + size;
-      todayNames.add(nmKey(item.name));
+      todayNames.add(itemKey);
       forgetWaiting(item.name);
       persist('running');
       await N.sleep(1300);
@@ -3591,6 +3523,16 @@ function trashGC(keepMin) {
   if (n) trashTSave();
   return n;
 }
+// 全量扫描成功后对账：已经不在影视库/回收站里的 id，进站时间不再需要
+function pruneTrashStamps(c) {
+  if (!c || !Array.isArray(c.items)) return 0;
+  const ids = new Set([...(c.items || []), ...(Array.isArray(c.trash) ? c.trash : [])].map((x) => String(x.id)));
+  const m = trashTLoad();
+  let n = 0;
+  Object.keys(m).forEach((k) => { if (!ids.has(String(k))) { delete m[k]; n++; } });
+  if (n) trashTSave();
+  return n;
+}
 
 // 回收站过期条目
 async function trashPlan(ph, minutes, filterFn) {
@@ -3684,7 +3626,7 @@ function pruneStaleRecords(c) {
   const names = new Set(all.map((x) => nmKey(x.name)));
   let n = 0;
   store.all().forEach((r) => {
-    if (r.state !== 'done' || r.subId) return;
+    if (r.state !== 'done') return;
     if (Date.now() - (Number(r.settledAt) || Number(r.addedAt) || 0) < 10 * 60 * 1000) return;
     const idHit = r.fid && ids.has(String(r.fid));
     const nameHit = r.finalName && names.has(nmKey(r.finalName));
@@ -3711,6 +3653,7 @@ async function readLive() {
 
     const items = [];
     const failedDirs = [];
+    let trashPartial = false;   // 回收站目录没读全时不清理进站时间，避免把还在回收站的条目误删
     LIVE.empty = LIVE.empty || {};
     const prevItems = (LIVE.cache && LIVE.cache.items) || [];
     LIVE.prog = { done: 0, total: Object.keys(ph.dirs).filter((d) => !/回收站/.test(d)).length, dir: '' };
@@ -3801,7 +3744,7 @@ async function readLive() {
           });
         }
       }
-    } catch (e) { /* 回收站可能还没建 */ }
+    } catch (e) { trashPartial = true; /* 回收站可能还没建，或这次没读全 */ }
 
     items.sort((a, b) => b.time - a.time);
     trash.sort((a, b) => b.time - a.time);
@@ -3822,6 +3765,27 @@ async function readLive() {
     try { INTRO_PRE.noteLibrary(out.items, prevItems); } catch (e) { console.log('[片头预热] 排队失败：' + e.message); }
     if (!failedDirs.length) {
       saveLive(out);
+      // 全量扫描成功后，把所有跟着「条目是否存在」走的附属数据一起对账：
+      // 私人片库、星标、继续观看、回收站进站时间、WebDAV 目录缓存、入库记录。
+      // 失败分类和回收站没读全时只做入库记录清理（它本来就有 10 分钟保护），其余不动。
+      try {
+        const itemIds = new Set((out.items || []).map((x) => String(x.id)));
+        if (PRIVATE && typeof PRIVATE.reconcile === 'function') PRIVATE.reconcile(out, { bump: false });
+        const fsync = favs && typeof favs.reconcile === 'function' ? favs.reconcile(out) : { removed: 0, remapped: 0 };
+        if (fsync.removed || fsync.remapped) {
+          const fm = favs.map();
+          out.items.forEach((x) => { x.star = !!fm[String(x.id)]; });
+        }
+        const recN = typeof PROG.pruneRecent === 'function' ? PROG.pruneRecent(itemIds) : 0;
+        const stampN = trashPartial ? 0 : pruneTrashStamps(out);
+        const davN = typeof DAVDIRS.pruneLive === 'function' ? DAVDIRS.pruneLive(new Set(out.items.map((x) => String(x.id)))) : 0;
+        if (fsync.removed || fsync.remapped) {
+          console.log('[数据同步] 收藏清理', fsync.removed, '条 / 同片改id迁移星标', fsync.remapped, '条');
+        }
+        if (recN || stampN || davN) {
+          console.log('[数据同步] 继续观看清理', recN, '条 / 回收站时间戳清理', stampN, '条 / WebDAV目录缓存清理', davN, '条');
+        }
+      } catch (e) { console.log('[数据同步] 附属数据对账失败：' + e.message); }
       const pruned = pruneStaleRecords(out);
       if (pruned) console.log('[记录清理] 已入库但文件不在库里，移除记录', pruned, '条');
     }
@@ -4607,7 +4571,7 @@ Object.assign(routes, require('./lib/routes/library')({
 // ---------------- 找片源（lib/routes/search.js）：搜索 / 搜索进度 / 片源配置 ----------------
 Object.assign(routes, require('./lib/routes/search')({
   getProg: () => SEARCH_PROG,
-  SEARCH_CACHE, FAST_CACHE, LIVE, S, WC, findWithFix, DAY, FACET, DUP, libIndex, SRC, audit, actorOf, ipOf, PRIVATE,
+  SEARCH_CACHE, FAST_CACHE, LIVE, S, WC, META, findWithFix, DAY, FACET, DUP, libIndex, SRC, audit, actorOf, ipOf, PRIVATE,
 }));
 // ---------------- 外部连接（lib/routes/media.js）：海报 / 刮削 / 详情 / 边缘加速 / 发信 ----------------
 Object.assign(routes, require('./lib/routes/media')({
@@ -4701,7 +4665,7 @@ Object.assign(routes, require('./lib/routes/v3-extras')({
 Object.assign(routes, require('./lib/routes/update')({ isAdminReq }));
 // ---------------- 家庭想看申请（lib/routes/requests.js） ----------------
 Object.assign(routes, require('./lib/routes/requests')({
-  REQ, currentUser, isAdminReq, ownerOf,
+  REQ, currentUser, isAdminReq, ownerOf, DAY, LIVE, loadLive, store, C, HOT,
 }));
 // ---------------- 生态接入（媒体服务器 / 字幕源 / 索引器 / 多网盘 / 插件） ----------------
 // 这些模块在 2.x 一直存在，3.0 重构路由时漏了装配，导致 /ecosystem.html 整页 404。

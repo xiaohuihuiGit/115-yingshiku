@@ -202,9 +202,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         }
         if (ft === 'ai') {
           await ev(() => { const i = document.querySelector('#aiQ'); i.value = '流浪地球'; i.dispatchEvent(new Event('input', { bubbles: true })); });
-          await clickSel('#aiGo', 1500);
-          const ai = await ev(() => ({ rows: document.querySelectorAll('#aiList .ai-row').length, note: document.querySelector('#aiNote')?.textContent.trim() || '' }));
-          if (ai.rows === 0) issues.push('AI 找片「流浪地球」本地没结果：' + ai.note.slice(0, 50));
+          await clickSel('#aiGo', 120);
+          let ai = { running: true, rows: 0, note: '' };
+          for (let t = 0; t < 60; t++) {
+            ai = await ev(() => {
+              const bots = [...document.querySelectorAll('#aiThread .ai-turn.bot')];
+              const b = bots[bots.length - 1];
+              if (!b || b.classList.contains('is-running')) return { running: true, rows: 0, note: '' };
+              const txt = (sel) => (b.querySelector(sel)?.textContent || '').trim();
+              return { running: false, rows: b.querySelectorAll('.ai-row').length, note: txt('.ai-answer') || txt('.ai-err') || txt('.ai-atext') };
+            });
+            if (!ai.running) break;
+            await sleep(250);
+          }
+          if (ai.running) issues.push('AI 找片「流浪地球」超时没有返回结果');
+          else if (ai.rows === 0) issues.push('AI 找片「流浪地球」本地没结果：' + ai.note.slice(0, 50));
           stats.sections.push('aiRows=' + ai.rows);
         }
         await checkLayout(vp.name + '/找片-' + ft);

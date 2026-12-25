@@ -1,15 +1,15 @@
 {
-  "version": "3.0.19",
+  "version": "3.0.20",
   "channel": "stable",
   "minVersion": "",
-  "releasedAt": "2026-12-23",
-  "notes": "3.0.19：私人片库隐私全链路隔离（下载记录/队列/每日推荐/回收站仅超级管理员本人可见，新增私人入库，前端缓存和对外 API 不再泄露），文件夹剧集/合集递归读全与 WebDAV/STRM 同步，全套 33 项测试通过",
-  "size": 8679638,
-  "sha256": "a37fc686ac695a44d7bb89bafec84f2b5dfbddb557f62c6dd9decf5929dea985",
+  "releasedAt": "2026-12-25",
+  "notes": "3.0.20：修复多音轨影片只显示单音轨/没有切换入口（115 对象形态 multitrack_list 归一化）；新增原片硬字幕识别，已自带字幕默认不再叠外挂字幕（仍可手动打开）；115 账号异常时字幕守护整队暂停、状态提示去手机 115 App 验证激活，纯 ISO 跳过片头预热；AI 找片改成对话式自动找片，想看清单免审批进每日推荐，搜索按需取磁力与全库派生数据对账收口；全套 34 项测试通过",
+  "size": 8775088,
+  "sha256": "0190e7ba72ff4e544f2480246a6ec58ba8e9aa3da379815e3fb36b7a687243a2",
   "sources": [
-    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.19/115-yingshiku-3.0.19.zip",
-    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.19/115-yingshiku-3.0.19.zip",
-    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.19/115-yingshiku-3.0.19.zip?download=1",
-    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.19.zip"
+    "https://gh-proxy.com/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.20/115-yingshiku-3.0.20.zip",
+    "https://ghfast.top/https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.20/115-yingshiku-3.0.20.zip",
+    "https://github.com/xiaohuihuiGit/115-yingshiku/releases/download/v3.0.20/115-yingshiku-3.0.20.zip?download=1",
+    "https://hub.xiaohuihui001.xyz/update/115-yingshiku-3.0.20.zip"
   ]
 }

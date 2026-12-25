@@ -37,7 +37,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="/css/app.css?v=20261219-audit1">
+  <link rel="stylesheet" href="/css/app.css?v=20261225d">
 </head>
 <body data-v="lib" data-ft="search">
 <div class="wrap">
@@ -75,7 +75,7 @@
           <div class="np-head"><span>工具</span><button class="ghost sm" id="toolClose" type="button">关闭</button></div>
           <div class="tool-list">
             <button class="tool-item" id="toolAi" type="button" role="menuitem"><span class="ti" aria-hidden="true">✦</span><span class="tx"><b>AI 找片</b><em>一句话找片，不知道片名也能找</em></span><span class="tchev" aria-hidden="true">›</span></button>
-            <a class="tool-item" href="/live.html" role="menuitem"><span class="ti" aria-hidden="true">📺</span><span class="tx"><b>电视台</b><em>央视、卫视、家乡台，点开就能看</em></span><span class="tchev" aria-hidden="true">›</span></a>
+            <a class="tool-item" href="/live.html?from=main" role="menuitem"><span class="ti" aria-hidden="true">📺</span><span class="tx"><b>电视台</b><em>央视、卫视、家乡台，点开就能看</em></span><span class="tchev" aria-hidden="true">›</span></a>
           </div>
         </div>
       </div>
@@ -155,20 +155,43 @@
     <div id="results"><div class="empty"><b>输入片名开始搜索</b><span>库内结果即时出现；库里没有，再点上面的「全网找」</span></div></div>
   </div>
 
-  <div class="card" id="card-ai" data-view="find" data-find-sec="ai">
-    <h2>AI 找片 <span class="hint">说一句你想看什么，先在自家库里找，找不到再去网上</span></h2>
-    <div class="ai-form">
-      <input type="text" id="aiQ" maxlength="120" placeholder="比如：适合全家看的科幻片 / 2024 年后的高分悬疑 / 周星驰的喜剧" autocomplete="off">
-      <button class="sm" id="aiGo">找片</button>
-      <button class="sm ghost" id="aiWeb" title="库里没有，再去网上找磁力">连同网上</button>
+  <div class="card ai-card" id="card-ai" data-view="find" data-find-sec="ai">
+    <div class="ai-head">
+      <div class="ai-head-main">
+        <span class="ai-mark" aria-hidden="true">✦</span>
+        <div class="ai-head-txt">
+          <h2>AI 找片</h2>
+          <p>说一句想看什么就行，我自己翻片库、查人物、上网找，不用再手动点「连同网上」。</p>
+        </div>
+      </div>
+      <button type="button" class="ai-new" id="aiNew" hidden>＋ 新对话</button>
     </div>
-    <div class="ai-examples" id="aiExamples">
-      <button type="button" class="chip" data-ai-q="适合全家看的科幻片">适合全家看的科幻片</button>
-      <button type="button" class="chip" data-ai-q="2024 年后的高分悬疑">2024 年后的高分悬疑</button>
-      <button type="button" class="chip" data-ai-q="周星驰的喜剧">周星驰的喜剧</button>
+    <div class="ai-thread" id="aiThread" aria-live="polite">
+      <div class="ai-hero" id="aiHero">
+        <div class="ai-hero-ic" aria-hidden="true">✦</div>
+        <div class="ai-hero-title">今天想看点什么？</div>
+        <div class="ai-hero-sub">直接说人话就行：片名、演员、角色线索都可以。我会先翻你家的片库，没有就自动去豆瓣和网上找。</div>
+        <div class="ai-samples" id="aiExamples" aria-label="可以这样问">
+          <button type="button" class="ai-sample" data-ai-q="我想看成龙的电影"><span class="ai-sample-tag">人物</span><b>我想看成龙的电影</b><em>按演员挑口碑电影</em></button>
+          <button type="button" class="ai-sample" data-ai-q="我想看杨幂的电视剧"><span class="ai-sample-tag">人物</span><b>我想看杨幂的电视剧</b><em>库里已有的直接找出来</em></button>
+          <button type="button" class="ai-sample" data-ai-q="我想看《洛洛历险记》"><span class="ai-sample-tag">片名</span><b>我想看《洛洛历险记》</b><em>库里没有就自动上网找</em></button>
+          <button type="button" class="ai-sample" data-ai-q="我想看《铠甲勇士》里面有个“新男”的那部电视剧，你帮我找一下它叫什么"><span class="ai-sample-tag">角色</span><b>铠甲勇士里“新男”那部叫什么</b><em>只记得角色也能帮我认片</em></button>
+          <button type="button" class="ai-sample" data-ai-q="2024 年后的高分悬疑"><span class="ai-sample-tag">口味</span><b>2024 年后的高分悬疑</b><em>不点名，按类型口碑挑</em></button>
+        </div>
+      </div>
     </div>
-    <div class="hint ai-note" id="aiNote" style="display:none"></div>
-    <div class="ai-list" id="aiList"><div class="empty">说一句你想看什么。比如「适合全家看的科幻片」，我先从你自己的影视库里挑。</div></div>
+    <form class="ai-composer" id="aiForm" autocomplete="off">
+      <label class="ai-inputbox" for="aiQ">
+        <span class="ai-input-mark" aria-hidden="true">✦</span>
+        <textarea id="aiQ" rows="1" maxlength="120" placeholder="说一句你想看什么，我来帮你找" enterkeyhint="send" aria-label="告诉 AI 找片你想看什么"></textarea>
+      </label>
+      <button type="submit" class="ai-send" id="aiGo"><span>帮我去找</span><kbd>Enter</kbd></button>
+    </form>
+    <div class="ai-foot">
+      <span class="ai-foot-tip">输入一句话就会自动开找：本库 → 豆瓣资料 → 网上资源，过程实时可见</span>
+      <span class="ai-status" id="aiStatus" role="status"></span>
+      <button type="button" class="ai-stop" id="aiStop" hidden>停止</button>
+    </div>
   </div>
 
   <div class="card" id="card-queue" data-view="find" data-find-sec="queue">
@@ -178,7 +201,7 @@
       <button class="ghost sm" id="refreshQ">刷新</button>
     </h2>
     <div id="cloudBar"></div>
-    <div class="hint" style="font-size:.9rem;color:var(--sub);margin:-.15rem 0 .65rem;line-height:1.5">下载完成会自动归档进影视库，无需手动；状态每 8 秒自动同步。</div>
+    <div class="hint" style="font-size:.9rem;color:var(--sub);margin:-.15rem 0 .65rem;line-height:1.5">下载完成会自动归档进影视库，无需手动；状态每 8 秒自动同步。标有「仅你可见」的私人影片下载记录，只有你能看到，管理员和普通成员看不到。</div>
     <div id="queue"><div class="empty">暂无任务</div></div>
   </div>
 
@@ -190,7 +213,7 @@
     <div class="daily-subtabs pillbar" id="subTabs" role="tablist" aria-label="订阅追更分区">
       <button type="button" data-st="list" class="on">订阅列表</button>
       <button type="button" data-st="cal">更新日历</button>
-      <button type="button" data-st="req">想看申请</button>
+      <button type="button" data-st="req">想看</button>
     </div>
     <div id="subPaneList">
     <div class="subadd">
@@ -205,11 +228,29 @@
       <div id="calList"></div>
     </div>
     <div id="subPaneReq" hidden>
-      <div class="subadd">
-        <input type="text" id="reqTitle" maxlength="120" placeholder="想看什么，写片名，例如：流浪地球 3">
-        <button class="ghost" id="reqAdd">提交申请</button>
+      <div class="want-hero">
+        <div class="want-copy">
+          <span class="want-kicker">想看清单</span>
+          <h3>把片名交给系统，剩下的不用管</h3>
+          <p>写上想看的片名提交就行。不用审批、不用自己找片，系统会自动加进每日推荐，自己去搜片源，找到就下载入库。</p>
+        </div>
+        <div class="want-steps" aria-hidden="true">
+          <span><b>1</b>加进每日推荐</span>
+          <i>→</i>
+          <span><b>2</b>系统自己找片</span>
+          <i>→</i>
+          <span><b>3</b>找到自动下载</span>
+        </div>
       </div>
-      <div class="dtip">提交后由管理员审批。成员自己也能在「找片」搜片、入库；这里只是留个想看的片名，适合不会操作或不想自己找的情况。</div>
+      <div class="want-form">
+        <label for="reqTitle">想看哪部？写片名就行</label>
+        <div class="want-entry">
+          <input type="text" id="reqTitle" maxlength="120" placeholder="例如：流浪地球 3、凡人修仙传">
+          <button class="want-submit" id="reqAdd" type="button">交给系统去找</button>
+        </div>
+        <div class="want-note" id="reqSchedule">提交后会自动加入每日推荐，系统每天定时找片；没找到第二天接着找，最多等 30 天。</div>
+      </div>
+      <div class="want-listbar"><b>已经交给系统的</b><span id="reqSummary"></span></div>
       <div id="reqList"><div class="empty">读取中…</div></div>
     </div>
   </div>
@@ -470,7 +511,7 @@
         <button id="meAi" class="me-link"><span class="mi">✦</span><span class="mtext"><b>AI 找片</b><em>说一句话，库里没有再去网上找</em></span><span class="mchev">›</span></button>
         <button id="meDailySet" class="me-link owner-only"><span class="mi">📅</span><span class="mtext"><b>每日热门设置</b><em>每天几点跑、下多少、从哪找</em></span><span class="mchev">›</span></button>
         <button id="meSubSet" class="me-link owner-only"><span class="mi">🔁</span><span class="mtext"><b>追更设置</b><em>多久查一次新集、是否自动下载</em></span><span class="mchev">›</span></button>
-        <a class="me-link" href="/v3.html"><span class="mi">3.0</span><span class="mtext"><b>控制台 3.0</b><em>系统体检、字幕、推荐、用户与备份</em></span><span class="mchev">›</span></a>
+        <a class="me-link" href="/v3.html?from=main"><span class="mi">3.0</span><span class="mtext"><b>控制台 3.0</b><em>系统体检、字幕、推荐、用户与备份</em></span><span class="mchev">›</span></a>
         <button id="meLogin" class="me-link"><span class="mi">👤</span><span class="mtext"><b>登录</b><em>登录后观看记录跟着账号走</em></span><span class="mchev">›</span></button>
       </div>
     </div>
@@ -1217,7 +1258,7 @@
       </div>
     </div>
     <div class="phead">
-      <button class="pic pback" id="pClose" title="返回上一页" aria-label="返回上一页">
+      <button class="pic pback" id="pClose" title="返回上一层" aria-label="返回上一层">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
         <span class="pback-tx">返回</span>
       </button>
@@ -1389,7 +1430,7 @@ function loadHls() {
 // 错开首屏接口高峰再预热，别和状态/影视库数据抢那条窄链路
 setTimeout(() => { loadHls().catch(() => {}); }, 6000);
 </script>
-  <script src="/js/app.build.js?v=2255b7ce9397" defer></script>
+  <script src="/js/app.build.js?v=752288299a6a" defer></script>
 </body>
 </html>
 

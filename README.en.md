@@ -4,15 +4,15 @@ Use your 115 cloud drive as the storage of a media library — no NAS, no Docker
 
 Search a title → find a torrent → 115 offline download → auto rename → sort into the right library folder. Streaming, posters, subtitles, DLNA casting and an automatic quota guard run on your own Windows machine.
 
-> **2.1.0 (2026-12-12)**: in-app update check/download/verify/install; the mobile player now shows text controls directly and keeps the fullscreen button pinned, so long audio labels no longer push it off-screen; plus concurrency and lock hardening. See [CHANGELOG](CHANGELOG.md).
+> **3.0.20 (2026-12-25)**: fixed multi-audio-track 115 videos showing only one track with no audio switcher (English / Mandarin / other tracks are now listed); added burned-in subtitle detection so external subtitles are no longer auto-loaded over hardcoded subtitles (manual toggle still available); AI title finder is now a chat-style assistant that searches library → Douban → web → resource sites automatically; watchlist requests skip admin approval and enter the daily recommendation queue; 115 account verification errors pause the subtitle queue instead of retrying endlessly. See [CHANGELOG](CHANGELOG.md) and [release notes](docs/release-3.0.20.md).
 
 ## What it does
 
-- **Search & grab**: query a resource site, push the torrent to 115 offline download, auto-rename with `Title (Year) S01E02`.
+- **Search & grab**: query a resource site, push the torrent to 115 offline download, auto-rename with `Title (Year) S01E02`; conversational AI finder searches local library, Douban and public web automatically.
 - **Library**: poster wall, dedupe, star / watchlist, continue-watching, per-account progress.
 - **Quota guard**: daily batch is auto-cleaned next day; over-limit items move to the 115 recycle bin by oldest-first, starred and subscribed folders are skipped.
-- **Subscriptions**: re-check every N hours, only pull the missing episodes into the existing folder.
-- **Playback**: web player with subtitle support, speed control, DLNA casting, optional Cloudflare Tunnel / Tailscale for remote access.
+- **Subscriptions & watchlist**: re-check every N hours, only pull the missing episodes into the existing folder; watchlist requests enter the daily recommendation queue without admin approval.
+- **Playback**: web player with multi-audio-track switching, burned-in subtitle detection (no duplicate subtitles), manual external subtitle override, speed control, DLNA casting, optional Cloudflare Tunnel / Tailscale for remote access.
 - **Multi-user**: local accounts with per-user progress, optional access password.
 
 ## Requirements

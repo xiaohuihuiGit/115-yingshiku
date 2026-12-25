@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 /* 样式表版本守门：手机内置浏览器有时只肯复用旧 CSS，页面结构对了、样式还是旧的。
    这里发现样式表不是本版，就换成带版本号的地址重新拉一次，不用让用户清缓存。 */
 (function ensureCssVersion() {
-  const V = '20261211f';
+  const V = '20261225d';
   const link = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find((l) => /\/css\/app\.\d+\.css(\?|$)/.test(l.href));
   if (!link) return;
   if (getComputedStyle(document.documentElement).getPropertyValue('--wb-css-v').trim() === V) return;
@@ -164,8 +164,6 @@ let dCloseT = 0;
 let dVTUsed = false;         // 本次详情是否真的走了 View Transition
 let dMorphUsed = false;      // 本次详情是否走了轻量「原位放大」（大库/手机用，不拍整页快照）
 let dMorphAnim = null;
-let dPlayHideT = 0;          // 从详情去播放时，延迟收起详情的定时器
-let dPlayPending = false;    // 详情还在播放器黑底下面等收起
 let dPosterBurstNode = null; // 从详情去播放时，放大中的海报克隆
 let dPosterBurstAnim = null;
 let dFromEl = null;          // 从哪张卡点开的，用来做「一镜到底」回缩
@@ -596,9 +594,9 @@ function paintDetailEps(r, id, dir) {
     el.onclick = () => {
       const pc = el.dataset.pc;
       const cur = dCur;
-      closeDetail();
       if (!cur) return;
-      playItem(cur.id, cur.dir, cur.name).then(() => { if (pc) playPc(pc); });
+      // 从详情选集直接播：详情继续留在下面，播放器关掉后回到详情，不退回海报墙
+      playItem(cur.id, cur.dir, cur.name, { fromDetail: true }).then(() => { if (pc) playPc(pc); });
     };
   });
 }
@@ -879,27 +877,34 @@ function openProfileEditor() {
   $('#mTitle').textContent = '编辑资料';
   $('#mBody').innerHTML = `
     <div style="display:flex;gap:.9rem;align-items:center;margin-bottom:.9rem">
-      <div class="me-avatar" id="pfPreview" style="width:4rem;height:4rem;font-size:1.5rem"></div>
+      <div class="me-avatar" id="pfPreview" role="button" tabindex="0" title="点击换头像" style="width:4rem;height:4rem;font-size:1.5rem;cursor:pointer"></div>
       <div style="flex:1;min-width:0">
         <label style="display:block;font-size:.78rem;color:var(--sub);margin-bottom:.3rem">昵称</label>
         <input id="pfName" class="num" maxlength="20" value="${esc(ME_NAME || '')}" placeholder="不填就显示账号身份" style="width:100%">
       </div>
     </div>
-    <div style="display:flex;gap:.45rem;flex-wrap:wrap">
-      <label class="ghost sm" style="cursor:pointer;display:inline-flex;align-items:center">换头像
-        <input id="pfFile" type="file" accept="image/*" style="display:none">
-      </label>
-      <button class="ghost sm" id="pfClear">恢复默认头像</button>
+    <div style="display:flex;gap:.45rem;flex-wrap:wrap;align-items:center">
+      <button type="button" class="sm" id="pfPick">换头像</button>
+      <button type="button" class="ghost sm" id="pfClear">恢复默认头像</button>
+      <input id="pfFile" type="file" accept="image/*" style="display:none">
     </div>
-    <div class="hint" style="margin-top:.6rem">头像会裁成正方形，只保存在当前账号；昵称留空时显示「超级管理员 / 管理员 / 普通账号」。</div>`;
+    <div class="hint" style="margin-top:.6rem">点头像或「换头像」选图，会裁成正方形，只保存在当前账号；昵称留空时显示「超级管理员 / 管理员 / 普通账号」。</div>`;
   preview(avatar);
+  const pickFile = () => { const f = $('#pfFile'); if (f) { f.value = ''; f.click(); } };
+  $('#pfPick').onclick = pickFile;
+  $('#pfPreview').onclick = pickFile;
+  $('#pfPreview').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickFile(); } };
   $('#pfFile').onchange = async (e) => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
-    try { avatar = await avatarFromFile(f); avatarChanged = true; preview(avatar); }
-    catch (err) { toast(err.message || '头像处理失败'); }
+    try {
+      avatar = await avatarFromFile(f);
+      avatarChanged = true;
+      preview(avatar);
+      $('#pfPick').textContent = '换一张';
+    } catch (err) { toast(err.message || '头像处理失败'); }
   };
-  $('#pfClear').onclick = () => { avatar = ''; avatarChanged = true; preview(''); };
+  $('#pfClear').onclick = () => { avatar = ''; avatarChanged = true; preview(''); $('#pfPick').textContent = '换头像'; };
   const close = () => {
     $('#modal').classList.remove('on');
     $('#mYes').onclick = null; $('#mNo').onclick = null;
@@ -1337,7 +1342,8 @@ function loadSrcMeta(pc) {
       paintSourceInfo(r.src);
       const tracks = Array.isArray(r.src.audioTracks) ? r.src.audioTracks : [];
       const sel = tracks.findIndex((t) => t && t.selected);
-      if (sel > 0) pAudioPick = sel;
+      // 115 默认选中的若是 7.1（webSafe=false），别把 paintSourceInfo 刚挑好的安全音轨覆盖回去。
+      if (sel > 0 && !pAudioUserPicked && tracks[sel] && tracks[sel].webSafe !== false) pAudioPick = sel;
       setAudioMenu();
     } else {
       pSrcPc = '';
@@ -1669,6 +1675,7 @@ function tipFrame(has) {
   if (tip) tip.classList.toggle('noframe', has !== true);
 }
 let pHideT = null, pDrag = false, pPosAt = 0, pRecAt = 0, pCurItem = null, pSwitchAt = 0;
+let pPlayOrigin = null;   // 从详情进播放器时记下下面那层详情，返回/刷新恢复都用它
 let pIntroData = null, pIntroKey = '', pIntroPollT = null, pOutroDonePc = '', pSkipDonePc = '', pIntroDuration = 0;
 let pIntroCal = Object.create(null);
 // 自动片头/片尾 v3：只在多集互相对上、置信度足够高时才自动跳；
@@ -1708,14 +1715,9 @@ function closePlayer() {
   $('#pWrap').classList.remove('fsfill');
   $('#pWrap').classList.remove('fsrot-wrap');
   document.documentElement.classList.remove('fsrot');
-  // 如果是从详情点播放、黑底还没盖满就马上退出了播放器，
-  // 别让详情在 460ms 后自己消失，否则会闪一下详情。
-  if (dPlayPending) {
-    dPlayPending = false;
-    clearTimeout(dPlayHideT);
-    const d = $('#detail');
-    if (d && d.classList.contains('on')) hideDetailNow(true);
-  }
+  // 从详情进播放器时详情只是留在下面，播放器关掉后还要接着用
+  const dBehind = $('#detail');
+  if (dBehind) dBehind.inert = false;
   cancelPosterExpand();
   try { localStorage.setItem('wb-play-vol', String(v.volume)); } catch (e) { /* 忽略 */ }
   hubPop('player');
@@ -1737,6 +1739,8 @@ function hubPush(tag, data) {
   if (!tag || hubLayers.includes(tag)) return;
   hubLayers.push(tag);
   if (BOOT_RESTORING) return;            // 刷新恢复时不新增历史：原来那条还在
+  // 刷新恢复选集时，顶上本来就有一条 eps 历史，别再多压一条
+  if (window.__hubNoPushOnce === tag) { delete window.__hubNoPushOnce; return; }
   try { history.pushState({ hub: tag, n: hubLayers.length, data: data || null }, ''); } catch (e) { /* 忽略 */ }
 }
 function hubPop(tag) {
@@ -1746,15 +1750,6 @@ function hubPop(tag) {
   hubLayers.splice(i, 1);
   hubGuard++;
   try { history.back(); } catch (e) { hubGuard--; }
-}
-// 从详情直接进播放器：把同一条历史记录从 detail 换成 player，
-// 不先 history.back 再 push，避免返回键把播放器状态提前退掉。
-function hubReplace(fromTag, toTag, data) {
-  if (!toTag) return;
-  const i = hubLayers.lastIndexOf(fromTag);
-  if (i >= 0) hubLayers[i] = toTag;
-  else if (!hubLayers.includes(toTag)) hubLayers.push(toTag);
-  try { history.replaceState({ hub: toTag, n: hubLayers.length, data: data || null }, ''); } catch (e) { /* 忽略 */ }
 }
 function hubCloseTop(tag) {
   hubBusy = true;
@@ -2589,6 +2584,10 @@ function subKeyOf(s) {
 // 用户是不是还想要字幕：手动点过「关闭字幕」就变 false，之后按集自动挂也不再弹出来
 // 但只管当前这部；换别的片/别的剧，重新默认「要字幕」，免得关过一次以后全站都没字幕
 let pSubWant = true, pSubScope = '', pSubPc = '';
+// 原片是否自带硬字幕（null=还没测过 / true=画面已有字幕，默认不叠加外挂 / false=需要外挂）
+let pSubHardsub = null;
+let pSubHsChecking = false;
+const SUB_HS_TOASTED = new Set();
 // 同目录没字幕时的兜底：在 115 里按片名搜一份现成的（不复制文件，直接挂上）
 let pSubFind = { busy: false, items: [], err: '', title: '' };
 // 在线找中文字幕的进度（服务端后台跑：下 zip → 改同名 → 传回 115 同目录）
@@ -2719,6 +2718,8 @@ function resetSubs() {
   pSubList = []; pSubCues = []; pSubName = ''; pSubOn = false; pSubLast = '\u0000';
   pSubKey = '';
   pSubLoading = false;
+  pSubHardsub = null;
+  pSubHsChecking = false;
   pSubFind = { busy: false, items: [], err: '', title: '' };
   pSubAuto = { state: 'idle', msg: '', name: '' };
   pSubAsr = { state: 'idle', msg: '', done: 0, total: 0 };
@@ -2807,18 +2808,54 @@ async function loadSubList(pc) {  if (!pc) return;
   pSubPc = reqPc;
   const seq = ++pSubSeq;
   pSubLoading = true;
+  pSubHsChecking = false;
+  pSubHardsub = null;
   pSubList = [];          // 先清旧集字幕，避免切集瞬间还能点到上一集的字幕
   buildSubMenu();
   let got = null;
+  let hs = null;
   try {
     const r = await api('GET', '/api/subtitle/list?pc=' + encodeURIComponent(reqPc), null, { quiet: true });
     got = (r && r.list) || [];
+    if (r && typeof r.hardsub === 'boolean') hs = r.hardsub;
   } catch (e) { got = []; }
   // 请求回来时已经切到别的集：这一批字幕作废，不能盖到新集上
   if (seq !== pSubSeq || String(pCurPc) !== reqPc) return;
   pSubList = got;
+  pSubHardsub = hs;
+  // 还没测过原片是否自带硬字幕：先别自动叠加外挂字幕，等判定结果再决定
+  if (hs === null) {
+    pSubLoading = true;
+    pSubHsChecking = true;
+    buildSubMenu();
+    let res = null;
+    try {
+      res = await api('GET', '/api/subtitle/hardsub?pc=' + encodeURIComponent(reqPc), null, { timeoutMs: 15000, quiet: true });
+    } catch (e) { res = null; }
+    if (seq !== pSubSeq || String(pCurPc) !== reqPc) return;
+    pSubHsChecking = false;
+    pSubLoading = false;
+    if (res && typeof res.hardsub === 'boolean') pSubHardsub = res.hardsub;
+    buildSubMenu();
+    autoAttachSubs(reqPc);
+    return;
+  }
   pSubLoading = false;
   buildSubMenu();
+  autoAttachSubs(reqPc);
+}
+
+// 清单/硬字幕判定完成后：有原片字幕就不自动挂外挂；没有就按原逻辑自动挂或去在线找
+function autoAttachSubs(reqPc) {
+  if (String(pCurPc || '') !== String(reqPc)) return;
+  if (pSubHardsub === true) {
+    stopSubWatch();
+    if (pSubWant !== false && !SUB_HS_TOASTED.has(reqPc)) {
+      SUB_HS_TOASTED.add(reqPc);
+      toast('原片自带字幕，已自动关闭外挂字幕，避免双字幕');
+    }
+    return;
+  }
   // 按集自动挂：只要是按集匹配上的（auto），进播放器就自己挂好，不用用户去面板里挑。
   // 用户手动关过字幕（pSubWant=false）就尊重他，别下一集又自己弹出来。
   if (!pSubOn && pSubWant !== false) {
@@ -2879,9 +2916,12 @@ function startSubWatch(pc) {
   const deadline = Date.now() + 3 * 3600 * 1000;
   subWatchTimer = setInterval(async () => {
     if (String(pCurPc || '') !== subWatchPc || Date.now() > deadline) { stopSubWatch(); return; }
+    if (pSubHardsub === true) { stopSubWatch(); return; } // 原片已有字幕，不再自动挂外挂
     try {
       const r = await api('GET', '/api/subtitle/list?pc=' + encodeURIComponent(subWatchPc), null, { noRetry: true, timeoutMs: 10000, quiet: true });
       const list = (r && r.list) || [];
+      if (r && typeof r.hardsub === 'boolean') pSubHardsub = r.hardsub;
+      if (pSubHardsub === true) { stopSubWatch(); buildSubMenu(); return; }
       const hit = list.find((x) => x && x.auto);
       if (!hit) return;
       pSubList = list;
@@ -2900,7 +2940,7 @@ function startSubWatch(pc) {
 const SUB_AUTO_ASKED = new Set();
 async function probeSubOnline(pc) {
   const k = String(pc || '');
-  if (!k || SUB_AUTO_ASKED.has(k) || pSubWant === false) return;
+  if (!k || SUB_AUTO_ASKED.has(k) || pSubWant === false || pSubHardsub === true) return;
   SUB_AUTO_ASKED.add(k);
   // 已经有在线查找在跑：同一集就等它，别的集就让识别队列先排上
   if (pSubAuto.state === 'running') {
@@ -3041,8 +3081,11 @@ function buildSubMenu() {
   let html = '<div class="pmtop"><div class="pmh">字幕' + (allCount ? `<span class="pmcount">${allCount} 条</span>` : '') + '</div>'
     + '<button class="pmx" data-s="close" aria-label="关闭">×</button></div>';
   html += `<div class="pmitem ${pSubOn ? '' : 'on'}" data-s="off"><span class="pmico">关</span><span class="pmmain"><b>关闭字幕</b><em>不显示任何字幕</em></span><i class="pmcheck">${pSubOn ? '' : '✓'}</i></div>`;
-  if (pSubLoading) html += '<div class="pmnote">正在找这部片的字幕…</div>';
+  if (pSubLoading) html += `<div class="pmnote">${pSubHsChecking ? '正在确认原片是否自带字幕，先不自动叠加外挂字幕…' : '正在找这部片的字幕…'}</div>`;
   else {
+    if (pSubHardsub === true) {
+      html += '<div class="pmnote">原片自带字幕，已默认不叠加外挂字幕；需要额外字幕可点下面手动打开。</div>';
+    }
     // 只放能直接点、能出字的外挂字幕；内封 PGS/文本不展示。
     if (pSubList.length) {
       html += '<div class="pmgroup">外挂字幕</div>';
@@ -3057,7 +3100,10 @@ function buildSubMenu() {
     if (!pSubList.length) {
       let emptyTitle = '这一集还没有外挂字幕';
       let emptyDesc = '后台会自动整理，补好的字幕会直接挂上，不用进来点。';
-      if (asrRunning) {
+      if (pSubHardsub === true) {
+        emptyTitle = '原片画面已自带字幕';
+        emptyDesc = '默认不叠加外挂字幕，这里不再自动找字幕；需要双语或额外字幕可以用下面的入口手动找。';
+      } else if (asrRunning) {
         emptyTitle = (pSubAsr.sameEp === false) ? '这部剧正在补别的集' : '本集字幕正在生成';
         emptyDesc = (pSubAsr.msg ? ('正在做 ' + pSubAsr.msg + '；') : '')
           + (pSubAsr.total ? ('本剧已完成 ' + pSubAsr.done + '/' + pSubAsr.total + ' 集；') : '')
@@ -3416,9 +3462,11 @@ function setAudioMenu() {
   const list = (h && h.audioTracks) || [];
   const fileMode = pMode === 'file';
   const srcTracks0 = pSrcMeta && Array.isArray(pSrcMeta.audioTracks) ? pSrcMeta.audioTracks : [];
-  // 只有一条音轨时切不了，露个按钮就是空按钮：直接不显示入口，「更多」里那行也跟着藏。
+  // 单音轨也露按钮：别让用户以为「播放器把音轨搞丢了」。
+  // 点开能直接看到片源只有哪一条音轨、为什么没有中文配音。
+  const canShow = srcTracks0.length > 0 || list.length > 0;
   const canSwitch = (pMode === 'proxy' && srcTracks0.length > 1) || list.length > 1;
-  wrap.style.display = canSwitch ? '' : 'none';
+  wrap.style.display = canShow ? '' : 'none';
   wrap.dataset.can = canSwitch ? '1' : '0';
   if (!canSwitch) $('#pAudioMenu').classList.remove('on');
   const closeBtn = '<button class="pmx" data-a="close" aria-label="关闭">×</button>';
@@ -3427,12 +3475,27 @@ function setAudioMenu() {
   const shown = labels.map((x, i) => (labels.indexOf(x) !== labels.lastIndexOf(x) ? x + ' · 音轨' + (i + 1) : x));
   const head = '<div class="pmtop"><div class="pmh">音轨' + (list.length ? `<span class="pmcount">${list.length} 条</span>` : '') + '</div>' + closeBtn + '</div>';
   const srcTracks = pSrcMeta && Array.isArray(pSrcMeta.audioTracks) ? pSrcMeta.audioTracks : [];
+  const titleOf = (t, i) => audioLabel({ name: String((t && t.title) || ('音轨 ' + (i + 1))), lang: '' }, i);
+
+  // 115 的 multitrack_list 只有 1 条时，把那条的名字和「为什么不能切」写清楚。
+  if (pMode === 'proxy' && srcTracks.length === 1 && list.length < 2) {
+    const t = srcTracks[0];
+    const one = titleOf(t, 0);
+    $('#pAudio').textContent = audioBtnText(one);
+    $('#pAudioMenu').innerHTML = head
+      + '<div class="pmgroup">片源音轨（1 条）</div>'
+      + `<div class="pmitem on"><span class="pmico">音</span><span class="pmmain"><b>${esc(one)}</b><em>当前只有这一条声音</em></span><i class="pmcheck">✓</i></div>`
+      + `<div class="pmnote">${t && t.muxed
+        ? '115 的单音轨转码把声音混在画面里，没有第二条音轨可切。'
+        : '片源只有这 1 条音轨，没有中文配音或第二条音轨可切；要听中文需换带国语音轨的片源。'}</div>`;
+    $('#pAudioMenu').querySelector('[data-a="close"]').onclick = (e) => { e.stopPropagation(); $('#pAudioMenu').classList.remove('on'); };
+    return;
+  }
 
   // 115 的 multitrack_list 里有多条音轨时，走 115 自己的 audio_track 切换：
   // 不是 hls.js 的 audioTracks（115 默认只暴露一条 AAC），而是重新取一张指定音轨的转码列表。
   if (pMode === 'proxy' && srcTracks.length > 1) {
     const cur = Math.max(0, Math.min(srcTracks.length - 1, pAudioPick));
-    const titleOf = (t, i) => audioLabel({ name: String((t && t.title) || ('音轨 ' + (i + 1))), lang: '' }, i);
     const srcHead = '<div class="pmtop"><div class="pmh">音轨<span class="pmcount">' + srcTracks.length + ' 条</span></div>' + closeBtn + '</div>';
     $('#pAudio').textContent = audioBtnText(titleOf(srcTracks[cur], cur));
     $('#pAudioMenu').innerHTML = srcHead
@@ -3806,8 +3869,11 @@ function playPc(pc, title) {
 // 当前正在播的是哪一部：刷新恢复播放器、以及「选集」压历史时都要用
 function curPlayData() {
   try {
-    if (pCurItem && pCurItem.id) return { kind: 'item', id: String(pCurItem.id), dir: String(pCurItem.dir || ''), title: String(pCurItem.name || ($('#pTitle') ? $('#pTitle').textContent : '') || '') };
-    if (pCurPc) return { kind: 'pc', pc: String(pCurPc), title: String(($('#pTitle') ? $('#pTitle').textContent : '') || '') };
+    let out = null;
+    if (pCurItem && pCurItem.id) out = { kind: 'item', id: String(pCurItem.id), dir: String(pCurItem.dir || ''), title: String(pCurItem.name || ($('#pTitle') ? $('#pTitle').textContent : '') || '') };
+    else if (pCurPc) out = { kind: 'pc', pc: String(pCurPc), title: String(($('#pTitle') ? $('#pTitle').textContent : '') || '') };
+    if (out && pPlayOrigin) { out.fromDetail = true; out.detail = pPlayOrigin; }
+    return out;
   } catch (e) { /* 忽略 */ }
   return null;
 }
@@ -3853,6 +3919,16 @@ async function playItem(id, dir, title, opt) {
     }
   } catch (e) { /* 忽略 */ }
   window.__pEdgeFallback = false;   // 每点一部新片，重新给边缘线路一次机会
+  // 从详情点播放/选集时，详情继续留在播放器下面，返回才能回到原来那层；
+  // 直接点卡片播放则没有详情层，返回直接回列表页。
+  const detailEl = $('#detail');
+  const fromDetail = !!((opt && opt.fromDetail) || (detailEl && detailEl.classList.contains('on') && dCur));
+  if (fromDetail && dCur) {
+    pPlayOrigin = { id: String(dCur.id), dir: String(dCur.dir || ''), name: String(dCur.name || '') };
+    if (detailEl) detailEl.inert = true;
+  } else {
+    pPlayOrigin = null;
+  }
   pCurItem = { id, dir, name: title || '' };
   $('#pTitle').textContent = cleanDisplayTitle(title) || '播放';
   $('#pMsg').textContent = '正在连接 115…'; $('#pMsg').classList.remove('hide', 'err');
@@ -3875,8 +3951,8 @@ async function playItem(id, dir, title, opt) {
     }
   } catch (e) { /* 隐私模式读不到就按 1× */ }
   const playHub = { kind: 'item', id: String(id), dir: String(dir || ''), title: String(title || '') };
-  if (opt && opt.fromDetail) hubReplace('detail', 'player', playHub);
-  else hubPush('player', playHub);
+  if (pPlayOrigin) { playHub.fromDetail = true; playHub.detail = pPlayOrigin; }
+  hubPush('player', playHub);
   if (window.pWake) window.pWake();
   // 国产手机浏览器（荣耀/华为/小米自带）常把 <video> 抢过去用系统播放器，选集/字幕/跳片头都会失效。
   // 这里给一次提示，教用户在浏览器设置里关掉「视频播放助手」，或换 Chrome。
@@ -5815,6 +5891,14 @@ function openSet() {
   hubPush('set');
 }
 function closeSet() { drawerEl.classList.remove('on'); maskEl.classList.remove('on'); hubPop('set'); }
+// 关设置但要把当前这条历史换成目标页时用：不 back，直接摘掉 set 标记，
+// 由随后的 switchView(..., {noPush:true}) 复用这一条，避免 history.back 和 push 抢跑。
+function closeSetSilent() {
+  drawerEl.classList.remove('on'); maskEl.classList.remove('on');
+  const i = hubLayers.lastIndexOf('set');
+  if (i >= 0) hubLayers.splice(i, 1);
+  try { if (history.state && history.state.hub === 'set') history.replaceState(null, '', location.href); } catch (e) { /* 忽略 */ }
+}
 $('#setBtn').onclick = openSet;
 $('#setClose').onclick = closeSet;
 maskEl.onclick = closeSet;
@@ -6555,7 +6639,12 @@ $('#accOff').onclick = async () => {
 };
 $('#setJump').onclick = (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.v) { closeSet(); switchView(b.dataset.v); return; }
+  if (b.dataset.v) {
+    if (b.dataset.v === document.body.dataset.v) { closeSet(); return; }
+    closeSetSilent();
+    switchView(b.dataset.v, false, { noPush: true });
+    return;
+  }
   const el = document.getElementById(b.dataset.go);
   if (!el) { toast('这一项已经移到别处了'); return; }
   const flash = () => {
@@ -6572,10 +6661,14 @@ $('#setJump').onclick = (e) => {
     setTimeout(flash, 120);
     return;
   }
-  closeSet();
-  // 目标卡片可能在别的分区，先切过去再滚
+  // 目标卡片可能在别的分区，先切过去再滚（复用当前这条历史，避免 closeSet 的 back 把新页拽回去）
   const v = (el.closest('[data-view]') || {}).dataset;
-  if (v && v.view) switchView(v.view, false);
+  if (v && v.view && v.view !== document.body.dataset.v) {
+    closeSetSilent();
+    switchView(v.view, false, { noPush: true });
+  } else {
+    closeSet();
+  }
   setTimeout(flash, 180);
 };
 document.addEventListener('keydown', (e) => {
@@ -6736,10 +6829,12 @@ function notifClose(silent) {
   if (p) p.classList.remove('on');
   const m = $('#notifMask');
   if (m) m.classList.remove('on');
-  if (silent) {
-    // 只关掉面板，不动浏览器历史（点消息后马上切页时用）
+  if (silent === true) {
+    // 只关掉面板，不动浏览器历史（点消息后马上切页时用）；
+    // 但要把当前这条历史里的 notif 标记清掉，否则返回/刷新会以为面板还开着。
     const i = hubLayers.lastIndexOf('notif');
     if (i >= 0) hubLayers.splice(i, 1);
+    try { if (history.state && history.state.hub === 'notif') history.replaceState(null, '', location.href); } catch (e) { /* 忽略 */ }
     return;
   }
   hubPop('notif');
@@ -6759,8 +6854,10 @@ $('#notifBtn').onclick = (e) => {
   const on = p.classList.toggle('on');
   if (m) m.classList.toggle('on', on);
   if (on) { loadNotifications(); hubPush('notif'); }
+  else hubPop('notif');
 };
-if ($('#notifMask')) $('#notifMask').onclick = notifClose;
+// 绑定事件会把 event 传进来，必须用箭头函数，别让 notifClose 把事件对象当成 silent
+if ($('#notifMask')) $('#notifMask').onclick = () => notifClose();
 $('#notifAll').onclick = async () => {
   try { const up = await updNotify(); if (up && up.latest) localStorage.setItem('wb-upd-seen', up.latest); } catch (e) { /* 忽略 */ }
   await api('POST', '/api/notifications/read', {});
@@ -8085,13 +8182,13 @@ function setFindTab(tab, opts) {
   });
 })();
 
-/* ---------------- AI 找片：原生面板，不跳预览页 ---------------- */
-function aiNote(msg, bad) {
-  const el = $('#aiNote');
-  if (!el) return;
-  el.style.display = msg ? 'block' : 'none';
-  el.textContent = msg || '';
-  el.style.color = bad ? 'var(--danger)' : '';
+/* ---------------- AI 找片：说一句话自动找，过程实时可见 ---------------- */
+let AI_SEQ = 0, AI_ABORT = null, AI_TIMEOUT = null, AI_CUR = null;
+function aiSetStatus(msg) {
+  const el = $('#aiStatus');
+  if (el) el.textContent = msg || '';
+  const st = $('#aiStop');
+  if (st) st.hidden = !msg;
 }
 function aiPoster(name) {
   const p = POSTERS[name];
@@ -8119,74 +8216,401 @@ function aiItemRow(x) {
       ${meta ? `<div class="ai-meta">${esc(meta)}</div>` : ''}
       ${reason ? `<div class="ai-reason">${esc(reason)}</div>` : ''}
     </div>
+    <span class="ai-row-go" aria-hidden="true">›</span>
   </div>`;
 }
 function aiWebRow(x) {
   const title = String(x.title || '网上资源');
   const meta = [x.quality, x.sizeText, x.source].filter(Boolean).join(' · ');
-  const link = x.magnet ? `<a class="ai-open" href="${esc(x.magnet)}" target="_blank" rel="noopener">打开磁力</a>` : '';
+  const magnet = String(x.magnet || '');
+  const siteId = String(x.siteId || '');
+  let act = '';
+  if (magnet) act = `<a class="ai-open" href="${esc(magnet)}" target="_blank" rel="noopener">打开磁力</a>`;
+  else if (siteId) act = `<button type="button" class="ai-open ai-mag" data-ai-mag="${esc(siteId)}" data-mag-title="${esc(title)}">取磁力</button>`;
+  else act = '<span class="ai-open off">暂无磁力</span>';
+  const hint = magnet ? '网上找到的资源，点右边打开磁力自己挑版本' : (siteId ? '网上找到的资源，点右边按钮现取磁力' : '网上找到的资源，这条暂时没拿到磁力');
   return `<div class="ai-row ai-web-row">
     <div class="ai-main">
       <div class="ai-name">${esc(title)}</div>
       ${meta ? `<div class="ai-meta">${esc(meta)}</div>` : ''}
-      <div class="ai-reason">网上找的，点开磁力自己挑版本</div>
+      <div class="ai-reason">${hint}</div>
     </div>
-    ${link}
+    ${act}
   </div>`;
 }
-function bindAiRows() {
-  document.querySelectorAll('#aiList .ai-row[data-id]').forEach((el) => {
+async function aiResolveMagnet(btn) {
+  const siteId = String(btn.dataset.aiMag || '').trim();
+  if (!siteId || btn.disabled) return;
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '正在取磁力…';
+  try {
+    const r = await api('POST', '/api/v3/ai-find/magnet', { siteId, title: btn.dataset.magTitle || '' }, { timeoutMs: 20000, noRetry: true, quiet: true });
+    if (!r || !r.ok || !r.magnet) throw new Error((r && r.msg) || '这条资源暂时取不到磁力，稍等几秒再点一次');
+    const a = document.createElement('a');
+    a.className = 'ai-open';
+    a.href = r.magnet;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = '打开磁力';
+    btn.replaceWith(a);
+    const row = a.closest('.ai-web-row');
+    const tip = row && row.querySelector('.ai-reason');
+    if (tip) tip.textContent = '磁力已取到，点右边「打开磁力」就能下载';
+    try { navigator.clipboard && navigator.clipboard.writeText && navigator.clipboard.writeText(r.magnet); } catch (e) { /* 复制失败不影响打开 */ }
+    toast('磁力已取到，点「打开磁力」就能下载');
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = old;
+    toast((e && e.message) || '这条资源暂时取不到磁力，稍等几秒再点一次');
+  }
+}
+function aiPickRow(w) {
+  const title = String(w.title || '');
+  const meta = [w.year ? w.year + ' 年' : '', w.rating ? '豆瓣 ' + w.rating : '', w.type === 'tv' ? '电视剧' : (w.type === 'movie' ? '电影' : '')].filter(Boolean).join(' · ');
+  return `<button type="button" class="ai-pick" data-ai-ask="${esc('我想看《' + title + '》')}">
+    <span class="ai-pick-main"><b>${esc(title)}</b>${meta ? `<em>${esc(meta)}</em>` : ''}</span>
+    <span class="ai-pick-go">去找这部 ›</span>
+  </button>`;
+}
+function aiActionHtml(a) {
+  if (!a || typeof a !== 'object') return '';
+  if (a.type === 'want') {
+    const title = String(a.title || '');
+    return `<button type="button" class="ai-act" data-ai-want="${esc(title)}">＋ ${esc(a.label || '加入想看')}</button>`;
+  }
+  if (a.type === 'ask') {
+    const q = String(a.q || '');
+    return `<button type="button" class="ai-act ghost" data-ai-ask="${esc(q)}">↪ ${esc(a.label || q)}</button>`;
+  }
+  return '';
+}
+function aiMissHtml(m) {
+  const title = String(m.title || '');
+  const ch = title.trim().slice(0, 1) || '影';
+  const meta = [
+    m.year ? m.year + ' 年' : '',
+    m.episode ? m.episode + ' 集' : '',
+    m.kind || '',
+    (m.genres || []).filter((g) => g && g !== m.kind).slice(0, 2).join(' / '),
+  ].filter(Boolean).join(' · ');
+  const poster = m.poster
+    ? `<img src="/api/poster?u=${encodeURIComponent(m.poster)}" data-ph="${esc(ch)}" loading="lazy" alt="">`
+    : `<div class="rph">${esc(ch)}</div>`;
+  return `<div class="ai-sec"><div class="ai-sec-h">片子资料 <span>豆瓣查到的</span></div>
+    <div class="ai-miss">
+      <div class="ai-miss-poster">${poster}</div>
+      <div class="ai-miss-main">
+        <b>${esc(title)}</b>
+        ${meta ? `<span>${esc(meta)}</span>` : ''}
+        <p>库里和资源站暂时都没有可直接播放的片源，点下面「加入想看」，每日推荐会继续帮你盯着找。</p>
+      </div>
+    </div>
+  </div>`;
+}
+function aiUpsertStep(turnEl, step) {
+  const bot = turnEl && turnEl.querySelector('.ai-bot');
+  if (!bot || !step || !step.key) return;
+  let ul = bot.querySelector('.ai-steps');
+  if (!ul) {
+    ul = document.createElement('ul');
+    ul.className = 'ai-steps';
+    bot.insertBefore(ul, bot.firstChild);
+  }
+  let li = ul.querySelector('.ai-step[data-sk="' + String(step.key).replace(/"/g, '') + '"]');
+  if (!li) {
+    li = document.createElement('li');
+    li.dataset.sk = String(step.key);
+    li.innerHTML = '<span class="ai-step-ic" aria-hidden="true"></span><span class="ai-step-body"><b></b><em></em></span>';
+    ul.appendChild(li);
+  }
+  const st = ['active', 'done', 'skip', 'fail'].includes(step.state) ? step.state : 'active';
+  li.className = 'ai-step ' + st;
+  const b = li.querySelector('b'), em = li.querySelector('em');
+  if (b) b.textContent = step.label || '';
+  if (em) { em.textContent = step.detail || ''; em.style.display = step.detail ? '' : 'none'; }
+  const stTxt = st === 'done' ? '完成' : st === 'skip' ? '跳过' : st === 'fail' ? '没查到' : '进行中';
+  li.setAttribute('aria-label', (step.label || '') + ' ' + stTxt + (step.detail ? '：' + step.detail : ''));
+}
+function aiNearBottom(th) {
+  if (!th) return true;
+  return th.scrollHeight - th.scrollTop - th.clientHeight < 150;
+}
+function aiScrollThread(force) {
+  const th = $('#aiThread');
+  if (!th) return;
+  if (force || aiNearBottom(th)) th.scrollTop = th.scrollHeight;
+}
+function aiBindTurn(turnEl) {
+  turnEl.querySelectorAll('.ai-row[data-id]').forEach((el) => {
     if (!el.dataset.id) return;
     const open = () => openDetail(el.dataset.id, el.dataset.d || '', el.dataset.n || '');
     el.onclick = open;
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
   });
+  turnEl.querySelectorAll('[data-ai-ask]').forEach((b) => { b.onclick = () => aiAsk(b.dataset.aiAsk || ''); });
+  turnEl.querySelectorAll('[data-ai-want]').forEach((b) => { b.onclick = () => aiAddWant(b); });
+  turnEl.querySelectorAll('[data-ai-mag]').forEach((b) => { b.onclick = () => aiResolveMagnet(b); });
+  turnEl.querySelectorAll('.ai-miss-poster img').forEach((img) => {
+    img.onerror = () => {
+      const box = img.parentNode;
+      if (box) box.innerHTML = '<div class="rph">' + esc(img.dataset.ph || '影') + '</div>';
+    };
+  });
 }
-async function aiRun(web) {
-  const q = String(($('#aiQ') && $('#aiQ').value) || '').trim();
-  if (!q) { aiNote('先说你今天想看什么，比如“适合全家看的科幻片”', true); if ($('#aiQ')) $('#aiQ').focus(); return; }
-  const go = $('#aiGo'), webBtn = $('#aiWeb');
-  if (go) go.disabled = true;
-  if (webBtn) webBtn.disabled = true;
-  aiNote('正在理解你的说法…');
-  if ($('#aiList')) $('#aiList').innerHTML = '<div class="empty">正在理解你的说法…</div>';
+async function aiAddWant(btn) {
+  const title = String(btn.dataset.aiWant || '').trim();
+  if (!title) return;
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '正在加入…';
   try {
-    const d = await api('POST', '/api/v3/ai-find', { q, web: !!web }, { timeoutMs: 30000, noRetry: true });
-    if (!d || d.ok === false) throw new Error((d && d.msg) || 'AI 找片暂时不可用');
-    const tags = [];
-    const it = d.intent || {};
-    if (it.types && it.types.length) tags.push('类型：' + it.types.join('、'));
-    if (it.regions && it.regions.length) tags.push('地区：' + it.regions.join('、'));
-    if (it.moods && it.moods.length) tags.push('感觉：' + it.moods.join('、'));
-    if (it.ratingMin) tags.push(it.ratingMin + ' 分以上');
-    if (it.yearMin) tags.push(it.yearMin + ' 年以后');
-    const localN = (d.items || []).length, webN = (d.web || []).length;
-    let note = d.msg || '';
-    if (web && !webN && !localN) note = d.webTimeout ? '网上片源站这轮响应超时了，稍等几秒再试一次' : '这轮网上没搜到可用资源，稍等几秒再试一次';
-    else if (web && !webN && localN) note = `本地找到 ${localN} 部；${d.webTimeout ? '网上片源站超时了' : '这轮网上没搜到额外资源'}`;
-    aiNote(note + (tags.length ? '（我理解成：' + tags.join(' · ') + '）' : ''));
-    const rows = [];
-    (d.items || []).forEach((x) => rows.push(aiItemRow(x)));
-    (d.web || []).forEach((x) => rows.push(aiWebRow(x)));
-    const emptyTxt = web
-      ? '这轮网上没搜到可用资源，可能是片源站响应慢，稍等几秒再点一次「连同网上」。'
-      : '库里没有特别贴的。点「连同网上」再找一次，或者换个说法。';
-    if ($('#aiList')) $('#aiList').innerHTML = rows.length ? rows.join('') : `<div class="empty">${esc(emptyTxt)}</div>`;
-    bindAiRows();
+    const r = await api('POST', '/api/requests', { title }, { timeoutMs: 12000, noRetry: true });
+    if (!r || !r.ok) throw new Error((r && r.msg) || '加入想看失败');
+    btn.textContent = '已加入想看 ✓';
+    btn.classList.add('ghost');
+    toast(r.msg || '已加入每日推荐，系统会自己找片下载');
   } catch (e) {
-    aiNote(e.message || 'AI 找片暂时不可用', true);
-    if ($('#aiList')) $('#aiList').innerHTML = `<div class="empty">${esc(e.message || 'AI 找片暂时不可用')}</div>`;
-  } finally {
-    if (go) go.disabled = false;
-    if (webBtn) webBtn.disabled = false;
+    btn.disabled = false;
+    btn.textContent = old;
+    toast((e && e.message) || '加入想看失败');
   }
 }
-if ($('#aiGo')) $('#aiGo').onclick = () => aiRun(false);
-if ($('#aiWeb')) $('#aiWeb').onclick = () => aiRun(true);
-if ($('#aiQ')) $('#aiQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') aiRun(false); });
-document.querySelectorAll('#aiExamples .chip').forEach((b) => {
-  b.onclick = () => { if ($('#aiQ')) { $('#aiQ').value = b.dataset.aiQ || ''; $('#aiQ').focus(); } aiRun(false); };
-});
+function aiPaintResult(turnEl, d) {
+  const bot = turnEl.querySelector('.ai-bot');
+  const host = turnEl.querySelector('.ai-result');
+  if (!bot || !host) return;
+  if (Array.isArray(d.steps) && d.steps.length) d.steps.forEach((s) => aiUpsertStep(turnEl, s));
+  const busy = bot.querySelector('.ai-working');
+  if (busy) busy.remove();
+  const parts = [];
+  const a = d.answer || {};
+  if (d.ok === false) {
+    parts.push(`<div class="ai-err">${esc(d.msg || 'AI 找片暂时不可用')}</div>`);
+  } else {
+    if (a.title || a.text) {
+      parts.push(`<div class="ai-answer">${a.title ? `<div class="ai-atitle">${esc(a.title)}</div>` : ''}${a.text ? `<div class="ai-atext">${esc(a.text)}</div>` : ''}</div>`);
+    }
+    const items = Array.isArray(d.items) ? d.items : [];
+    if (items.length) {
+      parts.push(`<div class="ai-sec"><div class="ai-sec-h">你库里找到 ${items.length} 部 <span>点一下看详情</span></div><div class="ai-list">${items.map(aiItemRow).join('')}</div></div>`);
+    }
+    const picks = Array.isArray(d.shortlist) ? d.shortlist : [];
+    if (picks.length) {
+      const ptype = (d.intent && d.intent.form === 'movie') ? '电影' : ((d.intent && d.intent.form === 'tv') ? '电视剧' : '作品');
+      const who = (d.person && d.person.name) ? d.person.name : '';
+      parts.push(`<div class="ai-sec"><div class="ai-sec-h">${esc(who)}口碑靠前的${ptype} <span>点一部直接去找</span></div><div class="ai-picks">${picks.map(aiPickRow).join('')}</div></div>`);
+    }
+    const web = Array.isArray(d.web) ? d.web : [];
+    if (web.length) {
+      const wt = d.webTitle ? '《' + d.webTitle + '》' : '';
+      parts.push(`<div class="ai-sec"><div class="ai-sec-h">网上找到 ${web.length} 条资源 <span>${esc(wt)}点右边拿磁力</span></div><div class="ai-list">${web.map(aiWebRow).join('')}</div></div>`);
+    }
+    if (d.miss) parts.push(aiMissHtml(d.miss));
+    const acts = Array.isArray(d.actions) ? d.actions.map(aiActionHtml).filter(Boolean) : [];
+    if (acts.length) parts.push(`<div class="ai-actions">${acts.join('')}</div>`);
+    if (!items.length && !picks.length && !web.length && !d.miss && !acts.length && !a.title && !a.text) {
+      parts.push('<div class="ai-atext">这轮没找到很贴的结果，换个说法再问一次试试，比如带上片名、演员名或“科幻 / 悬疑”。</div>');
+    }
+  }
+  host.innerHTML = parts.join('');
+  turnEl.classList.remove('is-running');
+  turnEl.dataset.done = '1';
+  aiBindTurn(turnEl);
+}
+function aiPaintError(turnEl, msg, q) {
+  const bot = turnEl.querySelector('.ai-bot');
+  const host = turnEl.querySelector('.ai-result');
+  if (!bot || !host) return;
+  const busy = bot.querySelector('.ai-working');
+  if (busy) busy.remove();
+  host.innerHTML = `<div class="ai-err">${esc(msg || 'AI 找片暂时不可用')}</div>
+    <div class="ai-actions"><button type="button" class="ai-act ghost" data-ai-ask="${esc(q || '')}">↻ 重新问一次</button></div>`;
+  turnEl.classList.remove('is-running');
+  aiBindTurn(turnEl);
+}
+function aiMarkStale(turnEl, note) {
+  if (!turnEl || turnEl.dataset.done === '1') return;
+  turnEl.classList.add('is-stale');
+  turnEl.classList.remove('is-running');
+  turnEl.querySelectorAll('.ai-step.active').forEach((li) => { li.classList.remove('active'); li.classList.add('skip'); });
+  const busy = turnEl.querySelector('.ai-working');
+  if (busy) busy.remove();
+  const bot = turnEl.querySelector('.ai-bot');
+  if (bot && note && !turnEl.querySelector('.ai-stopped')) {
+    const p = document.createElement('div');
+    p.className = 'ai-stopped';
+    p.textContent = note;
+    bot.appendChild(p);
+  }
+}
+function aiStopCurrent(note) {
+  AI_SEQ++;
+  const cur = AI_CUR;
+  if (AI_ABORT) { try { AI_ABORT.abort(); } catch (e) { /* 忽略 */ } AI_ABORT = null; }
+  if (AI_TIMEOUT) { clearTimeout(AI_TIMEOUT); AI_TIMEOUT = null; }
+  AI_CUR = null;
+  if (cur && cur.turn) aiMarkStale(cur.turn, note || '已停止这轮查找。');
+  aiSetStatus('');
+}
+function aiGrow() {
+  const el = $('#aiQ');
+  if (!el) return;
+  el.style.height = 'auto';
+  const h = Math.max(38, Math.min(120, el.scrollHeight || 38));
+  el.style.height = h + 'px';
+}
+async function aiAsk(rawQ) {
+  const q = String(rawQ == null ? (($('#aiQ') && $('#aiQ').value) || '') : (rawQ || '')).trim().slice(0, 120);
+  if (!q) {
+    const inp = $('#aiQ');
+    if (inp) inp.focus();
+    toast('先说说你想看什么，比如“杨幂的电视剧”或“成龙电影”');
+    return;
+  }
+  if (AI_ABORT) aiStopCurrent('你已经换了新问题，这轮先停下。');
+  if (AI_TIMEOUT) { clearTimeout(AI_TIMEOUT); AI_TIMEOUT = null; }
+  const seq = ++AI_SEQ;
+  const ctrl = new AbortController();
+  AI_ABORT = ctrl;
+
+  const thread = $('#aiThread'), hero = $('#aiHero'), inp = $('#aiQ');
+  if (inp) inp.value = '';
+  aiGrow();
+  if (hero) hero.hidden = true;
+  if (thread) thread.classList.add('has-turns');
+
+  const userEl = document.createElement('div');
+  userEl.className = 'ai-turn user';
+  const bubble = document.createElement('div');
+  bubble.className = 'ai-bubble';
+  bubble.textContent = q;
+  userEl.appendChild(bubble);
+  thread.appendChild(userEl);
+
+  const botEl = document.createElement('div');
+  botEl.className = 'ai-turn bot is-running';
+  botEl.innerHTML = '<div class="ai-avatar" aria-hidden="true">✦</div><div class="ai-bot"><div class="ai-result"></div></div>';
+  const botCard = botEl.querySelector('.ai-bot');
+  const resultEl = botEl.querySelector('.ai-result');
+  const working = document.createElement('div');
+  working.className = 'ai-working';
+  working.setAttribute('aria-hidden', 'true');
+  working.innerHTML = '<i></i><i></i><i></i><span>正在开找…</span>';
+  botCard.insertBefore(working, resultEl);
+  thread.appendChild(botEl);
+  const newBtn = $('#aiNew');
+  if (newBtn) newBtn.hidden = false;
+  AI_CUR = { seq, turn: botEl, q };
+  aiSetStatus('正在帮你找…');
+  thread.scrollTop = thread.scrollHeight;
+
+  AI_TIMEOUT = setTimeout(() => {
+    if (seq === AI_SEQ && AI_ABORT === ctrl) {
+      try { ctrl.abort(); } catch (e) { /* 忽略 */ }
+    }
+  }, 55000);
+
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (hubToken()) headers['x-hub-token'] = hubToken();
+    let res = await fetch('/api/v3/ai-find/stream', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ q }), signal: ctrl.signal });
+    if (seq !== AI_SEQ) return;
+    if (res.status === 401) { goLogin(); return; }
+    const ct = String(res.headers.get('content-type') || '');
+    let result = null;
+    if (res.ok && ct.includes('ndjson') && res.body && res.body.getReader) {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder('utf-8');
+      let buf = '', done = false;
+      while (!done) {
+        const rd = await reader.read();
+        done = !!rd.done;
+        buf += dec.decode(rd.value || new Uint8Array(), { stream: !done });
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line) continue;
+          let obj = null;
+          try { obj = JSON.parse(line); } catch (e) { continue; }
+          if (seq !== AI_SEQ) { try { reader.cancel(); } catch (e) { /* 忽略 */ } return; }
+          if (obj.type === 'step' && obj.step) {
+            const near = aiNearBottom(thread);
+            aiUpsertStep(botEl, obj.step);
+            if (near) thread.scrollTop = thread.scrollHeight;
+          } else if (obj.type === 'result' && obj.data) {
+            result = obj.data;
+          } else if (obj.type === 'error') {
+            throw new Error(obj.msg || 'AI 找片暂时不可用');
+          }
+        }
+      }
+      const tail = buf.trim();
+      if (tail && seq === AI_SEQ) {
+        let obj = null;
+        try { obj = JSON.parse(tail); } catch (e) { obj = null; }
+        if (obj) {
+          if (obj.type === 'result' && obj.data) result = obj.data;
+          else if (obj.type === 'step' && obj.step) aiUpsertStep(botEl, obj.step);
+          else if (obj.type === 'error') throw new Error(obj.msg || 'AI 找片暂时不可用');
+        }
+      }
+    }
+    if (!result && seq === AI_SEQ) {
+      // 流式通道不可用（老版本/代理吞流）时，退回普通接口拿同一份结果
+      const d = await api('POST', '/api/v3/ai-find', { q }, { timeoutMs: 50000, noRetry: true, quiet: true });
+      if (!d || d.ok === false) throw new Error((d && d.msg) || 'AI 找片暂时不可用');
+      result = d;
+    }
+    if (seq !== AI_SEQ) return;
+    if (!result) throw new Error('这轮没拿到结果，稍后再试一次');
+    const near = aiNearBottom(thread);
+    aiPaintResult(botEl, result);
+    if (near) thread.scrollTop = thread.scrollHeight;
+  } catch (e) {
+    if (seq !== AI_SEQ) return;
+    const aborted = !!(ctrl.signal && ctrl.signal.aborted);
+    const msg = aborted ? '这轮找片超过 55 秒还没回来，先停下了。可以稍后再试，或把问题说具体一点。' : ((e && e.message) || 'AI 找片暂时不可用');
+    aiPaintError(botEl, msg, q);
+  } finally {
+    if (seq === AI_SEQ) {
+      AI_ABORT = null;
+      AI_CUR = null;
+      if (AI_TIMEOUT) { clearTimeout(AI_TIMEOUT); AI_TIMEOUT = null; }
+      aiSetStatus('');
+    }
+  }
+}
+(function initAiFind() {
+  const form = $('#aiForm'), qEl = $('#aiQ'), stopBtn = $('#aiStop'), newBtn = $('#aiNew');
+  if (!form || !qEl) return;
+  form.addEventListener('submit', (e) => { e.preventDefault(); aiAsk(); });
+  qEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      aiAsk();
+    }
+  });
+  qEl.addEventListener('input', aiGrow);
+  document.querySelectorAll('#aiExamples .ai-sample').forEach((b) => {
+    b.onclick = () => aiAsk(b.dataset.aiQ || b.textContent || '');
+  });
+  if (stopBtn) stopBtn.onclick = () => aiStopCurrent('已停止这轮查找，可以换个说法再问。');
+  if (newBtn) newBtn.onclick = () => {
+    if (AI_ABORT || AI_CUR) aiStopCurrent('已开始新对话。');
+    const thread = $('#aiThread'), hero = $('#aiHero');
+    if (thread) {
+      thread.querySelectorAll('.ai-turn').forEach((el) => el.remove());
+      thread.classList.remove('has-turns');
+      thread.scrollTop = 0;
+    }
+    if (hero) hero.hidden = false;
+    newBtn.hidden = true;
+    if (qEl) qEl.focus();
+  };
+})();
 
 function setDailySub(tab) {
   if (!['list', 'rules'].includes(tab)) tab = 'list';
@@ -8222,6 +8646,135 @@ function ensureViewData(v) {
   if (v === 'find') { loadQueue(); loadDaily(); loadScrapeSettings(); }
   else if (v === 'sub') { setSubTab(SUB_TAB); loadSubs(); }
 }
+// ---------------- 电脑端液态玻璃融合层 ----------------
+// 目标胶囊先亮起，旧胶囊作为拖尾追上去；两块放在同一个 SVG goo 滤镜里，
+// 靠近时边缘先粘连拉桥、合成一整块，再收成目标胶囊。手机端不启用。
+function ensureGooDefs() {
+  if (document.getElementById('vgooFilter')) return;
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+  svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+  svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
+  const defs = document.createElementNS(NS, 'defs');
+  const filter = document.createElementNS(NS, 'filter');
+  filter.setAttribute('id', 'vgooFilter');
+  filter.setAttribute('x', '-24%'); filter.setAttribute('y', '-90%');
+  filter.setAttribute('width', '148%'); filter.setAttribute('height', '280%');
+  filter.setAttribute('color-interpolation-filters', 'sRGB');
+  const blur = document.createElementNS(NS, 'feGaussianBlur');
+  blur.setAttribute('in', 'SourceGraphic'); blur.setAttribute('stdDeviation', '9'); blur.setAttribute('result', 'blur');
+  const goo = document.createElementNS(NS, 'feColorMatrix');
+  goo.setAttribute('in', 'blur'); goo.setAttribute('mode', 'matrix');
+  goo.setAttribute('values', '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10');
+  goo.setAttribute('result', 'goo');
+  // 阈值会把半透明玻璃压成不透明色块；这里在融合后的形状外缘补一圈细亮边，
+  // 对应原 .vpill 的 1px accent 描边，避免液态胶囊看起来变平。
+  const erode = document.createElementNS(NS, 'feMorphology');
+  erode.setAttribute('in', 'goo'); erode.setAttribute('operator', 'erode');
+  erode.setAttribute('radius', '1.1'); erode.setAttribute('result', 'gooInner');
+  const rimCut = document.createElementNS(NS, 'feComposite');
+  rimCut.setAttribute('in', 'goo'); rimCut.setAttribute('in2', 'gooInner');
+  rimCut.setAttribute('operator', 'out'); rimCut.setAttribute('result', 'rimMask');
+  const rimFlood = document.createElementNS(NS, 'feFlood');
+  rimFlood.setAttribute('id', 'vgooRim');
+  rimFlood.setAttribute('flood-color', '#4f8bc2'); rimFlood.setAttribute('flood-opacity', '0.85');
+  rimFlood.setAttribute('result', 'rimColor');
+  const rimIn = document.createElementNS(NS, 'feComposite');
+  rimIn.setAttribute('in', 'rimColor'); rimIn.setAttribute('in2', 'rimMask');
+  rimIn.setAttribute('operator', 'in'); rimIn.setAttribute('result', 'rim');
+  const glass = document.createElementNS(NS, 'feComposite');
+  glass.setAttribute('in', 'rim'); glass.setAttribute('in2', 'goo');
+  glass.setAttribute('operator', 'over'); glass.setAttribute('result', 'glass');
+  const shadow = document.createElementNS(NS, 'feDropShadow');
+  shadow.setAttribute('in', 'glass'); shadow.setAttribute('dx', '0'); shadow.setAttribute('dy', '5');
+  shadow.setAttribute('stdDeviation', '6'); shadow.setAttribute('flood-color', '#000'); shadow.setAttribute('flood-opacity', '0.2');
+  filter.append(blur, goo, erode, rimCut, rimFlood, rimIn, glass, shadow);
+  defs.append(filter); svg.append(defs); document.body.append(svg);
+}
+function ensureGooLayer(nav) {
+  let gs = nav.__gooPill;
+  if (gs && gs.layer && nav.contains(gs.layer)) return gs;
+  ensureGooDefs();
+  nav.querySelectorAll(':scope > .vgoo').forEach((n) => n.remove());
+  const layer = document.createElement('span');
+  layer.className = 'vgoo'; layer.setAttribute('aria-hidden', 'true');
+  const dest = document.createElement('i'); dest.className = 'vgoo-dest';
+  const trail = document.createElement('i'); trail.className = 'vgoo-trail';
+  layer.append(dest, trail);
+  nav.insertBefore(layer, nav.firstChild);
+  gs = nav.__gooPill = { layer, dest, trail, anim: null, last: null };
+  return gs;
+}
+function setGooRect(el, r) {
+  el.style.left = r.x + 'px'; el.style.top = r.y + 'px';
+  el.style.width = Math.max(0, r.w) + 'px'; el.style.height = Math.max(0, r.h) + 'px';
+}
+function paintGooPill(nav, x, y, w, h, instant, prevRect) {
+  const gs = ensureGooLayer(nav);
+  const prev = prevRect || gs.last;
+  const trailNow = gs.anim && gs.anim.trailRect ? gs.anim.trailRect : null;
+  if (gs.anim) { cancelAnimationFrame(gs.anim.raf); gs.anim = null; }
+  const rect = { x, y, w, h };
+  setGooRect(gs.dest, rect);
+  const from = trailNow || prev;
+  const dist = from ? Math.hypot((rect.x + rect.w / 2) - (from.x + from.w / 2),
+    (rect.y + rect.h / 2) - (from.y + from.h / 2)) : 0;
+  const changed = !!(from && from.w > 0 && from.h > 0 &&
+    (dist > 4 || Math.abs(rect.w - from.w) > 4));
+  if (instant === true || !changed) {
+    gs.trail.style.display = 'none';
+    gs.last = rect;
+    return;
+  }
+  const startRect = { x: from.x, y: from.y, w: from.w, h: from.h };
+  const destAt = (p) => {
+    const pop = Math.min(1, p / .52);
+    const ep = 1 - Math.pow(1 - pop, 3);
+    const dw = rect.w * (.58 + .42 * ep);
+    return { x: rect.x + (rect.w - dw) / 2, y: rect.y, w: dw, h: rect.h };
+  };
+  setGooRect(gs.dest, destAt(0));
+  gs.trail.style.display = 'block';
+  setGooRect(gs.trail, startRect);
+  const dur = Math.min(620, Math.max(420, 340 + dist * 1.4));
+  const startAt = performance.now();
+  const anim = { raf: 0, dur, startAt, startRect, to: rect, trailRect: startRect };
+  gs.anim = anim;
+  gs.last = rect;
+  const ease = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const tick = (now) => {
+    if (gs.anim !== anim) return;
+    const p = Math.min(1, (now - startAt) / dur);
+    setGooRect(gs.dest, destAt(p));
+    let tr;
+    if (p <= .72) {
+      const u = ease(p / .72);
+      const cx0 = startRect.x + startRect.w / 2, cy0 = startRect.y + startRect.h / 2;
+      const cx1 = rect.x + rect.w / 2, cy1 = rect.y + rect.h / 2;
+      const cx = cx0 + (cx1 - cx0) * u, cy = cy0 + (cy1 - cy0) * u;
+      const tw = startRect.w + (rect.w - startRect.w) * u * .86;
+      const th = startRect.h + (rect.h - startRect.h) * u;
+      tr = { x: cx - tw / 2, y: cy - th / 2, w: tw, h: th };
+    } else {
+      const v = (p - .72) / .28;
+      const e = 1 - Math.pow(1 - v, 2);
+      const tw = rect.w * (1 - e);
+      const th = rect.h * (1 - e * .55);
+      tr = { x: rect.x + (rect.w - tw) / 2, y: rect.y + (rect.h - th) / 2, w: tw, h: th };
+    }
+    anim.trailRect = tr;
+    setGooRect(gs.trail, tr);
+    if (p < 1) anim.raf = requestAnimationFrame(tick);
+    else {
+      gs.anim = null;
+      setGooRect(gs.dest, rect);
+      gs.trail.style.display = 'none';
+      gs.last = rect;
+    }
+  };
+  anim.raf = requestAnimationFrame(tick);
+}
 // ---------------- 顶部/底部主菜单：一块玻璃胶囊滑到当前项 ----------------
 // 只动 transform/left/width，胶囊里没有文字，重绘范围很小；横向快速连点也能跟上。
 let vnavPillAnim = null;
@@ -8234,6 +8787,12 @@ function paintVnavPill(instant) {
   if (!w || !h) return;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const lite = liteGlassUI();
+  if (!lite && !reduce) {
+    nav.classList.add('goo-on');
+    paintGooPill(nav, x, y, w, h, instant, null);
+    return;
+  }
+  nav.classList.remove('goo-on');
   const first = !pill.dataset.ready;
   const prevX = Number(pill.dataset.x || x);
   const dx = x - prevX;
@@ -8284,7 +8843,8 @@ function initVnavPill() {
     const ro = new ResizeObserver(() => {
       // 字体加粗/徽标变化会让按钮宽高变一点，ResizeObserver 如果这时立刻
       // 重定位，会把正在滑的胶囊「啪」地按到终点；动画期间只让动画自己跑完。
-      if (vnavPillAnim || (pill.getAnimations && pill.getAnimations().some((a) => a.playState === 'running'))) return;
+      if (vnavPillAnim || (nav.__gooPill && nav.__gooPill.anim) ||
+        (pill.getAnimations && pill.getAnimations().some((a) => a.playState === 'running'))) return;
       paintVnavPill(true);
     });
     ro.observe(nav);
@@ -8333,6 +8893,15 @@ function paintTabPill(nav, instant) {
   const dx = x - prevX;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const lite = liteGlassUI();
+  if (!lite && !reduce) {
+    const prevRect = st.ready ? { x: st.x, y: st.y, w: st.w, h: st.h } : null;
+    if (st.anim) { try { st.anim.cancel(); } catch (e) { /* 忽略 */ } st.anim = null; }
+    nav.classList.add('goo-on');
+    st.x = x; st.y = y; st.w = w; st.h = h; st.ready = true;
+    paintGooPill(nav, x, y, w, h, instant === true || first, prevRect);
+    return;
+  }
+  nav.classList.remove('goo-on');
   const apply = () => {
     pill.style.left = x + 'px';
     pill.style.top = y + 'px';
@@ -8386,12 +8955,20 @@ function initTabPills() {
   document.querySelectorAll('#findTabs,#subTabs,#dailyTabs,#tabs,#setNav,#qTabs,#toolbar,.dpfilter').forEach((nav) => {
     const ro = new ResizeObserver(() => {
       const st = nav.__tabPill;
-      if (st && (st.anim || (st.pill.getAnimations && st.pill.getAnimations().some((a) => a.playState === 'running')))) return;
+      if (st && (st.anim || (nav.__gooPill && nav.__gooPill.anim) ||
+        (st.pill.getAnimations && st.pill.getAnimations().some((a) => a.playState === 'running')))) return;
       paintTabPill(nav, true);
     });
     ro.observe(nav);
     nav.querySelectorAll('button,.tab,.chip').forEach((b) => ro.observe(b));
   });
+  let pillResizeT = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(pillResizeT);
+    pillResizeT = setTimeout(() => {
+      try { paintVnavPill(true); paintTabPills(true); } catch (e) { /* 忽略 */ }
+    }, 120);
+  }, { passive: true });
 }
 function switchView(v, scroll, opts) {
   if (!['lib', 'find', 'sub', 'me'].includes(v)) v = 'lib';
@@ -8538,17 +9115,32 @@ if ($('#meAi')) $('#meAi').onclick = () => {
   setTimeout(() => {
     const data = b.data || {};
     BOOT_RESTORING = true;
+    // 详情还在播放器下面时，刷新后先把详情层接回来，再盖播放器
+    const restoreDetailUnder = () => {
+      if (data.detail && data.detail.id && !($('#detail') && $('#detail').classList.contains('on'))) {
+        openDetail(String(data.detail.id), String(data.detail.dir || ''), String(data.detail.name || ''));
+      }
+    };
     const openPlayerByData = () => {
       if (data.kind === 'pc' && data.pc) { playPc(String(data.pc), data.title); return true; }
       if (data.id) { playItem(String(data.id), String(data.dir || ''), String(data.title || '')); return true; }
       return false;
     };
     try {
-      if (b.tag === 'player') openPlayerByData();
-      else if (b.tag === 'eps') {
+      if (b.tag === 'player') {
+        restoreDetailUnder();
+        openPlayerByData();
+      } else if (b.tag === 'eps') {
+        restoreDetailUnder();
         openPlayerByData();
         setTimeout(() => {
-          try { if (pEpsList && pEpsList.length && $('#pEpsBtn') && !pEpsOpen) $('#pEpsBtn').click(); } catch (e) { /* 忽略 */ }
+          try {
+            if (pEpsList && pEpsList.length && $('#pEpsBtn') && !pEpsOpen) {
+              window.__hubNoPushOnce = 'eps';   // 顶上本来就有 eps 历史，别再压一条
+              $('#pEpsBtn').click();
+            }
+          } catch (e) { /* 忽略 */ }
+          finally { delete window.__hubNoPushOnce; }
         }, 1500);
       } else if (b.tag === 'detail' && data.id) {
         openDetail(String(data.id), String(data.dir || ''), String(data.name || ''));
@@ -8590,6 +9182,11 @@ function paintD115(ok) {
     txt.textContent = '115 已登录';
     btn.style.color = 'var(--sub)';
     btn.title = '115 网盘登录正常，点一下看账号详情';
+  } else if (ok === 'verify') {
+    dot.style.background = 'var(--danger)';
+    txt.textContent = '115 需验证 · 手机App激活';
+    btn.style.color = 'var(--danger)';
+    btn.title = '115 账号异常，请到手机 115 App 验证激活；点一下看账号详情';
   } else if (ok === false) {
     dot.style.background = 'var(--danger)';
     txt.textContent = '115 已掉线 · 点此扫码';
@@ -8633,6 +9230,14 @@ async function loadStatus() {
     for (let i = 0; i < 4 && s && s.pending; i++) {
       await new Promise((r) => setTimeout(r, 1200));
       s = await api('GET', '/api/status');
+    }
+    if (s.n115 && s.n115.needVerify) {
+      bar.innerHTML = '<span class="pill" style="color:var(--danger);border-color:var(--danger)">⚠ 115 账号异常 · 请到手机 115 App 验证激活后重试</span>';
+      bar.classList.add('has-alert');
+      if ($('#acc115')) $('#acc115').innerHTML = '<span style="color:var(--danger)">账号异常，需手机App验证</span>';
+      if (mine) mine.textContent = '115 账号异常，请在手机 115 App 验证激活';
+      paintD115('verify');
+      return;
     }
     if (s.n115 && s.n115.ok === false) {
       bar.innerHTML = `<button class="pill" style="color:var(--danger);border-color:var(--danger);cursor:pointer" id="qrOpen">⚠ 115 登录已失效 · 点这里扫码重新登录</button>`;
@@ -8741,7 +9346,11 @@ var SEARCH_ACTIVE = false, SEARCH_ES = null, SEARCH_FALLBACK = null; // 搜索�
 const SEARCH_LOCAL_CACHE = new Map();          // 当前页面里搜过的结果，下一次相近查询先垫一刀
 var lastFacets = null, curType = '', curYear = '', yearExpanded = false, openGrp = new Set(), facetOpen = null;
 // 置顶作品卡（资源站 type=8）：卡片本身 + 该作品的季数列表；切季时只换下面的资源，不重新整页搜索
-var lastWorkCard = null, lastSeasons = [], workCardSeason = null, seasonLoading = false, workKind = '', workLabel = '季';
+var lastWorkCard = null, lastSeasons = [], lastSeasonsRaw = [], workCardSeason = null, seasonLoading = false, workKind = '', workLabel = '季';
+var SEASON_LOADING_NAME = '';
+// 用户手动切过季之后，列表以这张卡为准；query 精确命中置顶卡时由 currentWorkScope 自动收口
+var WORK_SCOPE_CARD = null;
+var lastFinalNotes = '';   // 完整结果里的原始提示；已经按作品收口时换成更准确的说明
 var SEASON_RERENDER_PENDING = false;   // 季数下拉打开时别重建结果，否则原生下拉会被 DOM 替换直接关掉
 var SEASON_SELECT_HOLD = false;        // pointer/click 打开下拉时立标记；不能只靠 focus，原生弹层不一定把焦点留在 select
 
@@ -8823,10 +9432,16 @@ function workCardHtml(g, arr, shut) {
   const directors = m && (m.directors || []).length ? `导演：${personListHtml(m.directors, 4)}` : '';
   const actors = m && (m.actors || []).length ? `主演：${personListHtml(m.actors, 6)}` : '';
   const quals = [...new Set(arr.map((x) => String((x && x.quality) || '').trim()).filter(Boolean))].slice(0, 4);
-  const poster = (m && m.img)
-    ? ('/api/poster?u=' + encodeURIComponent(m.img))
-    : ((arr.find((x) => x && x.poster) || {}).poster || '');
-  // 这类同名合集/多季资源本身不带海报，借同名前缀的作品海报当封面，实在没有才用渐变占位。
+  // 资源站旧海报域名 s.tutu.pm 已失效，不能继续拿来画裂图；优先用豆瓣海报，
+  // 外部海报统一走本地代理，拿不到就画中性占位（不显示蓝底大字，避免像被选中）。
+  const rawPoster = (m && m.img) || (arr.find((x) => x && x.poster) || {}).poster || '';
+  const usablePoster = (u) => {
+    const s = String(u || '').trim();
+    if (!s || /^https?:\/\/s\.tutu\.pm(\/|$)/i.test(s)) return '';
+    return /^https?:\/\//i.test(s) ? ('/api/poster?u=' + encodeURIComponent(s)) : s;
+  };
+  const poster = usablePoster(rawPoster);
+  // 这类同名合集/多季资源本身不带海报，借同名前缀的作品海报当封面，实在没有才用占位。
   // 优先借同类型（动画/剧集）且年份最接近的，别拿 2025 的真人版去当 2020 动画的封面。
   let fallbackPoster = '';
   if (!poster) {
@@ -8844,12 +9459,12 @@ function workCardHtml(g, arr, shut) {
     if (candidates.length) fallbackPoster = '/api/poster?u=' + encodeURIComponent(candidates[0][1].img);
   }
   const finalPoster = poster || fallbackPoster;
-  const hue = hashHue(g.label || '影');
   const subAble = g.type === 'tv' || g.type === 'ac';
   return `<div class="wcard">
-    <div class="wposter${finalPoster ? '' : ' ph'}"${finalPoster ? '' : ` style="background:linear-gradient(150deg,hsl(${hue} 30% 34%),hsl(${(hue + 40) % 360} 32% 20%))"`}>${finalPoster
-      ? `<img src="${esc(finalPoster)}" referrerpolicy="no-referrer" loading="lazy" alt="">`
-      : `<span>${esc(String(g.label || '影').slice(0, 2))}</span>`}</div>
+    <div class="wposter${finalPoster ? '' : ' ph'}">
+      <span class="wposter-ph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg><em>${esc(g.label || '暂无海报')}</em></span>
+      ${finalPoster ? `<img src="${esc(finalPoster)}" referrerpolicy="no-referrer" loading="lazy" alt="" onerror="this.parentElement.classList.add('ph');this.remove()">` : ''}
+    </div>
     <div class="wmain">
       <div class="wline">
         <span class="wtype ${esc(g.type || 'na')}">${esc(type)}</span>
@@ -8886,7 +9501,9 @@ async function loadMetaFor(groups) {
       let gotMeta = false;
       want.forEach((w) => {
         const m = r.map[w.key] || null;
-        META_MAP[w.key] = m;
+        // 查不到资料也要记成空对象，否则下一轮重绘会把它当“没查过”再请求一次，
+        // 连续触发整页重画，首屏列表和海报就会一闪一闪。
+        META_MAP[w.key] = m || {};
         if (m && (m.title || m.img || m.intro || m.rate || (m.types || []).length)) gotMeta = true;
         META_LOADING.delete(w.key);
       });
@@ -8921,7 +9538,7 @@ async function doSearch(q, opts) {
   const nofix = !!(opts && opts.nofix);
   lastNoFix = nofix;
   if (!keep) { curType = ''; curYear = ''; yearExpanded = false; openGrp = new Set(); }
-  if (!keep) { lastWorkCard = null; lastSeasons = []; workCardSeason = null; workKind = ''; workLabel = '季'; SEASON_RERENDER_PENDING = false; SEASON_SELECT_HOLD = false; }
+  if (!keep) { lastWorkCard = null; lastSeasons = []; lastSeasonsRaw = []; workCardSeason = null; workKind = ''; workLabel = '季'; SEASON_RERENDER_PENDING = false; SEASON_SELECT_HOLD = false; WORK_SCOPE_CARD = null; lastFinalNotes = ''; SEASON_LOADING_NAME = ''; }
   if (!keep) {
     PREFETCH_SEQ++;
     lastResults = [];
@@ -8933,6 +9550,7 @@ async function doSearch(q, opts) {
     lastCorrected = null;
   }
   seasonLoading = false;
+  SEASON_LOADING_NAME = '';
 
   // 旧连接/旧定时器先关掉；按钮不 disabled，用户随时能停。
   if (SEARCH_ES) { try { SEARCH_ES.close(); } catch (e) { /* 忽略 */ } SEARCH_ES = null; }
@@ -8947,41 +9565,99 @@ async function doSearch(q, opts) {
   $('#results').innerHTML = '<div class="empty">正在搜…</div>';
 
   // 增量追加：本地库 / 快线 / SSE 拿到的条目先画，完整结果回来只补没有的，绝不覆盖。
-  const addEarly = (items, tag) => {
+  const addEarly = (items, tag, skipRender) => {
     if (!Array.isArray(items) || !items.length || !alive()) return 0;
-    const seen = new Set(lastResults.map((x) => x && (x.hash || x.magnet || x.title)));
+    // 快线先到的条目有时没带 workTitle/year，完整结果回来时把作品归属字段补到已有条目上
+    const seen = new Map();
+    lastResults.forEach((x) => {
+      const k = x && (x.hash || x.magnet || x.siteId || x.title);
+      if (k) seen.set(k, x);
+    });
     let added = 0;
     for (const x of items) {
-      const k = x && (x.hash || x.magnet || x.title);
-      if (!k || seen.has(k)) continue;
-      seen.add(k); lastResults.push(x); added++;
+      const k = x && (x.hash || x.magnet || x.siteId || x.title);
+      if (!k) continue;
+      const old = seen.get(k);
+      if (old) {
+        if (old !== x) {
+          ['workId', 'workDir', 'workTitle', 'year', 'workAliases'].forEach((f) => {
+            if ((old[f] == null || old[f] === '') && x[f] != null && x[f] !== '') old[f] = x[f];
+          });
+        }
+        continue;
+      }
+      seen.set(k, x);
+      lastResults.push(x);
+      added++;
     }
     if (added) {
       lastFacets = null;
-      renderFacets();
-      renderResults(true);
-      // 计数先写「已找到 X 条」：磁力源还在补，数字只会往上加，
-      // 别写成「42 条」让人以为收尾变 64 条是结果丢了。
-      $('#resCount').textContent = `已找到 ${lastResults.length} 条，还在补…`;
+      if (!skipRender) {
+        refreshSeasonsFromRaw();
+        renderFacets();
+        renderResults(true);
+        // 收尾后快线兜底才晚到一条时，重算顶部「只显示《…》· N 条」提示，别让提示和列表条数对不上
+        if (currentWorkScope() && lastFinalNotes && !SEASON_LOADING_NAME) paintSearchNotes();
+        // 搜索还没收尾时才显示“还在补”；收尾后的晚到结果由 renderResults 写最终计数
+        if (SEARCH_ACTIVE && !SEASON_LOADING_NAME) {
+          const shownNow = visibleResults().length;
+          $('#resCount').textContent = currentWorkScope()
+            ? `已找到 ${shownNow} 条，还在补…`
+            : `已找到 ${lastResults.length} 条，还在补…`;
+        }
+      }
     }
     return added;
   };
 
   // 作品卡和搜索并行；拿到就先画，不等完整结果。
-  const paintCard = (w) => {
+  const topPosterUrl = (card) => {
+    const raw = String((card && card.poster) || '').trim();
+    if (!raw || /^https?:\/\/s\.tutu\.pm(\/|$)/i.test(raw)) return '';
+    return '/api/poster?u=' + encodeURIComponent(raw);
+  };
+  // 先把海报拉进浏览器缓存再画卡片：否则卡片先用占位撑一下、几百毫秒后海报才贴上来，
+  // 第一次搜索看着就像跳了一下。
+  const preloadPoster = (url) => new Promise((resolve) => {
+    if (!url) { resolve(true); return; }
+    const im = new Image();
+    let done = false;
+    const fin = (ok) => {
+      if (done) return;
+      done = true;
+      im.onload = im.onerror = null;
+      resolve(ok);
+    };
+    im.onload = () => fin(im.naturalWidth > 2 && im.naturalHeight > 2);
+    im.onerror = () => fin(false);
+    im.src = url;
+    setTimeout(() => fin(false), 1800);
+  });
+  const paintCard = async (w) => {
     if (!alive() || !w || !w.ok || !w.card) return;
+    const posterUrl = topPosterUrl(w.card);
+    if (posterUrl) {
+      const ok = await preloadPoster(posterUrl);
+      if (!ok) w.card.poster = '';   // 拿不到海报就直接画中性占位，别先占位再裂图
+    }
+    if (!alive()) return;
     lastWorkCard = w.card;
-    lastSeasons = w.seasons || [];
+    lastSeasonsRaw = w.seasons || [];
+    lastSeasons = lastSeasonsRaw.slice();
     workKind = w.kind || '';
     workLabel = w.label || '季';
     if (!workCardSeason) {
       const cur = lastSeasons.find((s) => s.current);
       workCardSeason = (cur && cur.id) || (lastSeasons[0] && lastSeasons[0].id) || w.card.id;
     }
+    refreshSeasonsFromRaw();
+    if (lastFinalNotes) paintSearchNotes();
+    if (currentWorkScope()) PREFETCH_SEQ++;   // 已按作品收口，不用再预热后面的杂项页
     if (lastResults.length) { renderResults(true); workCardTopBind(); }
     else {
       const box = $('#results');
-      if (box) { box.innerHTML = workCardTopHtml() + '<div class="empty">正在找这个作品的资源…</div>'; workCardTopBind(); }
+      const topHtml = workCardTopHtml();
+      if (box) { box.innerHTML = topHtml + '<div class="empty">正在找这个作品的资源…</div>'; box.__topHtml = topHtml; workCardTopBind(); }
     }
   };
   const SOFT = { timeoutMs: 8000, noRetry: true, quiet: true };
@@ -9001,13 +9677,16 @@ async function doSearch(q, opts) {
     // 首屏完成时结果已经画过一遍，但那时 SEARCH_ACTIVE 还是 true，分页条被画成禁用。
     // 这里只重画分页条，不整页闪一次。
     const pager = document.querySelector('#results .pager');
-    if (pager && lastResults.length) pager.outerHTML = pagerHtml();
+    if (pager && lastResults.length) {
+      const phtml = pagerHtml();
+      if (phtml) pager.outerHTML = phtml; else pager.remove();
+    }
   };
 
   const applyFinal = (r) => {
     if (!alive() || !r) return;
     const items = Array.isArray(r.items) ? r.items : [];
-    addEarly(items, '完整结果');
+    addEarly(items, '完整结果', true);   // 紧接着本函数会统一重绘一次，不要先重绘再重绘
     lastSuggest = r.suggest || [];
     if (!nofix) lastCorrected = r.corrected || null;
     if (r.zy && r.zy.length) curZyList = r.zy;
@@ -9019,14 +9698,17 @@ async function doSearch(q, opts) {
     searchTotalPages = Number(r.totalPages) || 0;
     renderFacets();
     renderFixBar(r, q, nofix);
-    $('#notes').textContent = [...new Set(r.notes || [])].join(' · ')
+    lastFinalNotes = [...new Set(r.notes || [])].join(' · ')
       || (lastResults.length ? `已找到 ${lastResults.length} 条` : '搜完了，没找到相关资源');
-    $('#resCount').textContent = lastResults.length ? `${lastResults.length} 条` : '';
+    refreshSeasonsFromRaw();
+    paintSearchNotes();
+    const shownN = visibleResults().length;
+    $('#resCount').textContent = shownN ? `${shownN} 条` : '';
     if (lastResults.length) pushRecent(r.corrected ? r.corrected.to : q);
     renderResults();
     finishSearch(true);
-    // 首屏刚收齐就预热第 2 页起；以前这个函数写好了却没真正调用，点下一页只能现等源站。
-    if (lastResults.length) prefetchSearchPages(q);
+    // 首屏刚收齐就预热第 2 页起；已经按置顶作品收口时不需要再翻杂项页
+    if (lastResults.length && !currentWorkScope()) prefetchSearchPages(q);
   };
 
   const fallbackSearch = async () => {
@@ -9176,8 +9858,11 @@ function cancelSearch() {
     SEARCH_PAGES = [lastResults.slice()];
     searchPage = 1;
     searchNoMore = false;
-    $('#resCount').textContent = `${lastResults.length} 条（已停止，先保留这些）`;
-    $('#notes').textContent = `已停止搜索，保留已经找到的 ${lastResults.length} 条`;
+    const shownN = visibleResults().length;
+    $('#resCount').textContent = currentWorkScope()
+      ? `${shownN} 条（已停止，先保留这些）`
+      : `${lastResults.length} 条（已停止，先保留这些）`;
+    $('#notes').textContent = `已停止搜索，保留已经找到的 ${currentWorkScope() ? shownN : lastResults.length} 条`;
     renderResults(true);
   } else {
     $('#notes').textContent = '已停止搜索';
@@ -9372,8 +10057,14 @@ function rowHtml(x, i) {
         + `<button class="ghost sm" data-i="${i}">仍要下</button>`
         + privBtn
       : `<button class="sm" data-i="${i}">${isPan ? '转存' : '入库'}</button>` + qpBtn + privBtn;
+  // 资源站的旧缩略图域名 s.tutu.pm 早已失效，仍按原地址发请求会让每行左侧反复
+  // 出现裂图再消失，看着就是整页跳闪；失效地址直接不渲染缩略图。
+  const rawRowPoster = String(x.poster || '').trim();
+  const rowPoster = rawRowPoster && !/^https?:\/\/s\.tutu\.pm(\/|$)/i.test(rawRowPoster)
+    ? (/^https?:\/\//i.test(rawRowPoster) ? ('/api/poster?u=' + encodeURIComponent(rawRowPoster)) : rawRowPoster)
+    : '';
   return `<div class="row">
-    ${x.poster ? `<img class="poster" src="${esc(x.poster)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.style.display='none'">` : ''}
+    ${rowPoster ? `<img class="poster" src="${esc(rowPoster)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.style.display='none'">` : ''}
     <div class="grow">
       <div class="t" title="${esc(x.title)}">${esc(x.title)}</div>
       <div class="m">${tags.join('')}${meta}</div>
@@ -9396,7 +10087,9 @@ function workCardTopHtml() {
   if (rateMy) rates.push(`<span class="wrate"><span>猫眼</span><b>${rateMy}</b></span>`);
   const info = String(c.info || '').split('/').map((x) => x.trim()).filter(Boolean).slice(0, 4)
     .map((t) => `<span class="tag n">${esc(t)}</span>`).join('');
-  const poster = c.poster ? `/api/poster?u=${encodeURIComponent(c.poster)}` : '';
+  const rawTopPoster = String(c.poster || '').trim();
+  const poster = rawTopPoster && !/^https?:\/\/s\.tutu\.pm(\/|$)/i.test(rawTopPoster)
+    ? `/api/poster?u=${encodeURIComponent(rawTopPoster)}` : '';
   const seasons = lastSeasons || [];
   const curName = (seasons.find((s) => s.id === workCardSeason) || {}).name || '';
   let seasonHtml = '';
@@ -9408,9 +10101,9 @@ function workCardTopHtml() {
       <span class="wscount">共 ${seasons.length} ${esc(label)}</span></div>`;
   }
   return `<div class="wtop" data-wid="${esc(c.id)}" data-wdir="${esc(c.dir)}">
-    <div class="wtoposter" style="background:linear-gradient(150deg,hsl(210 30% 34%),hsl(250 32% 20%))">
-      <span class="wtop-ph">${esc(String(c.title || '影').slice(0, 2))}</span>
-      ${poster ? `<img src="${esc(poster)}" referrerpolicy="no-referrer" loading="lazy" alt="" onerror="this.style.display='none'">` : ''}
+    <div class="wtoposter${poster ? '' : ' noimg'}">
+      <span class="wtop-ph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg><em>${esc(c.title || '暂无海报')}</em></span>
+      ${poster ? `<img src="${esc(poster)}" referrerpolicy="no-referrer" decoding="async" fetchpriority="high" alt="" onerror="this.parentElement.classList.add('noimg');this.remove()">` : ''}
     </div>
     <div class="wtmain">
       <div class="wtline"><span class="wtype ${esc(c.dir || 'na')}">${esc(dirLabel)}</span>
@@ -9436,7 +10129,8 @@ async function switchSeason(id) {
   // 否则这一季的旧词条目会被写回新搜索的 lastResults 造成串台。
   const mySeq = SEARCH_SEQ, myQuery = lastQuery;
   const seasonAlive = () => mySeq === SEARCH_SEQ && myQuery === lastQuery;
-  const oldSeason = workCardSeason, oldCard = lastWorkCard;
+  const oldSeason = workCardSeason, oldCard = lastWorkCard, oldScopeCard = WORK_SCOPE_CARD;
+  WORK_SCOPE_CARD = null;   // 选新一部期间先别按旧卡收口，等这一部结果回来再切过去
   workCardSeason = id;
   const name = s.name.replace(/^\[[^\]]+\]\s*/, '').trim();
   const dir = s.workDir || (lastWorkCard && lastWorkCard.dir) || '';
@@ -9446,6 +10140,8 @@ async function switchSeason(id) {
   // 先把卡片标题/当前项切过去，给出即时反馈，资源慢慢补
   lastSeasons.forEach((x) => { x.current = x.id === id; });
   if (r_card(name, dir, id)) lastWorkCard = r_card(name, dir, id);
+  // 切季请求在途时清掉上一部的旧资源，只显示“正在取…”的占位，避免旧资源挂在新标题下面
+  SEASON_LOADING_NAME = name;
   // 用户已经选完（原生下拉此时已收起），这次重画要强制，不能因为 select 仍持有焦点就挂起。
   renderResults(true, true); workCardTopBind();
   $('#notes').textContent = `正在取「${name}」的资源…`;
@@ -9458,8 +10154,10 @@ async function switchSeason(id) {
     // 切到一部没有资源的季，不要把当前已有结果清成 0 条。
     // 之前这里直接把 lastResults 换成空数组，用户看到的就是“点一下变空页”。
     if (!items.length) {
+      SEASON_LOADING_NAME = '';
       workCardSeason = oldSeason;
       lastWorkCard = oldCard;
+      WORK_SCOPE_CARD = oldScopeCard;
       lastSeasons.forEach((x) => { x.current = x.id === oldSeason; });
       $('#notes').textContent = `「${name}」这一部暂时没有资源，先保留刚才的结果`;
       toast(`「${name}」这一部暂时没有资源，已保留刚才的结果`);
@@ -9469,18 +10167,38 @@ async function switchSeason(id) {
     }
     // 后端返回了这一季自己的作品卡就用它，标题/海报/评分/主演全跟着切
     if (r && r.card && r.card.id) lastWorkCard = r.card;
+    const nextScope = (lastWorkCard && lastWorkCard.id)
+      ? lastWorkCard
+      : { id: String(id), dir: dir || 'mv', title: name, year: 0 };
+    const scopedItems = items.filter((x) => x && x.kind !== 'pan' && workItemMatchesCard(x, nextScope));
+    if (!scopedItems.length) {
+      SEASON_LOADING_NAME = '';
+      workCardSeason = oldSeason;
+      lastWorkCard = oldCard;
+      WORK_SCOPE_CARD = oldScopeCard;
+      lastSeasons.forEach((x) => { x.current = x.id === oldSeason; });
+      $('#notes').textContent = `「${name}」这一部暂时没有匹配的资源，先保留刚才的结果`;
+      toast(`「${name}」这一部暂时没有匹配的资源，已保留刚才的结果`);
+      renderResults(true, true);
+      workCardTopBind();
+      return;
+    }
+    SEASON_LOADING_NAME = '';
+    WORK_SCOPE_CARD = nextScope;
     lastResults = items;
     SEARCH_PAGES = [items.slice()];
     searchPage = 1;
     searchNoMore = true;
     searchTotalPages = 1;
-    $('#resCount').textContent = `${name} · ${items.length} 条`;
-    $('#notes').textContent = `已切到「${name}」 · ${items.length} 条资源`;
+    $('#resCount').textContent = `${scopedItems.length} 条`;
+    $('#notes').textContent = `已切到「${name}」 · ${scopedItems.length} 条资源`;
     renderResults(true, true);
     workCardTopBind();
   } catch (e) {
     if (!seasonAlive()) return;   // 换词了：连回滚都不要做，否则把旧词结果写回新搜索
+    SEASON_LOADING_NAME = '';
     workCardSeason = oldSeason; lastWorkCard = oldCard;
+    WORK_SCOPE_CARD = oldScopeCard;
     lastSeasons.forEach((x) => { x.current = x.id === oldSeason; });
     lastResults = oldItems; SEARCH_PAGES = oldPages; searchPage = oldPage;
     searchNoMore = oldNoMore; searchTotalPages = oldTotal;
@@ -9489,6 +10207,7 @@ async function switchSeason(id) {
     workCardTopBind();
   } finally {
     seasonLoading = false;
+    SEASON_LOADING_NAME = '';
     const selNow = $('#seasonSel');
     if (selNow) selNow.disabled = false;   // 请求期间锁住下拉，避免请求回来时把用户刚打开的下拉顶掉
     if (box) box.classList.remove('noanim');
@@ -9497,10 +10216,13 @@ async function switchSeason(id) {
 
 // 切季即时反馈：先按季名造一张临时卡，等后端返回真实卡再替换（海报/评分以真实卡为准）
 function r_card(name, dir, id) {
-  const clean = String(name || '').replace(/^\[[^\]]+\]\s*/, '').trim();
+  const clean = String(name || '').replace(/^\[[^\]]+\]\s*/, '').replace(/[\u200e\u200f\u202a-\u202e]/g, '').trim();
+  // 季名末尾的年份单独显示在年份位，别让标题里再重复一遍（“风起天南 2020 2020”）
+  const ym = clean.match(/^(.*?)[\s·\-]+((?:18|19|20)\d{2})\s*$/);
+  const title = (ym && ym[1].trim()) ? ym[1].trim() : clean;
   return {
-    title: clean,
-    year: Number((clean.match(/(19|20)\d{2}/) || [])[0]) || 0,
+    title: title,
+    year: ym ? Number(ym[2]) : (Number((clean.match(/(18|19|20)\d{2}/) || [])[0]) || 0),
     dir: dir || (lastWorkCard && lastWorkCard.dir) || 'tv',
     id: id || '',
     info: '', ename: '', daoyan: '', bianju: '', zhuyan: '',
@@ -9565,9 +10287,245 @@ document.addEventListener('keydown', (ev) => {
   flushSeasonRerenderSoon();
 }, true);
 
+/* ---------- 作品归属：列表只显示当前置顶作品自己的资源 ----------
+   注意：这里收口的是「是不是置顶作品这部片」，不是关键词/敏感词黑名单；
+   原始搜索结果一条都不删，切到同系列别的部时用 season-resources 重新取。 */
+const WORK_CN_NUM = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+function workCnNum(s) {
+  s = String(s || '');
+  if (/^\d+$/.test(s)) return Number(s);
+  if (s === '十') return 10;
+  if (s.length === 1) return WORK_CN_NUM[s] || 0;
+  if (s[0] === '十') return 10 + (WORK_CN_NUM[s[1]] || 0);
+  if (s.includes('十')) {
+    const p = s.split('十');
+    return (WORK_CN_NUM[p[0]] || 0) * 10 + (p[1] ? (WORK_CN_NUM[p[1]] || 0) : 0);
+  }
+  let n = 0;
+  for (const ch of s) {
+    if (WORK_CN_NUM[ch] == null) return 0;
+    n = n * 10 + WORK_CN_NUM[ch];
+  }
+  return n;
+}
+function compactSeasonNo(s) {
+  return String(s || '').replace(/第\s*([零〇一二两三四五六七八九十\d]+)\s*(季|部|章|集)/g, (m, num) => {
+    const n = workCnNum(num);
+    return n ? String(n) : m;
+  });
+}
+function workKeyText(s) {
+  let t = String(s || '');
+  // 去掉豆瓣别名末尾的 (港)/(台)/(中国大陆) 这类地区标注
+  t = t.replace(/[（(]\s*(港|台|台湾|中國|中国|大陆|内地|美國|美国|日本|韓國|韩国|日|韩)\s*[)）]\s*$/g, '');
+  t = compactSeasonNo(t);
+  t = t.toLowerCase().replace(/(?:18|19|20)\d{2}/g, '');
+  return t.replace(/[\s._\-·:：,，()（）\[\]【】'"’‘“”\/]/g, '');
+}
+function workSeriesBase(s) {
+  const k = workKeyText(s);
+  return k.replace(/\d+$/, '');
+}
+function workYearIn(s) {
+  const m = String(s || '').match(/(?:^|[^\d])((?:18|19|20)\d{2})(?:[^\d]|$)/);
+  return m ? Number(m[1]) : 0;
+}
+function workScopeAliases(card) {
+  const set = new Set();
+  const add = (v) => { const k = workKeyText(v); if (k) set.add(k); };
+  if (!card) return set;
+  const addShort = (v) => {
+    const raw = String(v || '').trim();
+    const m = raw.match(/^([^：:]{1,16}?\d+)\s*[：:]/);
+    if (m) add(m[1]);
+  };
+  add(card.title);
+  addShort(card.title);
+  add(card.name);
+  String(card.ename || '').split(/[\/／|]/).forEach((v) => { add(v); addShort(v); });
+  return set;
+}
+function workKeyMatchesAliases(k, aliases) {
+  if (!k) return false;
+  if (aliases.has(k)) return true;
+  // 搜「雷神2」命中「雷神2：黑暗世界」：查询是作品名前半段且后面不是续集编号时算同一部
+  for (const a of aliases) {
+    if (a.length > k.length && a.startsWith(k) && k.length >= 2) {
+      const rest = a.slice(k.length);
+      if (rest && !/^\d/.test(rest) && !/^[季部集章]/.test(rest)) return true;
+    }
+  }
+  return false;
+}
+function queryMatchesWork(q, card) {
+  if (!q || !card || !card.id) return false;
+  const qk = workKeyText(q);
+  if (!qk) return false;
+  const aliases = workScopeAliases(card);
+  if (workKeyMatchesAliases(qk, aliases)) return true;
+  // 搜系列基名（如「白蛇」）时置顶卡是带编号的续作（「白蛇2：青蛇劫起」）也算命中，先按置顶作品收口
+  if (qk.length >= 2 && !/\d/.test(qk)) {
+    for (const a of aliases) {
+      if (a.length > qk.length && a.startsWith(qk) && /^\d{1,2}(?![0-9])/.test(a.slice(qk.length))) return true;
+    }
+  }
+  return false;
+}
+function currentWorkScope() {
+  if (WORK_SCOPE_CARD && WORK_SCOPE_CARD.id) return WORK_SCOPE_CARD;
+  const c = lastWorkCard;
+  if (c && c.id && queryMatchesWork(lastQuery, c)) return c;
+  return null;
+}
+function workItemMatchesCard(x, card) {
+  if (!x || !card || !card.id) return false;
+  const cid = String(card.id);
+  // 带 workId 的资源站/作品页磁力：直接按作品 ID 认，最准
+  if (x.workId) {
+    if (String(x.workId) !== cid) return false;
+    if (x.workDir && card.dir && String(x.workDir) !== String(card.dir)) return false;
+    return true;
+  }
+  const aliases = workScopeAliases(card);
+  const cYear = Number(card.year) || 0;
+  const itemYear = Number(x.year) || Number(x.workYear) || workYearIn(x.title) || workYearIn(x.name) || workYearIn(x.groupKey);
+  if (cYear && itemYear && itemYear !== cYear) return false;
+  if (x.workTitle && workKeyMatchesAliases(workKeyText(x.workTitle), aliases)) return true;
+  const gk = String(x.groupKey || '');
+  if (gk) {
+    const parts = gk.split(':');
+    if (parts.length >= 3) {
+      const gy = Number(parts[parts.length - 1]) || 0;
+      if (cYear && gy && gy !== cYear) return false;
+      const nm = parts.slice(1, -1).join(':');
+      if (nm && workKeyMatchesAliases(workKeyText(nm), aliases)) return true;
+    }
+  }
+  // 本地影视库条目一般没有 workId，用文件名对片名/别名 + 年份兜底
+  const titleKey = workKeyText(x.title);
+  if (!titleKey) return false;
+  for (const a of aliases) {
+    if (a.length < 2 || !titleKey.startsWith(a)) continue;
+    const rest = titleKey.slice(a.length);
+    if (!rest) return true;
+    if (itemYear && cYear && itemYear === cYear) return true;
+    // 带续集编号的片名（如「白蛇2」）后面接「之青蛇劫起」或错字仍然算同一部
+    if (/\d/.test(a) && !/^\d/.test(rest) && !/^[季部集章]/.test(rest)) return true;
+    if (/^(?:4k|2160p|1080p|720p|480p|uhd|hdr|dolby|bluray|bdrip|remux|web|hdtv|bd|hd|dvd|hdrip|dvdrip|mp4|mkv|avi|h\.?26[45]|x26[45]|hevc|国语|国英|粤语|英语|中字|中英|双语|蓝光|高清|超清|完整版|未删减|加长版)/i.test(rest)) return true;
+    if (/^\d{3,4}[pi](?:$|[^a-z])/i.test(rest)) return true;
+  }
+  // 磁力站有些条目片名前面带发布组前缀（如 阳光电影 沙丘/追光寻影 3D雷神2），
+  // 年份已经对齐时允许片名里包含别名，避免把同一部片误删。
+  if (itemYear && cYear && itemYear === cYear) {
+    for (const a of aliases) {
+      if (a.length >= 2 && titleKey.includes(a)) return true;
+    }
+  }
+  return false;
+}
+// 置顶作品下拉里的系列：资源站 branch B 会把同名但无关的片（如 2014/2018/2019 的《沙丘》）
+// 塞进来，还会漏掉真正的续集。搜索结果里能核到 workId 的同名同类型作品更可靠，用它纠偏。
+function refineSeasons(card, seasons, items) {
+  const arr = Array.isArray(seasons) ? seasons.slice() : [];
+  if (!card || !card.id || !card.dir) return arr;
+  const base = workSeriesBase(card.title);
+  if (!base) return arr;
+  const works = new Map();
+  (items || []).forEach((x) => {
+    if (!x || !x.workId || !x.workDir) return;
+    if (String(x.workDir) !== String(card.dir)) return;
+    let wt = String(x.workTitle || '').trim();
+    let yr = Number(x.year) || 0;
+    // SSE 的完整条目有时不带 workTitle/year（只有工作页磁力带），从文件名开头和年份先兜底
+    if (!yr) yr = workYearIn(x.title) || workYearIn(x.groupKey) || 0;
+    if (!wt) {
+      const m = String(x.title || '').match(/^([^\[\]\(\)\.\s]{1,24})/);
+      wt = m ? m[1].replace(/[._\-]+$/g, '') : '';
+    }
+    if (!wt || !yr) return;
+    if (workSeriesBase(wt) !== base) return;
+    const key = String(x.workDir) + ':' + String(x.workId);
+    const cur = works.get(key) || { id: String(x.workId), workDir: String(x.workDir), title: wt, year: yr, n: 0 };
+    cur.n++;
+    if (!cur.year) cur.year = yr;
+    works.set(key, cur);
+  });
+  const curKey = String(card.dir) + ':' + String(card.id);
+  if (!works.has(curKey)) {
+    works.set(curKey, { id: String(card.id), workDir: String(card.dir), title: card.title || '', year: Number(card.year) || 0, n: 0 });
+  }
+  if (works.size <= 1) return arr;
+  const backendIds = new Set(arr.map((s) => String((s && s.id) || '')).filter(Boolean));
+  const verifiedIds = new Set([...works.keys()].map((k) => k.split(':')[1]));
+  const missingVerified = [...works.values()].some((w) => !backendIds.has(w.id));
+  let suspicious = 0;
+  arr.forEach((s) => {
+    if (!s || !s.id) return;
+    const sid = String(s.id);
+    if (sid === String(card.id) || verifiedIds.has(sid)) return;
+    if (s.workDir && card.dir && String(s.workDir) !== String(card.dir)) return;
+    if (workSeriesBase(s.name) === base) suspicious++;
+  });
+  if (!missingVerified && suspicious < 2) return arr;
+  const list = [...works.values()].map((w) => ({
+    id: w.id,
+    name: (w.title || card.title || '') + (w.year ? ' ' + w.year : ''),
+    current: w.id === String(card.id),
+    workDir: w.workDir,
+    year: w.year,
+  }));
+  // 后端里带系列编号的真实续集（如 沙丘3 2026）即使这页搜索没直接出现，也保留；
+  // 纯同名的 2014/2018/2019 那种同名无关片没有编号，无法核实，直接清掉。
+  const haveIds = new Set(list.map((w) => String(w.id)));
+  arr.forEach((s) => {
+    if (!s || !s.id) return;
+    const sid = String(s.id);
+    if (sid === String(card.id) || verifiedIds.has(sid) || haveIds.has(sid)) return;
+    if (s.workDir && card.dir && String(s.workDir) !== String(card.dir)) return;
+    if (workSeriesBase(s.name) !== base) return;
+    const keyNoYear = workKeyText(s.name);
+    if (!/\d+$/.test(keyNoYear)) return;
+    haveIds.add(sid);
+    list.push({
+      id: sid,
+      name: s.name,
+      current: false,
+      workDir: s.workDir || card.dir,
+      year: workYearIn(s.name),
+    });
+  });
+  list.sort((a, b) => {
+    if (a.current !== b.current) return a.current ? -1 : 1;
+    const ya = Number(a.year) || workYearIn(a.name), yb = Number(b.year) || workYearIn(b.name);
+    if (ya !== yb) return yb - ya;
+    return String(a.name).localeCompare(String(b.name), 'zh');
+  });
+  return list;
+}
+function refreshSeasonsFromRaw() {
+  if (!lastWorkCard || !lastWorkCard.id || WORK_SCOPE_CARD) return;
+  lastSeasons = refineSeasons(lastWorkCard, lastSeasonsRaw, lastResults);
+}
+function paintSearchNotes() {
+  if (SEASON_LOADING_NAME) return;
+  const sc = currentWorkScope();
+  if (!sc) { $('#notes').textContent = lastFinalNotes; return; }
+  const warn = String(lastFinalNotes || '').split(' · ').find((s) => /未登录|失败|掉线|只收齐/.test(s));
+  const shown = visibleResults().length;
+  $('#notes').textContent = (warn ? warn + ' · ' : '')
+    + `只显示《${sc.title}》的资源`
+    + (shown ? ` · ${shown} 条` : '')
+    + ' · 同系列其它部可在上方切换';
+}
+
 function visibleResults() {
   // 不再按类型 / 年份筛选；网盘分享页 115 离线不认，任何来源残留的 pan 条目一律不显示。
-  return (lastResults || []).filter((x) => !x || x.kind !== 'pan');
+  // 有置顶作品卡时只留这部作品的资源；同一批原始结果还在，切季/换词不影响。
+  const scoped = currentWorkScope();
+  return (lastResults || []).filter((x) => {
+    if (!x || x.kind === 'pan') return false;
+    return scoped ? workItemMatchesCard(x, scoped) : true;
+  });
 }
 
 function bindResultBtns() {
@@ -9866,31 +10824,57 @@ function renderResults(soft, hard) {
   if (hard) SEASON_RERENDER_PENDING = false;
   const box = $('#results');
   if (box) box.classList.toggle('noanim', !!soft);
-  if (!lastResults.length) {
-    if (lastNoFix) {
-      $('#results').innerHTML = '<div class="empty">原词确实没有结果。<br><span style="color:var(--sub);font-size:.85rem">上面可以退回纠错后的片名，或者换个说法再试</span></div>';
-      return;
+  if (SEASON_LOADING_NAME) {
+    const topHtml = workCardTopHtml();
+    if (box) {
+      box.innerHTML = (topHtml || '') + `<div class="empty">正在取「${esc(SEASON_LOADING_NAME)}」的资源…</div>`;
+      box.__topHtml = topHtml || '';
     }
-    // 相近片名由上面的纠错条负责显示，这里只给提示，别重复
-    $('#results').innerHTML = '<div class="empty">没搜到'
-      + (lastSuggest.length ? '，上面列了几个最接近的片名，点一下就能搜' : '，作品库里也没找到相近的片名')
-      + '。<br><span style="color:var(--sub);font-size:.85rem">试试英文名、带上年份，或者换个说法</span></div>';
+    const cnt = $('#resCount');
+    if (cnt) cnt.textContent = '';
+    workCardTopBind();
+    return;
+  }
+  if (!lastResults.length) {
+    const topEmpty = workCardTopHtml();
+    const emptyBox = $('#results');
+    if (lastNoFix) {
+      emptyBox.innerHTML = (topEmpty || '') + '<div class="empty">原词确实没有结果。<br><span style="color:var(--sub);font-size:.85rem">上面可以退回纠错后的片名，或者换个说法再试</span></div>';
+    } else {
+      // 相近片名由上面的纠错条负责显示，这里只给提示，别重复
+      emptyBox.innerHTML = (topEmpty || '') + '<div class="empty">没搜到'
+        + (lastSuggest.length ? '，上面列了几个最接近的片名，点一下就能搜' : '，作品库里也没找到相近的片名')
+        + '。<br><span style="color:var(--sub);font-size:.85rem">试试英文名、带上年份，或者换个说法</span></div>';
+    }
+    if (emptyBox) emptyBox.__topHtml = topEmpty || '';
+    workCardTopBind();
     return;
   }
 
+  const scopeCard = currentWorkScope();
   const list = visibleResults();
-  $('#resCount').textContent = list.length === lastResults.length
+  $('#resCount').textContent = scopeCard
     ? `${list.length} 条`
-    : `${lastResults.length} 条中 ${list.length} 条`;
+    : (list.length === lastResults.length ? `${list.length} 条` : `${lastResults.length} 条中 ${list.length} 条`);
 
   if (!list.length) {
+    if (scopeCard) {
+      const topHtml = workCardTopHtml();
+      $('#results').innerHTML = (topHtml || '') + `<div class="empty">《${esc(scopeCard.title)}》暂时没有资源。<br>
+        <span style="color:var(--sub);font-size:.85rem">可以在上方切到同系列其它部看看</span></div>`;
+      if (box) box.__topHtml = topHtml || '';
+      bindResultBtns();
+      workCardTopBind();
+      return;
+    }
     $('#results').innerHTML = `<div class="empty">这个筛选下没有结果。<br>
       <button class="ghost sm" id="fReset" style="margin-top:.7rem">看全部 ${lastResults.length} 条</button></div>`;
     bindResultBtns();
     return;
   }
 
-  const groups = (lastFacets && (lastFacets.groups || []).length) ? lastFacets.groups : null;
+  const groups = (!scopeCard && lastFacets && (lastFacets.groups || []).length) ? lastFacets.groups : null;
+  const shownGroups = [];
   let html = '';
 
   if (groups && groups.length >= 1) {
@@ -9912,16 +10896,35 @@ function renderResults(soft, hard) {
     // 资源站是主源：只要这一组里有资源站条目，这组就排在有海报的磁力组前面。
     // 但「资源站优先」不能压过片名相关性：搜《妈妈的朋友》时，
     // 「善良妈妈的朋友2」只是包含关键词，真正的《妈妈的朋友》应该排在它前面。
+    // 组标题之外，作品页磁力自带的片名/别名也要算贴合：
+    // 搜「复联5」时组标题是「复仇者联盟5」，光比标题会判 0 分，
+    // 这个只有 1 条的精准作品组会被「复仇大计」等条数多的组压到首屏下面。
     const relOf = (g) => {
       const nq = metaNorm(lastQuery);
+      if (!nq) return 0;
+      let best = 0;
       const nl = metaNorm((g && g.label) || '');
-      if (!nq || !nl) return 0;
-      if (nl === nq) return 5;
-      if (nl.startsWith(nq)) {
-        const rest = nl.slice(nq.length);
-        return /^\d{0,4}(集|话|季|部|年|$)/.test(rest) ? 4 : 3;
+      if (nl) {
+        if (nl === nq) best = 5;
+        else if (nl.startsWith(nq)) {
+          const rest = nl.slice(nq.length);
+          best = /^\d{0,4}(集|话|季|部|年|$)/.test(rest) ? 4 : 3;
+        } else if (nl.includes(nq)) best = 2;
       }
-      return nl.includes(nq) ? 2 : 0;
+      for (const x of list) {
+        if (!x || x.groupKey !== g.key) continue;
+        const names = [x.workTitle, ...String(x.workAliases || '').split('/')];
+        for (const s of names) {
+          const nm = metaNorm(s);
+          if (!nm) continue;
+          if (nm === nq) best = Math.max(best, 5);
+          else if (nm.startsWith(nq)) {
+            const rest = nm.slice(nq.length);
+            best = Math.max(best, /^\d{0,4}(集|话|季|部|年|$)/.test(rest) ? 4 : 3);
+          } else if (nm.includes(nq)) best = Math.max(best, 2);
+        }
+      }
+      return best;
     };
     const titleRel = (x) => {
       const nq = metaNorm(lastQuery);
@@ -9960,6 +10963,7 @@ function renderResults(soft, hard) {
       const arr = byKey.get(g.key);
       if (!arr || !arr.length) return;
       byKey.delete(g.key);
+      shownGroups.push(g);
       // 组内也按片名贴合度排，不能先出现“妈妈的朋友的性感告白”，
       // 真正的《妈妈的朋友》反而要往下翻才看得到。
       arr.sort((a, b) => (titleRel(b) - titleRel(a))
@@ -9977,10 +10981,22 @@ function renderResults(soft, hard) {
 
   html += pagerHtml();
   // 置顶作品卡在最前面：海报和季数跟资源一起出，不再「先散装后冒卡片」
-  $('#results').innerHTML = workCardTopHtml() + html;
+  const topHtml = workCardTopHtml();
+  const oldTop = box ? box.querySelector(':scope > .wtop') : null;
+  if (box && oldTop && box.__topHtml === topHtml) {
+    // 卡片没变就保留原 DOM（连同已加载好的海报），只换下面的资源列表；
+    // 否则流式结果每补一批都把海报图重建一次，首屏会一闪一闪。
+    const rest = document.createElement('div');
+    rest.innerHTML = html;
+    while (oldTop.nextSibling) box.removeChild(oldTop.nextSibling);
+    while (rest.firstChild) box.appendChild(rest.firstChild);
+  } else if (box) {
+    box.innerHTML = topHtml + html;
+    box.__topHtml = topHtml;
+  }
   bindResultBtns();
   workCardTopBind();
-  if (groups) loadMetaFor(groups);   // 异步补作品资料，不阻塞搜索
+  if (shownGroups.length) loadMetaFor(shownGroups);   // 只补真的画出来的分组资料，异步不阻塞搜索
 }
 
 /* ---------------- 搜索结果分页：页码 + 上一页 / 下一页 + 跳页 ---------------- */
@@ -9993,6 +11009,7 @@ let searchBusy = false;     // 正在取页，防止连点
 let searchTotalPages = 0;   // 后端告诉的真实总页数；0 表示暂时只知道已加载页数
 
 function pagerHtml() {
+  if (currentWorkScope()) return '';   // 已收口到当前作品，分页条里的杂项页不再展示
   const loaded = Math.max(1, SEARCH_PAGES.length);
   const cur = searchPage;
   const known = Number(searchTotalPages) || 0;
@@ -10022,6 +11039,20 @@ function pagerHtml() {
     ${total > 1 ? `<label class="pgjump">跳到 <input id="pgGoInput" class="num" type="number" min="1" max="${total}" value="${cur}"> 页</label><button class="ghost sm" id="pgGo"${nextOff ? ' disabled' : ''}>跳转</button>` : ''}
     <span class="hint">${hint}</span>
   </div>`;}
+
+// 后台预取只改分页条和提示，不重建整个结果列表；否则用户在读结果时页面会莫名重画闪一下。
+function refreshPagerOnly() {
+  if (currentWorkScope()) return;
+  const box = $('#results');
+  if (!box) return;
+  const old = box.querySelector(':scope > .pager');
+  const html = pagerHtml();
+  if (old) {
+    if (html) old.outerHTML = html; else old.remove();
+  } else if (html) {
+    box.insertAdjacentHTML('beforeend', html);
+  }
+}
 
 function showSearchPage(p) {
   searchPage = p;
@@ -10058,9 +11089,11 @@ function putSearchPage(p, items) {
 }
 async function prefetchSearchPages(q) {
   const seq = ++PREFETCH_SEQ;
+  if (currentWorkScope()) return;
   let emptyRun = 0;
   for (let p = 2; p <= 6; p++) {
     if (seq !== PREFETCH_SEQ || lastQuery !== q || searchNoMore || (SEARCH_PAGES[p - 1] || []).length) continue;
+    if (currentWorkScope()) return;
     try {
       const r = await fetchSearchPage(p, q);
       if (seq !== PREFETCH_SEQ || lastQuery !== q) return;
@@ -10083,7 +11116,7 @@ async function prefetchSearchPages(q) {
       emptyRun = 0;
       putSearchPage(p, items);
       // 只刷新分页条/计数，不把用户正在看的页换掉
-      if (searchPage === 1) renderResults(true);
+      if (searchPage === 1) refreshPagerOnly();
     } catch (e) { break; }
   }
 }
@@ -11833,7 +12866,15 @@ function renderDaily() {
     }
     if (b.downloading) hintBase += `　下载中 ${b.downloading} 项`;
     if (b.failed) hintBase += `　失败 ${b.failed} 项`;
-    if (d.lastRun && d.lastRun.shortReason) hintReason = d.lastRun.shortReason;
+    if (d.lastRun && d.lastRun.shortReason) {
+      // 顶部同时展示「本批已入库」和历史 lastRun 的原因时，把失败轮次的时间写出来，
+      // 避免旧一轮的报错看起来像当前这批下载也失败了。
+      const lr2 = d.lastRun;
+      const when2 = lr2.at ? new Date(lr2.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      hintReason = lr2.status === 'error' && when2
+        ? `上次运行 ${when2} 失败：${lr2.error || lr2.shortReason}`
+        : lr2.shortReason;
+    }
   }
   if (hintReason) hintBase += `　（${String(hintReason).replace(/超过单任务上限/g, '超过 150G 整包上限')}）`;
   $('#dailyHint').textContent = hintBase;
@@ -11869,7 +12910,8 @@ function renderDaily() {
     $('#dailyHint').innerHTML += ` <span style="color:var(--warn)">· ${d.pending} 条待彻底删除</span>`;
   }
   if (d.waiting && d.waiting.count) {
-    $('#dailyHint').innerHTML += ` <span style="color:var(--sub)">· 等片源 ${d.waiting.count} 部</span>`;
+    const ww = Array.isArray(d.waiting.items) ? d.waiting.items.filter((x) => x && x.want).length : 0;
+    $('#dailyHint').innerHTML += ` <span style="color:var(--sub)">· 等片源 ${d.waiting.count} 部${ww ? `（含想看 ${ww} 部）` : ''}</span>`;
   }
 
   const t = d.taste || {};
@@ -11942,6 +12984,8 @@ function renderDaily() {
 
   const waiting = (d.waiting && Array.isArray(d.waiting.items)) ? d.waiting.items : [];
   if (waiting.length) {
+    const waitTotal = Math.max(waiting.length, Number(d.waiting && d.waiting.count) || 0);
+    const waitWantN = waiting.filter((x) => x && x.want).length;
     const wrows = waiting.map((x) => {
       const why = x.why || '没搜到种子';
       const days = Math.max(0, Number(x.waitedDays) || 0);
@@ -11950,14 +12994,19 @@ function renderDaily() {
       const yr = x.year ? ` · ${esc(x.year)}` : '';
       const rel = x.release ? ` · 上映 ${esc(String(x.release).slice(0, 10))}` : '';
       const triesTxt = tries ? ` · 已搜 ${tries} 次` : '';
-      return `<div class="dwait-item">
-        <div class="dplan-top"><span class="nm">${esc(x.name)}</span><span class="dpbadge unknown">等片源</span></div>
-        <div class="sz">${esc(x.dir || '电影')}${yr}${rel}</div>
-        <div class="dpwhy">原因：${esc(why)} · ${waitTxt}${triesTxt}${x.onShow ? ' · 仍在院线' : ''}</div>
+      const lt = Number(x.lastTry) || 0;
+      const ltTxt = lt
+        ? ` · 上次搜 ${String(new Date(lt).getMonth() + 1).padStart(2, '0')}-${String(new Date(lt).getDate()).padStart(2, '0')} ${String(new Date(lt).getHours()).padStart(2, '0')}:${String(new Date(lt).getMinutes()).padStart(2, '0')}`
+        : '';
+      const isWant = !!x.want;
+      return `<div class="dwait-item${isWant ? ' is-want' : ''}">
+        <div class="dplan-top"><span class="nm">${esc(x.name)}</span><span class="dpbadge ${isWant ? 'want' : 'unknown'}">${isWant ? '想看' : '等片源'}</span></div>
+        <div class="sz">${isWant ? '想看清单 · 优先找片' : esc(x.dir || '电影')}${yr}${rel}</div>
+        <div class="dpwhy">原因：${esc(why)} · ${waitTxt}${triesTxt}${ltTxt}${x.onShow ? ' · 仍在院线' : ''}</div>
       </div>`;
     }).join('');
     h += `<div class="planbox waiting-box">
-      <div class="waitbar"><b>等片源 ${waiting.length} 部</b><span>每天自动重搜一次，出源就自动补下；连续 30 天没资源自动移出</span></div>
+      <div class="waitbar"><b>等片源 ${waitTotal} 部${waitWantN ? `（含想看 ${waitWantN} 部）` : ''}</b><span>${waitWantN ? '「想看」优先；' : ''}每天分批重搜（普通等待每次最多 30 部，想看和久没搜到的优先），出源就自动补下；连续 30 天没资源自动移出${waitTotal > waiting.length ? ` · 先显示前 ${waiting.length} 部` : ''}</span></div>
       <div class="waitlist">${wrows}</div>
     </div>`;
   }
@@ -11966,17 +13015,41 @@ function renderDaily() {
   if (items.length) {
     const byBatch = {};
     items.forEach((x) => { (byBatch[x.batch] = byBatch[x.batch] || []).push(x); });
-    h += '<div style="margin-top:.75rem;font-size:.86rem;color:var(--sub)">自动入库台账（第二天开跑前会按台账逐条彻底删除，星标不动）</div>';
+    h += '<div style="margin-top:.75rem;font-size:.86rem;color:var(--sub)">待清理台账（这些还在库里、没删；第二天开跑前会按台账逐条彻底删除，星标不动）</div>';
     Object.keys(byBatch).sort().reverse().forEach((b) => {
       const arr = byBatch[b];
       const sz = arr.reduce((s, x) => s + (x.size || 0), 0);
       // 台账只写「N 项」看不出是谁，删没删、删了哪条全靠猜：逐条列出来，自己能核对
       const names = arr.map((x) => esc(x.name || '（无名）')).join('<br>');
       h += `<div class="rline" style="border-top:1px solid var(--line2);padding-top:.5rem">
-        <span style="flex:1">${esc(b)} · ${arr.length} 项 · ${fmt(sz)}</span>
+        <span style="flex:1">${esc(b)} · ${arr.length} 项 · ${fmt(sz)} <span style="color:var(--warn)">（待清理）</span></span>
         <button class="danger sm" data-purge="${esc(b)}">彻底删除这批</button></div>
         <details style="margin:.35rem 0 0"><summary style="cursor:pointer;color:var(--sub);font-size:.8rem">查看这 ${arr.length} 项是什么</summary>
           <div style="font-size:.8rem;line-height:1.7;color:var(--sub);margin-top:.3rem">${names}</div></details>`;
+    });
+  }
+  // 已删掉的批次单独列成「记录日志」，不再和待清理台账混在一起，也不给删除按钮。
+  // 日志最多保留最近 30 条（后端 purgeLog 已截断），只留文字记录，文件已经不在库里。
+  const purgeLog = Array.isArray(d.purgeLog) ? d.purgeLog.slice(0, 30) : [];
+  if (purgeLog.length) {
+    h += '<div style="margin-top:1rem;font-size:.86rem;color:var(--sub)">已清理记录（已删除，仅保留记录日志 · 最多保留最近 30 条）</div>';
+    purgeLog.forEach((g) => {
+      const cnt = Number(g.count) || 0;
+      const dropped = Number(g.dropped) || 0;
+      const sz = Number(g.size) || 0;
+      const its = Array.isArray(g.items) ? g.items : [];
+      const names = its.map((x) => esc(x.name || '（无名）') + (x.dropped ? '（发现时已不在库里）' : '')).join('<br>');
+      const atTxt = g.at ? new Date(g.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      const head = cnt ? '已删除，仅保留记录日志' : '已不在库里，仅保留记录日志';
+      const meta = [];
+      if (cnt) meta.push(`已删 ${cnt} 项${sz ? ' · 释放 ' + fmt(sz) : ''}`);
+      if (dropped) meta.push(`${dropped} 项发现时已不在库里`);
+      if (atTxt) meta.push(atTxt);
+      const total = cnt + dropped;
+      h += `<div class="rline plog-item" style="border-top:1px solid var(--line2);padding-top:.5rem">
+        <span style="flex:1"><span style="color:var(--ok)">${esc(g.batch)} ${head}</span><span style="color:var(--sub)">${meta.length ? ' · ' + esc(meta.join(' · ')) : ''}</span></span></div>
+        ${total ? `<details style="margin:.35rem 0 0"><summary style="cursor:pointer;color:var(--sub);font-size:.8rem">查看这 ${total} 项是什么</summary>
+          <div style="font-size:.8rem;line-height:1.7;color:var(--sub);margin-top:.3rem">${names}</div></details>` : ''}`;
     });
   }
   if (!h) h = '<div class="empty">还没跑过。点右上「生成今日推荐」看看会挑什么。</div>';
@@ -12010,7 +13083,7 @@ function renderDaily() {
       try {
         const r = await api('POST', '/api/daily/purge', { batch });
         if (!r.ok) toast('失败：' + r.msg);
-        else if (r.count) toast(`已彻底删除 ${r.count} 项，释放 ${fmt(r.freed)}` + (r.dropped ? `；另有 ${r.dropped} 项已不在库里，从台账移除` : ''));
+        else if (r.count) toast(`已彻底删除 ${r.count} 项，释放 ${fmt(r.freed)}（已记入清理记录日志）` + (r.dropped ? `；另有 ${r.dropped} 项已不在库里，从台账移除` : ''));
         else if (r.dropped) toast(`台账已清理：${r.dropped} 项文件已不在库里`);
         else toast('没有可清理的条目');
       } catch (e) {
@@ -12510,7 +13583,7 @@ function setSubTab(t) {
   if ($('#subPaneReq')) $('#subPaneReq').hidden = t !== 'req';
   replayPaneSwap(t === 'list' ? $('#subPaneList') : t === 'cal' ? $('#subPaneCal') : $('#subPaneReq'));
   if (t === 'cal') loadSubCalendar().catch(() => toast('日历读取失败'));
-  if (t === 'req') loadRequests().catch(() => toast('申请读取失败'));
+  if (t === 'req') loadRequests().catch(() => toast('想看清单读取失败'));
 }
 $('#subTabs') && ($('#subTabs').onclick = (e) => {
   const b = e.target.closest('button[data-st]');
@@ -12546,24 +13619,56 @@ async function loadSubCalendar() {
   if (r && r.ok) renderCalendar(r);
 }
 
-/* ---- 家庭想看申请 ---- */
-const REQ_BADGE = { pending: '等审批', approved: '已通过', rejected: '已拒绝', done: '已完成' };
+/* ---- 想看清单：提交片名后自动进入每日推荐，系统自己找片下载 ---- */
+const REQ_BADGE = { queued: '找片中', downloading: '正在下载', done: '已入库', expired: '已停止' };
+function fmtReqTime(ms) {
+  if (!ms) return '';
+  return new Date(Number(ms)).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
 function renderRequests(r) {
   const box = $('#reqList');
   if (!box) return;
+  const daily = r.daily || {};
+  const sch = $('#reqSchedule');
+  if (sch) {
+    sch.className = 'want-note' + (daily.enabled === false ? ' warn' : '');
+    sch.textContent = daily.enabled === false
+      ? '每日推荐自动入库现在是关着的，清单会先记下，但系统不会自动找片；需要管理员到「每日推荐 → 规则设置」打开。'
+      : `提交后自动进入每日推荐，系统每天 ${String(Number(daily.hour) >= 0 ? daily.hour : 5).padStart(2, '0')}:00 左右自动找一轮；没找到第二天接着找，最多等 30 天。`;
+  }
   const items = r.items || [];
-  if (!items.length) { box.innerHTML = '<div class="empty">还没有申请；家里人想看什么，让他们在这里写片名</div>'; return; }
+  const sum = $('#reqSummary');
+  if (sum) {
+    const active = items.filter((x) => x.status === 'queued' || x.status === 'downloading').length;
+    const done = items.filter((x) => x.status === 'done').length;
+    sum.textContent = items.length ? `${active} 部在找 · ${done} 部已入库` : '';
+  }
+  if (!items.length) {
+    box.innerHTML = '<div class="want-empty"><b>清单还是空的</b><span>家里谁有想看的片，把片名写进上面，系统会替你去找。</span></div>';
+    return;
+  }
   box.innerHTML = items.map((x) => {
     const admin = !!r.admin;
-    const acts = [];
-    if (admin && x.status === 'pending') acts.push(`<button class="ghost sm" data-rq="${esc(x.id)}" data-act="approved">通过</button><button class="danger sm" data-rq="${esc(x.id)}" data-act="rejected">拒绝</button>`);
-    if (admin && x.status === 'approved') acts.push(`<button class="ghost sm" data-rq="${esc(x.id)}" data-act="done">标记完成</button>`);
-    if (admin) acts.push(`<button class="ghost sm" data-rq="${esc(x.id)}" data-act="remove">删除</button>`);
-    if (!admin && x.status === 'pending') acts.push(`<button class="ghost sm" data-rq="${esc(x.id)}" data-act="remove">撤回</button>`);
-    return `<div class="reqitem">
-      <div class="rt">${esc(x.title)} <span class="reqbadge ${esc(x.status)}">${REQ_BADGE[x.status] || x.status}</span></div>
-      <div class="rm">${esc(x.name || '')} · ${new Date(Number(x.at) || Date.now()).toLocaleString('zh-CN', { hour12: false })}${x.note ? '<br>' + esc(x.note) : ''}${x.byName ? '<br>处理人：' + esc(x.byName) : ''}</div>
-      ${acts.length ? '<div class="row2" style="margin-top:.35rem">' + acts.join('') + '</div>' : ''}
+    const active = x.status === 'queued' || x.status === 'downloading';
+    const canRemove = admin || String(x.uid) === String((r.me && r.me.uid) || '');
+    const label = x.statusLabel || REQ_BADGE[x.status] || x.status;
+    const when = fmtReqTime(x.at);
+    const meta = [x.name ? esc(x.name) : '', when].filter(Boolean).join(' · ');
+    const bits = [];
+    if (x.statusDetail) bits.push(`系统记录：${esc(x.statusDetail)}`);
+    if (x.tries) bits.push(`已自动搜 ${x.tries} 次`);
+    if (x.lastTry) bits.push(`上次找片 ${fmtReqTime(x.lastTry)}`);
+    return `<div class="want-item ${esc(x.status)}">
+      <div class="want-itemtop">
+        <div class="want-title">${esc(x.title)}</div>
+        <span class="want-badge ${esc(x.status)}">${esc(label)}</span>
+      </div>
+      <div class="want-status">${esc(x.statusNote || '')}</div>
+      ${bits.length ? `<div class="want-detail">${bits.join(' · ')}</div>` : ''}
+      <div class="want-itemfoot">
+        <span class="want-from">${meta ? esc(meta) : '家里人提交'}</span>
+        ${canRemove ? `<button class="ghost sm" data-rq="${esc(x.id)}" data-act="remove">${active ? '撤回' : '删除记录'}</button>` : ''}
+      </div>
     </div>`;
   }).join('');
 }
@@ -12581,26 +13686,19 @@ $('#reqAdd') && ($('#reqAdd').onclick = async () => {
   b.disabled = false; b.textContent = old;
   if (!r || !r.ok) return toast((r && r.msg) || '提交失败');
   $('#reqTitle').value = '';
-  toast('已提交，等管理员审批');
+  toast(r.msg || '已加入每日推荐，系统会自己找片下载');
   loadRequests();
 });
 $('#reqTitle') && $('#reqTitle').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#reqAdd').click(); });
 $('#reqList') && ($('#reqList').onclick = async (e) => {
   const b = e.target.closest('button[data-rq]');
   if (!b) return;
-  const id = b.dataset.rq, act = b.dataset.act;
-  if (act === 'remove') {
-    if (!confirm('确定删除这条申请？')) return;
-    const r = await api('POST', '/api/requests/remove', { id }).catch((x) => ({ ok: false, msg: x.message }));
-    if (!r || !r.ok) return toast((r && r.msg) || '删除失败');
-    toast('已删除'); loadRequests(); return;
-  }
-  const old = b.textContent; b.disabled = true; b.textContent = '处理中…';
-  const r = await api('POST', '/api/requests/update', { id, status: act }).catch((x) => ({ ok: false, msg: x.message }));
-  b.disabled = false; b.textContent = old;
-  if (!r || !r.ok) return toast((r && r.msg) || '操作失败');
-  toast(act === 'approved' ? '已通过；可以直接去「找片」搜这个片名，或让申请人自己搜' : act === 'rejected' ? '已拒绝' : '已标记完成');
-  loadRequests();
+  const id = b.dataset.rq;
+  const isActive = b.textContent.trim() === '撤回';
+  if (!confirm(isActive ? '撤回后系统不再专门为这部找片，确定撤回？' : '确定删除这条记录？')) return;
+  const r = await api('POST', '/api/requests/remove', { id }).catch((x) => ({ ok: false, msg: x.message }));
+  if (!r || !r.ok) return toast((r && r.msg) || '删除失败');
+  toast(isActive ? '已撤回' : '已删除记录'); loadRequests();
 });
 
 /* ---- 工具：运行统计 + 缺字幕 ---- */
@@ -12863,28 +13961,12 @@ $('#dPlay').onclick = () => {
   if (c.libHit && c.libHit.id) {
     playItem(c.libHit.id, c.libHit.dir, c.libHit.name, { fromDetail: true });
     posterExpandToPlayer();
-    dPlayPending = true;
-    clearTimeout(dPlayHideT);
-    dPlayHideT = setTimeout(() => {
-      dPlayPending = false;
-      if (dCur && dCur.id === c.id && $('#player').classList.contains('on')) hideDetailNow(true);
-    }, 460);
     return;
   }
-  // 从详情去播放：不要再走 closeDetail() 的反向 View Transition，
-  // 否则会先缩回原来那张卡片，再弹出播放器，两段动画接不上。
-  // 让播放器黑底先淡入并把详情压暗，等它盖住了再收起详情；
-  // 同一条历史记录从 detail 换成 player，返回键也不会乱。
+  // 从详情去播放：不收起详情，播放器黑底淡入盖在详情上面；
+  // 关掉播放器时详情原样还在下面，返回键就回到这一层。
   playItem(c.id, c.dir, c.name, { fromDetail: true });
   posterExpandToPlayer();
-  dPlayPending = true;
-  clearTimeout(dPlayHideT);
-  dPlayHideT = setTimeout(() => {
-    dPlayPending = false;
-    // 等播放器黑底完全盖住（0.26s 淡入 + 一点余量）再收详情；
-    // 这时详情已经看不见了，不会出现“先缩回卡片”的动作。
-    if (dCur && dCur.id === c.id && $('#player').classList.contains('on')) hideDetailNow(true);
-  }, 460);
 };
 $('#dStar').onclick = async () => {
   if (!dCur) return;
@@ -13350,20 +14432,22 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (!document.hidden && document.body.dataset.v === 'sub') loadSubs(); }, 60000);
 // 影视库的静默对齐交给设置里的「静默同步」控制（默认 1 分钟，服务端有缓存几乎零成本）
 /* 海报坏图兜底：豆瓣 404、手机端偶尔的坏图会显示成空块，
-   这里统一在捕获阶段拦下来，换成按片名生成的渐变占位（和原本没海报时一致）。 */
+   这里统一在捕获阶段拦下来，换成按片名生成的中性占位。
+   作品卡/置顶卡自带占位（.wtoposter/.wposter），由卡片自己处理，不能在这里再套一层。 */
 document.addEventListener('error', (ev) => {
   const img = ev.target;
   if (!img || img.tagName !== 'IMG' || img.dataset.posterFallback) return;
   const src = String(img.getAttribute('src') || '');
   if (src.indexOf('/api/poster') < 0) return;
+  if (img.closest('.wtoposter, .wposter')) return;
   img.dataset.posterFallback = '1';
   const host = img.closest('[data-n]');
   const name = String((host && host.dataset.n) || img.getAttribute('alt') || '影片');
   const ph = document.createElement('div');
   ph.className = 'img-fallback';
   ph.style.cssText = 'width:100%;height:100%;min-height:100%;display:flex;align-items:center;justify-content:center;'
-    + 'text-align:center;padding:.35rem;font-size:.8rem;font-weight:600;color:#e6e8ee;word-break:break-all;'
-    + 'background:linear-gradient(150deg,hsl(' + hashHue(name) + ' 26% 26%),hsl(' + ((hashHue(name) + 40) % 360) + ' 30% 16%))';
+    + 'text-align:center;padding:.35rem;font-size:.82rem;font-weight:500;color:var(--sub);word-break:break-all;line-height:1.4;'
+    + 'background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line)';
   ph.textContent = name.replace(/\s*[(（].*$/, '').slice(0, 10);
   if (img.parentNode) img.parentNode.replaceChild(ph, img);
 }, true);
@@ -13620,6 +14704,8 @@ try { sessionStorage.removeItem('wb-boot-retry'); } catch (e) {}
   const mark = (img) => {
     if (!img || img.tagName !== 'IMG' || img.dataset.rvQueued) return;
     if (!img.matches(SEL)) return;
+    // 置顶作品卡已经先预加载好海报再画出来，不需要模糊过渡，免得像闪了一下
+    if (img.closest && img.closest('.wtoposter')) return;
     img.dataset.rvQueued = '1';
     // 只有快进屏幕的图才挂模糊：一屏 400 张全挂 filter，老机器/手机容易卡
     if (io) io.observe(img); else arm(img);
