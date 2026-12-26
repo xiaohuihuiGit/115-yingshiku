@@ -2088,11 +2088,26 @@ async function autoSettleOnce() {
       const stallReason = zeroStuck ? '0% 卡住'
         : lowStuck ? `下载到 ${pctNow.toFixed(0)}% 卡住`
         : highStuck ? `下载到 ${pctNow.toFixed(0)}% 卡住` : '';
-      if (stallReason && Number(rec.autoSwitchCount || 0) < AUTO_SWITCH_MAX) {
-        const sw = await switchQueueSource(rec.id, { auto: true, reason: stallReason });
-        if (sw.ok) { console.log('[自动换源]', rec.title, stallReason, '已换'); continue; }
-        // 没备选也不能假装换了：把原因留在卡片上，避免“怎么一直不处理”的误解
-        try { store.upsert({ id: rec.id, switchError: sw.msg || '自动换源没找到备选种子' }); } catch (e) { /* 忽略 */ }
+      if (stallReason) {
+        if (Number(rec.autoSwitchCount || 0) < AUTO_SWITCH_MAX) {
+          const sw = await switchQueueSource(rec.id, { auto: true, reason: stallReason });
+          if (sw.ok) { console.log('[自动换源]', rec.title, stallReason, '已换'); continue; }
+          // 没备选也不能假装换了：把原因留在卡片上，避免“怎么一直不处理”的误解
+          try { store.upsert({ id: rec.id, switchError: sw.msg || '自动换源没找到备选种子' }); } catch (e) { /* 忽略 */ }
+        } else {
+          // 自动换源次数用完且仍然卡住（没速度、长时间没进度）：不能一直留在 downloading，
+          // 否则半成品文件夹会永远挂在「云下载」里，既不归档也不清理。
+          // 标成最终失败，交给 sweepFailed 取消离线任务并清理云下载残留（清不掉会保留重试）。
+          const reason = `已自动换源 ${AUTO_SWITCH_MAX} 次仍${stallReason}`;
+          store.upsert({
+            id: rec.id, state: 'dl_failed', percent: pctNow, rate: 0, leftTime: 0,
+            failedAt: Date.now(), waitNote: '', switchError: reason,
+            settleError: `115 下载多次卡住（已自动换源 ${AUTO_SWITCH_MAX} 次），暂时找不到能稳定下载的片源：可稍后重试或换个版本`,
+            plannedReleased: !!rec.auto, plannedReleasedAt: Date.now(),
+          });
+          console.log('[下载失败]', rec.title, reason, '| 等下一轮清理云下载残留');
+          continue;
+        }
       }
       store.upsert({
         id: rec.id, state: 'downloading', percent: t.percent,

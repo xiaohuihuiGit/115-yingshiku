@@ -45,6 +45,16 @@ assert(/cleanQueueCloud\(rec, \{ allowMissing: true \}\)/.test(failBlock), '最�
 assert(/cloudClean: cleanState/.test(failBlock), '最终失败分支必须记下清理结果');
 assert(failBlock.indexOf('state: \'dl_failed\'') < failBlock.lastIndexOf('continue;'), '标记失败后清理再继续');
 
+// 自动换源次数用完且仍然卡住：必须收成 dl_failed 交给 sweepFailed 清半成品，不能继续挂在 downloading
+const stallStart = settle.indexOf('if (stallReason) {');
+const stallEnd = settle.indexOf("state: 'downloading'", stallStart);
+assert(stallStart > 0 && stallEnd > stallStart, '找不到卡住自动换源分支');
+const stallBlock = settle.slice(stallStart, stallEnd);
+assert(/AUTO_SWITCH_MAX/.test(stallBlock), '卡住分支必须检查自动换源次数上限');
+assert(/state: 'dl_failed'/.test(stallBlock), '自动换源次数用完仍卡住必须标成最终失败');
+assert(/plannedReleased: !!rec\.auto/.test(stallBlock), '最终失败必须释放每日计划额度');
+assert(stallBlock.indexOf("state: 'dl_failed'") < stallBlock.lastIndexOf('continue;'), '标成最终失败后再继续，不能落回 downloading');
+
 const cleanStart = src.indexOf('async function cleanQueueCloud(rec, opts = {})');
 assert(cleanStart > 0, 'cleanQueueCloud 应接收 allowMissing 选项');
 assert(src.slice(cleanStart, cleanStart + 500).includes('const allowMissing = !!opts.allowMissing'), 'cleanQueueCloud 应支持 allowMissing');
